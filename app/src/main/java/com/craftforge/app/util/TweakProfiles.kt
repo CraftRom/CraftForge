@@ -26,6 +26,17 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, p
     /** Збережений економний набір; null, доки його не створено через [createEconomy]. */
     fun economy(): Map<String, String>? = prefs.getString(KEY_ECONOMY, null)?.let(::parseTweaks)
 
+    /** Твіки за посиланням [STOCK], [ECONOMY] чи [refOf]; null — такого профілю немає. */
+    fun resolve(ref: String): Map<String, String>? = when (ref) {
+        STOCK -> emptyMap()
+        ECONOMY -> economy() ?: emptyMap()
+        else -> prefs.getString(ref, null)?.takeIf { ref.startsWith(NAME_PREFIX) }?.let(::parseTweaks)
+    }
+
+    /** @param create скласти економний набір, якщо його ще не складено. */
+    suspend fun resolve(ref: String, create: Boolean): Map<String, String>? =
+        if (create && ref == ECONOMY) economy() ?: createEconomy() else resolve(ref)
+
     /** Обмежує продуктивні ядра та GPU. Енергоощадний кластер не чіпаємо: на ньому тримається плавність. */
     suspend fun createEconomy(): Map<String, String>? {
         val clusters = CpuTopology.detectCpuClusters().associate { it.id to CpuTopology.readClusterAvailableFreqsKHz(it) }
@@ -70,15 +81,22 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, p
 
     companion object {
         const val MAX_NAME = 40
+        const val STOCK = "stock"
+        const val ECONOMY = "economy"
         private const val FORMAT = "craftforge-profile"
         private const val NAME_PREFIX = "profile:"
-        private const val KEY_ECONOMY = "economy"
+        private const val KEY_ECONOMY = ECONOMY
         private const val ECONOMY_PERCENT = 70
 
         private val SAFE_VALUE = Regex("[A-Za-z0-9_.,:\\- ]{1,64}")
 
         /** Частоти й кластери в кожного пристрою свої. */
         private val DEVICE_SPECIFIC = Regex("cluster_.+|core_.+|saved_gpu_.+|saved_adreno.+|saved_(min|max)_freq|saved_interactive_hispeed.*")
+
+        fun refOf(name: String): String = NAME_PREFIX + name
+
+        /** Ім'я профілю користувача; null для вбудованих. */
+        fun nameOf(ref: String): String? = ref.takeIf { it.startsWith(NAME_PREFIX) }?.removePrefix(NAME_PREFIX)
 
         fun open(context: Context): TweakProfiles =
             TweakProfiles(context.getSharedPreferences("TweakProfiles", Context.MODE_PRIVATE))

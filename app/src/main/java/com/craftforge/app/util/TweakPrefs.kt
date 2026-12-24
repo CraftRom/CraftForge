@@ -20,7 +20,7 @@ object TweakPrefs {
     /** Замінює всі збережені твіки, але не чіпає налаштувань самого застосунку (наприклад, автозастосування). */
     fun replaceSaved(prefs: SharedPreferences, tweaks: Map<String, String>) {
         val old = tweakKeys(prefs)
-        prefs.edit {
+        prefs.edit(commit = true) {
             old.forEach(::remove)
             tweaks.forEach { (key, value) -> putString(key, value) }
         }

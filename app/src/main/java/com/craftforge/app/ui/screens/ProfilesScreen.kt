@@ -47,6 +47,8 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfile
@@ -66,8 +68,10 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val prefs = remember { TweakPrefs.open(context) }
     val store = remember { TweakProfiles.open(context) }
+    val auto = remember { AutoProfiles.get(context) }
+    val active by auto.active.collectAsStateWithLifecycle()
 
-    var saved by remember { mutableStateOf(TweakPrefs.saved(prefs)) }
+    var saved by remember { mutableStateOf(auto.base(prefs)) }
     var profiles by remember { mutableStateOf(store.list()) }
     var economy by remember { mutableStateOf(store.economy()) }
     var isApplying by remember { mutableStateOf(false) }
@@ -85,8 +89,8 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
     fun apply(profile: TweakProfile) {
         isApplying = true
         tweakScope.launch {
-            val summary = withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, profile.tweaks) }
-            saved = TweakPrefs.saved(prefs)
+            val summary = withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, profile.tweaks, auto) }
+            saved = auto.base(prefs)
             isApplying = false
             toast(
                 when {
@@ -172,6 +176,7 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
             return@ConfigScreenLayout
         }
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            active?.let { AutoActiveCard(it, styles) }
             StyledBlockCard(title = stringResource(R.string.profiles_builtin), styles = styles) {
                 ProfileRow(stock, stringResource(R.string.profile_stock_subtitle), saved.isEmpty(), !isApplying, styles, ::choose)
                 builtIn.drop(1).forEach {

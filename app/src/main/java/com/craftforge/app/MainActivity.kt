@@ -15,6 +15,8 @@ import com.craftforge.app.ui.navigation.CraftForgeApp
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
+import com.craftforge.app.service.TweaksService
+import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.PermissionManager
 import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +39,12 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) requestNotifications()
         lifecycleScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Службу могли зупинити примусово, поки діяв автоматичний профіль: нехай вона доведе справу до кінця.
+        if (AutoProfiles.get(this).active.value != null && !TweaksService.isRunning) TweaksService.start(this)
     }
 
     private fun requestNotifications() {

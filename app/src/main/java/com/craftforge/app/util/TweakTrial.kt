@@ -167,6 +167,9 @@ class TweakTrial internal constructor(
         scope.launch { revertNow(id) }
     }
 
+    /** Є зміни, на які користувач ще не відповів. Викликати всередині [TweakQueue]. */
+    val isActive: Boolean @Synchronized get() = journal != null
+
     /** Набір твіків замінюють цілком, тож попередній вибір уже не має значення. Викликати всередині [TweakQueue]. */
     fun drop() = clear()
 

@@ -1,0 +1,203 @@
+package com.craftforge.app.util
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.Process
+import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AutoProfilesTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val app = RuntimeEnvironment.getApplication()
+    private fun file(name: String): SharedPreferences = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+    private val tweaks = file("auto-tweaks")
+    private val profiles = TweakProfiles(file("auto-profiles"), "alpha")
+    private var boot = 1
+    private val auto = AutoProfiles(file("auto")) { boot }
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private val idle = DeviceState(isScreenOn = true, isCharging = false, batteryPercent = 80)
+    private val states = MutableStateFlow(idle)
+    private val trial = MutableStateFlow(false)
+    private val game = TweakProfiles.refOf("Гра")
+    private val night = TweakProfiles.refOf("Ніч")
+
+    @Before
+    fun setUp() {
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        profiles.save(TweakProfile("Гра", mapOf("saved_test_a" to "9", "saved_zram_comp" to "zstd")))
+        profiles.save(TweakProfile("Ніч", mapOf("saved_test_a" to "1", "saved_test_b" to "1")))
+        tweaks.edit { putString("saved_test_a", "5"); putString("saved_zram_comp", "lz4") }
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        RootManager.resetForTests(emptyList())
+    }
+
+    private fun startEngine() = scope.launch { AutoEngine(tweaks, auto, profiles, states, trial, settleMs = 50).run() }
+    private fun saved() = TweakPrefs.saved(tweaks)
+    private val own = mapOf("saved_test_a" to "5", "saved_zram_comp" to "lz4")
+
+    private fun await(message: String, condition: () -> Boolean) = runBlocking {
+        runCatching { withTimeout(20_000) { while (!condition()) delay(20) } }.onFailure { throw AssertionError("$message: ${saved()}") }
+    }
+
+    @Test
+    fun `most important condition wins and deleted profiles are skipped`() {
+        val rules = AutoRules(true, screenOff = "off", lowBattery = "low", charging = "power", lowLevel = 20, apps = mapOf("x.game" to "game"))
+        fun pick(state: DeviceState, exists: (String) -> Boolean = { true }) = rules.choose(state, exists)?.profile
+        assertNull(pick(idle))
+        assertEquals("low", pick(idle.copy(batteryPercent = 20)))
+        assertEquals("power", pick(idle.copy(batteryPercent = 20, isCharging = true)))
+        assertEquals("game", pick(idle.copy(batteryPercent = 5, app = "x.game")))
+        assertEquals("off", pick(idle.copy(isScreenOn = false, app = "x.game")))
+        assertEquals("low", pick(idle.copy(batteryPercent = 5, app = "x.game")) { it != "game" })
+        assertNull(pick(idle.copy(batteryPercent = null)))
+        assertNull(rules.copy(enabled = false).choose(idle.copy(isCharging = true)))
+    }
+
+    @Test
+    fun `rules survive a restart`() {
+        val rules = AutoRules(true, screenOff = night, lowLevel = 30, apps = mapOf("x.game" to game))
+        auto.setRules(rules)
+        assertEquals(rules, AutoProfiles(file("auto")) { boot }.rules.value)
+    }
+
+    @Test
+    fun `own tweaks return with the changes made meanwhile and zram stays`() {
+        auto.setRules(AutoRules(true, charging = game))
+        startEngine()
+        states.value = idle.copy(isCharging = true)
+        await("not switched") { saved() == mapOf("saved_test_a" to "9", "saved_zram_comp" to "lz4") }
+
+        tweaks.edit { putString("saved_test_c", "7") }
+        assertEquals(own + ("saved_test_c" to "7"), auto.base(tweaks))
+        states.value = idle
+        await("not returned") { saved() == own + ("saved_test_c" to "7") && auto.active.value == null }
+    }
+
+    @Test
+    fun `changing from one condition to another keeps the own tweaks`() {
+        auto.setRules(AutoRules(true, charging = game, screenOff = night))
+        startEngine()
+        states.value = idle.copy(isCharging = true)
+        await("no game") { saved()["saved_test_a"] == "9" }
+        states.value = idle.copy(isCharging = true, isScreenOn = false)
+        await("no night") { saved()["saved_test_b"] == "1" }
+        assertEquals(own, auto.base(tweaks))
+        auto.setRules(auto.rules.value.copy(enabled = false))
+        await("not returned") { saved() == own }
+    }
+
+    @Test
+    fun `manual choice holds until the condition changes`() {
+        auto.setRules(AutoRules(true, charging = game))
+        startEngine()
+        states.value = idle.copy(isCharging = true)
+        await("not switched") { auto.active.value != null && saved()["saved_test_a"] == "9" }
+
+        val chosen = mapOf("saved_test_a" to "3")
+        runBlocking { TweakApplier.switchTo(tweaks, chosen, auto) }
+        states.value = idle.copy(isCharging = true, batteryPercent = 81)
+        Thread.sleep(400)
+        assertEquals(chosen, saved())
+
+        states.value = idle
+        await("still held") { auto.wanted == null }
+        Thread.sleep(400)
+        states.value = idle.copy(isCharging = true)
+        await("not switched again") { saved()["saved_test_a"] == "9" }
+        assertEquals(chosen, auto.base(tweaks))
+    }
+
+    @Test
+    fun `nothing is switched while a change waits for the answer`() {
+        auto.setRules(AutoRules(true, charging = game))
+        trial.value = true
+        startEngine()
+        states.value = idle.copy(isCharging = true)
+        Thread.sleep(400)
+        assertEquals(own, saved())
+        trial.value = false
+        await("not switched") { saved()["saved_test_a"] == "9" }
+    }
+
+    @Test
+    fun `reboot starts from the own tweaks, app restart does not`() {
+        runBlocking { TweakApplier.switchAuto(tweaks, auto, AutoChoice(AutoTrigger.CHARGING, night), profiles.resolve(night)!!) }
+        assertEquals("1", saved()["saved_test_b"])
+        AutoProfiles(file("auto")) { boot }.apply { recover(tweaks); assertNotNull(active.value) }
+        assertEquals("1", saved()["saved_test_b"])
+
+        boot = 2
+        AutoProfiles(file("auto")) { boot }.apply { recover(tweaks); assertNull(active.value) }
+        assertEquals(own, saved())
+    }
+
+    @Test
+    fun `battery, charger and screen are watched`() = runBlocking {
+        fun battery(level: Int, plugged: Int) = app.sendStickyBroadcast(
+            Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, level).putExtra(BatteryManager.EXTRA_SCALE, 200).putExtra(BatteryManager.EXTRA_PLUGGED, plugged)
+        )
+        shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
+        battery(30, 1)
+        val state = withTimeout(10_000) { DeviceStateWatcher(app, auto.rules).states().first() }
+        assertEquals(DeviceState(isScreenOn = false, isCharging = true, batteryPercent = 15), state)
+    }
+
+    @Test
+    fun `app on screen is known only with the usage access`() {
+        val now = System.currentTimeMillis()
+        val usage = shadowOf(app.getSystemService(UsageStatsManager::class.java))
+        usage.addEvent("x.game", now - 60_000, UsageEvents.Event.ACTIVITY_RESUMED)
+        usage.addEvent("x.other", now - 50_000, UsageEvents.Event.ACTIVITY_PAUSED)
+        fun access(mode: Int) = shadowOf(app.getSystemService(AppOpsManager::class.java))
+            .setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName, mode)
+        access(AppOpsManager.MODE_DEFAULT)
+        assertNull(ForegroundApp(app).current(now))
+
+        access(AppOpsManager.MODE_ALLOWED)
+        assertTrue(ForegroundApp.hasAccess(app))
+        val foreground = ForegroundApp(app)
+        assertEquals("x.game", foreground.current(now))
+        usage.addEvent("x.home", now + 1_000, UsageEvents.Event.ACTIVITY_RESUMED)
+        assertEquals("x.home", foreground.current(now + 2_000))
+        assertEquals("x.home", foreground.current(now + 60_000))
+    }
+}
