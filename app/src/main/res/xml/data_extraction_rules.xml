@@ -10,6 +10,8 @@
         <exclude domain="file" path="tweak-trial" />
         <exclude domain="sharedpref" path="CrashLog.xml" />
         <exclude domain="file" path="crashes" />
+        <exclude domain="file" path="measurements.json" />
+        <exclude domain="file" path="battery-history.csv" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="TweaksPrefs.xml" />
@@ -20,5 +22,7 @@
         <exclude domain="file" path="tweak-trial" />
         <exclude domain="sharedpref" path="CrashLog.xml" />
         <exclude domain="file" path="crashes" />
+        <exclude domain="file" path="measurements.json" />
+        <exclude domain="file" path="battery-history.csv" />
     </device-transfer>
 </data-extraction-rules>

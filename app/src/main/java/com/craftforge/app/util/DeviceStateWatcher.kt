@@ -39,7 +39,7 @@ class DeviceStateWatcher(private val context: Context, private val rules: Flow<A
         return combine(power, app.distinctUntilChanged()) { state, name -> state.copy(app = name) }.distinctUntilChanged()
     }
 
-    private fun powerStates(): Flow<DeviceState> = callbackFlow {
+    fun powerStates(): Flow<DeviceState> = callbackFlow {
         val power = context.getSystemService(PowerManager::class.java)
         var battery: Intent? = null
         fun send() {

@@ -89,6 +89,7 @@ internal val AutoTrigger.label: Int
 internal fun Context.profileTitle(ref: String): String = when (ref) {
     TweakProfiles.STOCK -> getString(R.string.profile_stock)
     TweakProfiles.ECONOMY -> getString(R.string.profile_economy)
+    TweakProfiles.CUSTOM -> getString(R.string.profile_custom)
     else -> TweakProfiles.nameOf(ref).orEmpty()
 }
 
