@@ -4,10 +4,13 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Ключ є лише в CI. Без нього збірки підписуються debug-ключем, щоб проєкт збирався локально.
+val releaseKeystore = file("CraftRom_KEY.jks")
+
 android {
     signingConfigs {
         create("release") {
-            storeFile = file("CraftRom_KEY.jks")
+            storeFile = releaseKeystore
             storePassword = System.getenv("KEYSTORE_PASSWORD")
             keyAlias = System.getenv("KEY_ALIAS")
             keyPassword = System.getenv("KEY_PASSWORD")
@@ -29,12 +32,14 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val appSigning = signingConfigs.getByName(if (releaseKeystore.exists()) "release" else "debug")
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
 
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = appSigning
 
             isJniDebuggable = true
 
@@ -49,7 +54,7 @@ android {
             applicationIdSuffix = ".release"
             versionNameSuffix = "-release"
 
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = appSigning
 
             isMinifyEnabled = true
             isShrinkResources = true
@@ -67,8 +72,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-        viewBinding = true
-        dataBinding =  true
+    }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
     }
 }
 
@@ -80,23 +89,20 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.ui)
-    implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.compose.animation.core)
-    implementation(libs.androidx.ui.graphics)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
-
-    implementation(libs.compose)
-    implementation(libs.compose.m3)
-    implementation(libs.core)
 }
