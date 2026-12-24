@@ -23,6 +23,9 @@
 - **Diagnostics Export**: Shares a text report about the kernel nodes of the device, without personal data, so that new chips can be supported.
 - **Silent Boot Service**: A lightweight, invisible background service that seamlessly reapplies your custom configurations on every device reboot.
 - **Bootloop Guard**: If the device restarts repeatedly right after tweaks are applied, *Apply on Boot* is switched off automatically and you get a notification.
+- **Risky Change Timer**: CPU and GPU changes are undone unless you confirm them within 15 seconds, even if the app is closed. An unconfirmed change is also dropped when the phone freezes and restarts.
+- **Device Support Page**: Lists every tweak and explains why the kernel of your phone does not offer some of them.
+- **Local Crash Log**: Crashes stay on the phone and are added to the diagnostics file, which only you can share.
 - **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.
 
 ## ⚠️ Disclaimer

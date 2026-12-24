@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.craftforge.app.R
@@ -14,6 +15,7 @@ object KernelOperationNotifier {
     private const val CHANNEL_ID = "craftforge_kernel_ops"
     private const val NOTIFICATION_ID = 2002
     private const val BOOT_GUARD_NOTIFICATION_ID = 2003
+    private const val TRIAL_NOTIFICATION_ID = 2004
 
     private fun manager(context: Context): NotificationManager {
         return context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -66,17 +68,23 @@ object KernelOperationNotifier {
         manager(context).notify(NOTIFICATION_ID, notification)
     }
 
-    fun showBootApplyDisabled(context: Context) {
+    fun showBootApplyDisabled(context: Context) =
+        showWarning(context, BOOT_GUARD_NOTIFICATION_ID, R.string.boot_guard_notification_title, R.string.boot_guard_notification_text)
+
+    fun showTrialReverted(context: Context) =
+        showWarning(context, TRIAL_NOTIFICATION_ID, R.string.trial_notification_title, R.string.trial_notification_text)
+
+    private fun showWarning(context: Context, id: Int, @StringRes title: Int, @StringRes message: Int) {
         if (!canNotify(context)) return
         ensureChannel(context)
-        val text = context.getString(R.string.boot_guard_notification_text)
+        val text = context.getString(message)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle(context.getString(R.string.boot_guard_notification_title))
+            .setContentTitle(context.getString(title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .build()
-        manager(context).notify(BOOT_GUARD_NOTIFICATION_ID, notification)
+        manager(context).notify(id, notification)
     }
 }

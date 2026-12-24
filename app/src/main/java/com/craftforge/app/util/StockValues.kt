@@ -50,16 +50,14 @@ class StockValues internal constructor(
     }
 
     /**
-     * Повертає змінені вузли до початкових значень. Другий прохід потрібен парам, які ядро перевіряє
-     * разом: доки не повернулася нижня межа, верхню воно може відхилити.
+     * Повертає змінені вузли до початкових значень.
      *
      * @param skipZram не перебудовувати ZRAM, бо новий профіль однаково задасть свій алгоритм.
      */
     suspend fun restore(skipZram: Boolean = false): Restored {
         val all = snapshot()
         val (compression, nodes) = all.partition { (path, _) -> path == ZramManager.COMP_PATH }
-        var pending = nodes.asReversed()
-        repeat(PASSES) { pending = pending.filterNot { (path, value) -> restoreNode(path, value) } }
+        val pending = restoreNodes(nodes.asReversed())
 
         val zramFailed = if (skipZram) emptyList() else compression.filterNot { (_, value) -> zram.applyCompressionAlgorithm(value).ok }
         val left = (pending + zramFailed + if (skipZram) compression else emptyList()).map { it.first }.toSet()
@@ -68,26 +66,9 @@ class StockValues internal constructor(
         return Restored(done.size, pending.size + zramFailed.size)
     }
 
-    /** Вузол, що зник (тюнінги вимкненого governor-а), повертати нікуди. */
-    private fun restoreNode(path: String, value: String): Boolean {
-        if (!RootManager.nodeExists(path, forceRefresh = true)) return RootManager.hasRoot()
-        val result = RootManager.writeNode(path, value, skipIfSame = false)
-        return result.ok || (result.err == RootManager.ERR_READBACK_MISMATCH && isHeldBySystem(path, value, result.out))
-    }
-
-    /** Межу частоти прийнято, але тепловий захист чи підсилення зараз тримають жорсткішу. */
-    private fun isHeldBySystem(path: String, value: String, actual: String): Boolean {
-        val leaf = path.substringAfterLast('/')
-        val wanted = value.toLongOrNull() ?: return false
-        val shown = actual.toLongOrNull() ?: return false
-        return FREQUENCY_LIMIT.matches(leaf) && if ("max" in leaf) shown in 1 until wanted else shown > wanted
-    }
-
     companion object {
         private const val KEY_BOOT = "boot_id"
         private const val KEY_NODES = "nodes"
-        private const val PASSES = 2
-        private val FREQUENCY_LIMIT = Regex(".*(min|max)_(freq|clock)")
 
         @Volatile
         var default: StockValues? = null
@@ -97,4 +78,32 @@ class StockValues internal constructor(
             currentBoot = { RootManager.readNode("/proc/sys/kernel/random/boot_id") }
         )
     }
+}
+
+private const val PASSES = 2
+private val FREQUENCY_LIMIT = Regex(".*(min|max)_(freq|clock)")
+
+/**
+ * Записує значення й повертає ті, які ядро не прийняло. Другий прохід потрібен парам, які воно перевіряє
+ * разом: доки не повернулася нижня межа, верхню може бути відхилено.
+ */
+internal fun restoreNodes(nodes: List<Pair<String, String>>): List<Pair<String, String>> {
+    var pending = nodes
+    repeat(PASSES) { pending = pending.filterNot { (path, value) -> restoreNode(path, value) } }
+    return pending
+}
+
+/** Вузол, що зник (тюнінги вимкненого governor-а), повертати нікуди. */
+private fun restoreNode(path: String, value: String): Boolean {
+    if (!RootManager.nodeExists(path, forceRefresh = true)) return RootManager.hasRoot()
+    val result = RootManager.writeNode(path, value, skipIfSame = false)
+    return result.ok || (result.err == RootManager.ERR_READBACK_MISMATCH && isHeldBySystem(path, value, result.out))
+}
+
+/** Межу частоти прийнято, але тепловий захист чи підсилення зараз тримають жорсткішу. */
+private fun isHeldBySystem(path: String, value: String, actual: String): Boolean {
+    val leaf = path.substringAfterLast('/')
+    val wanted = value.toLongOrNull() ?: return false
+    val shown = actual.toLongOrNull() ?: return false
+    return FREQUENCY_LIMIT.matches(leaf) && if ("max" in leaf) shown in 1 until wanted else shown > wanted
 }

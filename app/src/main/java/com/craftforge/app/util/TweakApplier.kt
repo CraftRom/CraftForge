@@ -51,6 +51,7 @@ object TweakApplier {
     suspend fun switchTo(prefs: SharedPreferences, tweaks: Map<String, String>): Summary {
         val hadTweaks = TweakPrefs.savedCount(prefs) > 0
         val restored = TweakQueue.run {
+            TweakTrial.default?.drop()
             TweakPrefs.replaceSaved(prefs, tweaks)
             StockValues.default?.restore(skipZram = "saved_zram_comp" in tweaks).also {
                 KernelControlEngine.invalidateGovernorTunables()
