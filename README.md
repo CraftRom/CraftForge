@@ -29,6 +29,8 @@
 - **Live Home**: Battery, storage, RAM and CPU temperature in real time, together with the root state and the active profile.
 - **Appearance**: System, light or dark theme, colors from the wallpaper (Material You) and a pure black background for OLED.
 - **Automatic Profiles**: Switch profiles by charging, battery level, screen state or the app on screen, and get your own tweaks back afterwards. App rules need the system usage access permission; nothing leaves the phone.
+- **Before and After**: A 15 second test of the CPU, memory, storage and wake-up delay. Differences within the measurement error are not presented as gains.
+- **Battery History**: Charge level for up to 7 days and the drain of each profile with the screen on and off. Stored only on the phone.
 - **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.
 
 ## ⚠️ Disclaimer

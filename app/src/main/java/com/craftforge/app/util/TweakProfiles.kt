@@ -37,6 +37,17 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, p
     suspend fun resolve(ref: String, create: Boolean): Map<String, String>? =
         if (create && ref == ECONOMY) economy() ?: createEconomy() else resolve(ref)
 
+    /** Посилання на профіль, що діє зараз, зокрема автоматичний. */
+    fun activeRef(tweaks: SharedPreferences, auto: AutoProfiles): String {
+        auto.active.value?.let { return it.choice.profile }
+        val saved = TweakPrefs.saved(tweaks)
+        return when {
+            saved.isEmpty() -> STOCK
+            economy() == saved -> ECONOMY
+            else -> list().firstOrNull { it.tweaks == saved }?.let { refOf(it.name) } ?: CUSTOM
+        }
+    }
+
     /** Обмежує продуктивні ядра та GPU. Енергоощадний кластер не чіпаємо: на ньому тримається плавність. */
     suspend fun createEconomy(): Map<String, String>? {
         val clusters = CpuTopology.detectCpuClusters().associate { it.id to CpuTopology.readClusterAvailableFreqsKHz(it) }
@@ -83,6 +94,9 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, p
         const val MAX_NAME = 40
         const val STOCK = "stock"
         const val ECONOMY = "economy"
+
+        /** Твіки, яких не збережено як профіль. */
+        const val CUSTOM = "custom"
         private const val FORMAT = "craftforge-profile"
         private const val NAME_PREFIX = "profile:"
         private const val KEY_ECONOMY = ECONOMY

@@ -56,6 +56,7 @@ private const val STATUS_REFRESH_MS = 2_000L
 fun HomeScreen(live: State<LiveStats>, onDetails: () -> Unit, onAppearance: () -> Unit, onProfiles: () -> Unit) {
     val styles = infoCardStyles()
     val unknown = stringResource(R.string.common_unknown)
+    val context = LocalContext.current
     val status = rememberTweakStatus()
     val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
     val android = "Android ${Build.VERSION.RELEASE}"
@@ -89,7 +90,7 @@ fun HomeScreen(live: State<LiveStats>, onDetails: () -> Unit, onAppearance: () -
                 )
                 SettingsDivider(styles)
                 SettingsNavigationRow(
-                    title = stringResource(R.string.home_profile, status.profile ?: stringResource(status.builtInProfile)),
+                    title = stringResource(R.string.home_profile, context.profileTitle(status.profile)),
                     subtitle = status.trigger?.let { stringResource(R.string.auto_active_now, stringResource(it)) }
                         ?: stringResource(if (status.isWatched) R.string.home_service_on else R.string.home_service_off, status.tweakCount),
                     icon = Icons.Default.Tune,
@@ -141,33 +142,25 @@ private fun rootText(root: Boolean?) = when (root) {
     null -> R.string.value_root_checking
 }
 
-/** @param profile назва профілю користувача; null — діє [builtInProfile]. */
+/** @param trigger умова, за якою профіль увімкнено автоматично. */
 private data class TweakStatus(
     val root: Boolean? = null,
-    val profile: String? = null,
-    @param:StringRes val builtInProfile: Int = R.string.profile_stock,
+    val profile: String = TweakProfiles.STOCK,
     val tweakCount: Int = 0,
     val isWatched: Boolean = false,
     @param:StringRes val trigger: Int? = null
 )
 
 private fun readStatus(context: Context): TweakStatus {
-    val saved = TweakPrefs.saved(TweakPrefs.open(context))
-    AutoProfiles.get(context).active.value?.let { now ->
-        return TweakStatus(RootManager.rootState, context.profileTitle(now.choice.profile), 0, saved.size, TweaksService.isRunning, now.choice.trigger.label)
-    }
-    val profiles = TweakProfiles.open(context)
-    val isEconomy = saved.isNotEmpty() && profiles.economy() == saved
+    val prefs = TweakPrefs.open(context)
+    val auto = AutoProfiles.get(context)
+    val count = TweakPrefs.savedCount(prefs)
     return TweakStatus(
         root = RootManager.rootState,
-        profile = if (saved.isEmpty() || isEconomy) null else profiles.list().firstOrNull { it.tweaks == saved }?.name,
-        builtInProfile = when {
-            saved.isEmpty() -> R.string.profile_stock
-            isEconomy -> R.string.profile_economy
-            else -> R.string.profile_custom
-        },
-        tweakCount = saved.size,
-        isWatched = TweaksService.isRunning && saved.isNotEmpty()
+        profile = TweakProfiles.open(context).activeRef(prefs, auto),
+        tweakCount = count,
+        isWatched = TweaksService.isRunning && count > 0,
+        trigger = auto.active.value?.choice?.trigger?.label
     )
 }
 

@@ -8,7 +8,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoMode
+import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Memory
@@ -54,7 +56,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 enum class TweaksRoute(val needsRoot: Boolean = true) {
-    MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT, SUPPORT
+    MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT, SUPPORT,
+    MEASURE(needsRoot = false), BATTERY(needsRoot = false)
 }
 
 private val NO_REVERTS = MutableStateFlow(0)
@@ -89,6 +92,8 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.HIDDEN -> HiddenSettingsScreen(onBack)
             TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted, onBack)
             TweaksRoute.SUPPORT -> SupportScreen(isRooted, onBack)
+            TweaksRoute.MEASURE -> MeasureScreen(onBack)
+            TweaksRoute.BATTERY -> BatteryHistoryScreen(onBack)
         }
     }
 }
@@ -235,6 +240,24 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                         icon = Icons.Default.NetworkCheck,
                         styles = styles
                     ) { onNavigate(TweaksRoute.NET_CONFIG) }
+                }
+            }
+
+            item {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.results_section)) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.measure_title),
+                        subtitle = stringResource(R.string.measure_subtitle),
+                        icon = Icons.Default.Speed,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.MEASURE) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.battery_history),
+                        subtitle = stringResource(R.string.battery_history_subtitle),
+                        icon = Icons.Default.BatteryStd,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.BATTERY) }
                 }
             }
 
