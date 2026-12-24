@@ -33,9 +33,9 @@ class ResultsScreensTest {
     }
 
     @Test
-    fun `empty history offers to start the service`() {
+    fun `empty history offers to turn recording on`() {
         compose.setContent { DeviceTheme { BatteryHistoryScreen(onBack = {}) } }
-        compose.onNodeWithText("Історія не записується").assertIsDisplayed()
+        compose.onNodeWithText("Записувати історію").assertIsDisplayed()
         compose.waitUntil(20_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Даних ще немає")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Даних ще немає").performScrollTo().assertIsDisplayed()
     }

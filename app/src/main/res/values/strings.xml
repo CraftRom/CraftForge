@@ -650,8 +650,13 @@
     <string name="battery_drain_little">Not enough data yet</string>
     <string name="battery_empty">No data yet</string>
     <string name="battery_empty_text">The first points will appear after the charge level changes.</string>
-    <string name="battery_service_off">History is not being recorded</string>
-    <string name="battery_service_off_text">It is recorded while the background service is running. Tap to start it.</string>
+    <string name="battery_channel_desc">Shows that the battery history is being recorded.</string>
+    <string name="battery_recording">Recording…</string>
+    <string name="battery_not_saved">The history cannot be saved. Check the free space.</string>
+    <string name="battery_stop">Turn off</string>
+    <string name="battery_record">Record the history</string>
+    <string name="battery_record_text">Works separately from tweaks, without root, and continues after a reboot.</string>
+    <string name="battery_start_failed">The system did not let the service start, so the battery history is not being recorded. Open the app to start it.</string>
     <string name="battery_clear">Delete the history</string>
     <string name="battery_clear_text">It is stored only on this phone.</string>
     <string name="auto_disabled_title">Automatic profiles were turned off</string>

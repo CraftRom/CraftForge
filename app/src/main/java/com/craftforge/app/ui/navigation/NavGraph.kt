@@ -39,11 +39,20 @@ fun CraftForgeApp(
     deviceInfo: DeviceDetailViewModel,
     appearance: Appearance,
     onAppearance: (Appearance) -> Unit,
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    openHistory: Boolean = false,
+    onHistoryOpened: () -> Unit = {}
 ) {
     val entry by navController.currentBackStackEntryAsState()
 
     WatchDevice(deviceInfo, entry?.destination?.route)
+
+    LaunchedEffect(openHistory, entry != null) {
+        // Граф ще не готовий, поки немає жодного екрана.
+        if (!openHistory || entry == null) return@LaunchedEffect
+        navController.navigate(TweaksRoute.BATTERY.path) { launchSingleTop = true }
+        onHistoryOpened()
+    }
 
     val trial = TweakTrial.default
     val pending = trial?.pending?.collectAsStateWithLifecycle()?.value

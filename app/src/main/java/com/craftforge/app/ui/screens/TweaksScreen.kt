@@ -100,7 +100,7 @@ private fun RootCheckScreen(onBack: () -> Unit) {
 
 /** Видно лише тоді, коли система справді обмежує роботу у фоні. */
 @Composable
-private fun BackgroundLimitRow(isRooted: Boolean, styles: InfoCardStyles) {
+internal fun BackgroundLimitRow(isRooted: Boolean, styles: InfoCardStyles) {
     val context = LocalContext.current
     val access = remember(context) { BackgroundAccess(context) }
     val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()

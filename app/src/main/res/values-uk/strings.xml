@@ -596,8 +596,13 @@
     <string name="battery_drain_little">Поки замало даних</string>
     <string name="battery_empty">Даних ще немає</string>
     <string name="battery_empty_text">Перші точки з\'являться, коли зміниться рівень заряду.</string>
-    <string name="battery_service_off">Історія не записується</string>
-    <string name="battery_service_off_text">Вона записується, поки працює фонова служба. Натисніть, щоб увімкнути.</string>
+    <string name="battery_channel_desc">Показує, що історія батареї записується.</string>
+    <string name="battery_recording">Триває запис…</string>
+    <string name="battery_not_saved">Історію не вдається зберегти. Перевірте вільне місце.</string>
+    <string name="battery_stop">Вимкнути</string>
+    <string name="battery_record">Записувати історію</string>
+    <string name="battery_record_text">Працює окремо від твіків, без root, і триває після перезавантаження.</string>
+    <string name="battery_start_failed">Система не дозволила запустити службу, тому історія батареї не записується. Відкрийте застосунок, щоб запустити її.</string>
     <string name="battery_clear">Видалити історію</string>
     <string name="battery_clear_text">Вона зберігається лише на цьому телефоні.</string>
     <string name="auto_disabled_title">Автоматичні профілі вимкнено</string>

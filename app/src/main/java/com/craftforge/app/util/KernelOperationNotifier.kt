@@ -21,6 +21,7 @@ object KernelOperationNotifier {
     private const val TRIAL_NOTIFICATION_ID = 2004
     private const val AUTO_NOTIFICATION_ID = 2005
     private const val START_NOTIFICATION_ID = 2006
+    private const val HISTORY_NOTIFICATION_ID = 2007
 
     private fun manager(context: Context): NotificationManager {
         return context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -84,6 +85,9 @@ object KernelOperationNotifier {
 
     fun showStartFailed(context: Context) =
         showWarning(context, START_NOTIFICATION_ID, R.string.start_failed_title, R.string.start_failed_text)
+
+    fun showHistoryStopped(context: Context) =
+        showWarning(context, HISTORY_NOTIFICATION_ID, R.string.start_failed_title, R.string.battery_start_failed)
 
     private fun showWarning(context: Context, id: Int, @StringRes title: Int, @StringRes message: Int) {
         if (!canNotify(context)) return

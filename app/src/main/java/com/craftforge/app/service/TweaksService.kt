@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.BatteryManager
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
@@ -21,8 +20,6 @@ import com.craftforge.app.ui.screens.profileTitle
 import com.craftforge.app.ui.screens.tweakScope
 import com.craftforge.app.util.AutoEngine
 import com.craftforge.app.util.AutoProfiles
-import com.craftforge.app.util.BatteryHistory
-import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.DeviceStateWatcher
@@ -50,7 +47,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -141,7 +137,6 @@ class TweaksService : Service() {
     private val applyMutex = Mutex()
     private var applyJob: Job? = null
     private var autoJob: Job? = null
-    private var historyJob: Job? = null
 
     /** Запущено лише заради плитки. */
     private var isOnlyHeld = false
@@ -205,7 +200,6 @@ class TweaksService : Service() {
 
         isOnlyHeld = false
         _running.value = true
-        if (historyJob == null) historyJob = serviceScope.launch { keepRunning { recordBattery() } }
         applyJob?.cancel()
         applyJob = serviceScope.launch {
             val guard = BootGuard(TweakPrefs.open(this@TweaksService))
@@ -318,32 +312,6 @@ class TweaksService : Service() {
         }
     }
 
-    /** Пишемо лише зміни, про які система повідомляє сама, тож зайвої витрати це не додає. */
-    private suspend fun recordBattery() {
-        val history = BatteryHistory.get(this)
-        val prefs = TweakPrefs.open(this)
-        val auto = AutoProfiles.get(this)
-        val profiles = TweakProfiles.open(this)
-        val battery = getSystemService(BatteryManager::class.java)
-        var isStart = true
-        combine(DeviceStateWatcher(this, auto.rules).powerStates(), auto.active) { state, _ -> state }
-            .map { state -> state to profiles.activeRef(prefs, auto) }
-            .distinctUntilChanged()
-            .collect { (state, profile) ->
-                val percent = state.batteryPercent ?: return@collect
-                val charge = battery.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
-                runCatching {
-                    history.add(
-                        BatterySample(
-                            System.currentTimeMillis(), percent, state.isCharging, state.isScreenOn, profile,
-                            chargeMah = BatteryHistory.chargeMah(charge, percent), isStart = isStart
-                        )
-                    )
-                }.onFailure { Log.w(TAG, "Unable to save battery history", it) }
-                isStart = false
-            }
-    }
-
     private suspend fun switchProfiles() {
         val auto = AutoProfiles.get(this)
         val wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CraftForge:profile")
@@ -370,7 +338,9 @@ class TweaksService : Service() {
     private suspend fun applyWhenRootAnswers(guard: BootGuard, isBoot: Boolean) {
         if (!awake { awaitRoot() }) {
             Log.w(TAG, "No root access yet, saved tweaks are not applied")
-            showFinal(getString(R.string.service_notification_no_root))
+            // Без збережених твіків немає й невдачі, про яку варто повідомляти.
+            val isEmpty = TweakPrefs.savedCount(TweakPrefs.open(this)) == 0
+            showFinal(getString(if (isEmpty) R.string.service_notification_nothing_saved else R.string.service_notification_no_root))
             // Поки нічого не застосовано, перезавантаження не означає, що винні твіки.
             if (isBoot) guard.disarm()
             startAutoProfiles()
