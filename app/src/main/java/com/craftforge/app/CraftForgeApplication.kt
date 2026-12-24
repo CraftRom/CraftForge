@@ -2,6 +2,7 @@ package com.craftforge.app
 
 import android.app.Application
 import android.widget.Toast
+import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.CrashLog
@@ -16,6 +17,7 @@ class CraftForgeApplication : Application() {
         super.onCreate()
         CrashLog.open(this).install()
         AppearanceStore.get(this)
+        ShizukuAccess.init(this)
         StockValues.default = StockValues.open(this)
         RootManager.beforeWrite = { path, current -> StockValues.default?.remember(path, current) }
 

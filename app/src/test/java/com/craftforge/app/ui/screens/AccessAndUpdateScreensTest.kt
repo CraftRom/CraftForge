@@ -1,0 +1,82 @@
+package com.craftforge.app.ui.screens
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.update.Release
+import com.craftforge.app.update.UpdateState
+import com.craftforge.app.util.AppAction
+import com.craftforge.app.util.AppState
+import com.craftforge.app.util.RootTool
+import com.craftforge.app.util.SystemApp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "uk-w400dp-h1000dp")
+class AccessAndUpdateScreensTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val release = Release("v0.3.0", 30007, "2026-12-24", "### Нове\n- Підтримка Shizuku", "", "", 9_000_000, null, false)
+
+    @Test
+    fun `new version shows its changes and can be installed`() {
+        var installed: Release? = null
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                UpdateCards(UpdateState(listOf(release)), infoCardStyles(), installed = 20204, isSupported = true) { installed = it }
+            }
+        }
+        rule.onNodeWithText("Підтримка Shizuku").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Завантажити й встановити").performScrollTo().performClick()
+        assertEquals(release, installed)
+    }
+
+    @Test
+    fun `latest version offers nothing to install`() {
+        rule.setContent { Column { UpdateCards(UpdateState(listOf(release)), infoCardStyles(), installed = 30007, isSupported = true) } }
+        rule.onNodeWithText("У вас найновіша версія").assertIsDisplayed()
+        rule.onNodeWithText("Завантажити й встановити").assertDoesNotExist()
+    }
+
+    @Test
+    fun `root tool is named together with its manager`() {
+        val tool = RootTool("KernelSU Next", "1.0.5", "12797", listOf(RootTool.Manager("KernelSU Next", "com.rifsxd.ksunext", "1.1")))
+        rule.setContent { Column { AccessCards(true, tool, ShizukuState.MISSING, null, infoCardStyles()) } }
+        rule.onNodeWithText("KernelSU Next 1.0.5").assertIsDisplayed()
+        rule.onNodeWithText("Застосунок-менеджер: com.rifsxd.ksunext").assertIsDisplayed()
+    }
+
+    @Test
+    fun `protected app has no actions and others can be turned off`() {
+        val apps = listOf(
+            SystemApp("com.miui.analytics", "Analytics", AppState.ENABLED, isHidden = true, isProtected = false),
+            SystemApp("com.miui.securitycenter", "Безпека", AppState.ENABLED, isHidden = true, isProtected = true)
+        )
+        val actions = mutableListOf<Pair<String, AppAction>>()
+        rule.setContent { SystemAppsList(apps, canChange = true, null, infoCardStyles(), {}) { app, action -> actions += app.packageName to action } }
+        rule.onNodeWithText("Безпека").performClick()
+        rule.onNodeWithText("Вимкнути").assertDoesNotExist()
+        rule.onNodeWithText("Закрити").performClick()
+        assertTrue(actions.isEmpty())
+        rule.onNodeWithText("Analytics").performClick()
+        rule.onNodeWithText("Вимкнути").performClick()
+        assertEquals(listOf("com.miui.analytics" to AppAction.DISABLE), actions)
+    }
+}

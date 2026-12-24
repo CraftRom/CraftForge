@@ -47,6 +47,9 @@ enum class HyperOsFlag(
         )
     );
 
+    /** Звичайні налаштування змінює й shell, а системні властивості — лише root. */
+    val worksWithShell: Boolean get() = values.keys.all { it is FlagKey.GlobalSetting }
+
     companion object {
         fun availableOn(rom: RomMatch?): List<HyperOsFlag> {
             if (rom?.name != "HyperOS") return emptyList()
@@ -64,8 +67,12 @@ enum class FlagState {
     NATIVE
 }
 
-/** Перемикає прапорці від root. Викликати поза головним потоком. */
-class HyperOsFlagController(private val prefs: SharedPreferences, private val rescue: BootRescue = BootRescue()) {
+/** Перемикає прапорці від root або, якщо вистачає, від shell. Викликати поза головним потоком. */
+class HyperOsFlagController(
+    private val prefs: SharedPreferences,
+    private val rescue: BootRescue = BootRescue(),
+    private val exec: (String) -> RootManager.CmdResult = { RootManager.execRoot(it) }
+) {
 
     fun state(flag: HyperOsFlag): FlagState = when {
         flag.values.any { prefs.contains(originalKey(it.key)) } -> if (isUndone(flag)) FlagState.OFF else FlagState.ON
@@ -125,12 +132,12 @@ class HyperOsFlagController(private val prefs: SharedPreferences, private val re
             is FlagKey.GlobalSetting -> "settings get global ${key.name}"
             is FlagKey.Property -> "getprop ${key.name}"
         }
-        val result = RootManager.execRoot(command)
+        val result = exec(command)
         return if (result.ok) result.out.trim().takeUnless { it == "null" }.orEmpty() else null
     }
 
     private fun write(key: FlagKey, value: String): RootManager.CmdResult {
-        val result = RootManager.execRoot(writeCommand(key, value))
+        val result = exec(writeCommand(key, value))
         val actual = read(key)
         return if (actual == value) {
             RootManager.CmdResult(0, value, "")

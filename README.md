@@ -20,6 +20,10 @@
 - **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, and IPv6 settings.
 - **Hidden Settings**: Opens MIUI / HyperOS and Android screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).
 - **HyperOS Flags** (root): Advanced textures, flagship visual level, stacked recents and the gesture bar, with the previous values restored when switched off.
+- **In-App Updates**: Checks GitHub releases once a day (can be switched off), shows what changed since your version, downloads the APK and installs it. The checksum, package name, version and signing key are verified first. The app connects to nothing else.
+- **Root Detection**: Names the tool that granted root (Magisk, KernelSU, APatch and their forks) and its version.
+- **Shizuku Support**: Without root, [Shizuku](https://shizuku.rikka.app/) is enough to manage system apps, allow background work and change some HyperOS flags. Kernel tweaks still need root. A connection guide is in the app.
+- **System Apps**: Lists preinstalled apps, including the ones HyperOS hides, and disables, removes for the current user or restores them. Apps the phone cannot start without are locked.
 - **Diagnostics Export**: Shares a text report about the kernel nodes of the device, without personal data, so that new chips can be supported.
 - **Silent Boot Service**: A lightweight, invisible background service that seamlessly reapplies your custom configurations on every device reboot.
 - **Bootloop Guard**: If the device restarts repeatedly right after tweaks are applied, *Apply on Boot* is switched off automatically and you get a notification.
@@ -28,7 +32,7 @@
 - **Local Crash Log**: Crashes stay on the phone and are added to the diagnostics file, which only you can share.
 - **Live Home**: Battery, storage, RAM and CPU temperature in real time, together with the root state and the active profile.
 - **Appearance**: System, light or dark theme, colors from the wallpaper (Material You) and a pure black background for OLED.
-- **Automatic Profiles**: Switch profiles by charging, battery level, screen state or the app on screen, and get your own tweaks back afterwards. App rules need the system usage access permission; nothing leaves the phone.
+- **Automatic Profiles**: Switch profiles by charging, battery level, screen state or the app on screen, and get your own tweaks back afterwards. App rules need the system usage access permission; this data does not leave the phone.
 - **Before and After**: A 15 second test of the CPU, memory, storage and wake-up delay. Differences within the measurement error are not presented as gains.
 - **Battery History**: Charge level for up to 7 days and the drain of each profile with the screen on and off. Stored only on the phone.
 - **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.net.toUri
+import com.craftforge.app.shell.Privileged
 
 /**
  * Обмеження, через які система зупиняє службу або не запускає її після завантаження. MIUI та HyperOS
@@ -17,24 +18,24 @@ class BackgroundAccess(context: Context) {
     private val app = context.applicationContext
 
     /** Викликати поза головним потоком. */
-    fun isLimited(isRooted: Boolean): Boolean {
+    fun isLimited(isPrivileged: Boolean): Boolean {
         val isIgnoring = app.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName)
         val isRestricted = app.getSystemService(ActivityManager::class.java).isBackgroundRestricted
-        return !isIgnoring || isRestricted || (isRooted && isAutostartBlocked())
+        return !isIgnoring || isRestricted || (isPrivileged && isAutostartBlocked())
     }
 
     /** Якщо стан дізнатися не вдалося, не стверджуємо, що автозапуск заборонено. */
     private fun isAutostartBlocked(): Boolean {
         if (!hasMiuiAutostart()) return false
-        val state = RootManager.execRoot("cmd appops get ${app.packageName} $MIUI_AUTOSTART").out
+        val state = Privileged.exec("cmd appops get ${app.packageName} $MIUI_AUTOSTART").out
         return Regex("\\b(ignore|deny)\\b").containsMatchIn(state)
     }
 
     /** Лише на прохання користувача. */
-    fun allowWithRoot() {
+    fun allow() {
         val name = app.packageName
         val autostart = if (hasMiuiAutostart()) "; cmd appops set $name $MIUI_AUTOSTART allow" else ""
-        RootManager.execRoot("cmd deviceidle whitelist +$name; cmd appops set $name RUN_ANY_IN_BACKGROUND allow$autostart")
+        Privileged.exec("cmd deviceidle whitelist +$name; cmd appops set $name RUN_ANY_IN_BACKGROUND allow$autostart")
     }
 
     private fun hasMiuiAutostart() = runCatching { app.packageManager.getPackageInfo(SECURITY_CENTER, 0) }.isSuccess

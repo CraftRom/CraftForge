@@ -1,0 +1,291 @@
+package com.craftforge.app.update
+
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.util.Log
+import androidx.core.content.edit
+import com.craftforge.app.BuildConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+enum class UpdateProblem { NETWORK, LIMIT, SERVER, DAMAGED, OTHER_KEY, WRONG_APP, INSTALL }
+
+enum class UpdateStep { NONE, DOWNLOADING, INSTALLING }
+
+data class UpdateState(
+    val releases: List<Release> = emptyList(),
+    val checkedAt: Long = 0L,
+    val isChecking: Boolean = false,
+    val step: UpdateStep = UpdateStep.NONE,
+    val progress: Float = 0f,
+    val problem: UpdateProblem? = null,
+    /** Пояснення системи, якщо воно є. */
+    val details: String? = null
+) {
+    /** Нові випуски, від найновішого: журнал показуємо й за пропущені версії. */
+    fun newer(installed: Int = BuildConfig.VERSION_CODE): List<Release> = releases.filter { !it.isPrerelease && it.versionCode > installed }
+}
+
+private class UpdateException(val problem: UpdateProblem, message: String? = null) : IOException(message)
+
+/**
+ * Оновлення з випусків на GitHub. Перед встановленням перевіряємо контрольну суму, назву пакета, номер
+ * версії та ключ підпису; остаточно підпис перевіряє сам Android.
+ */
+class Updater internal constructor(
+    context: Context,
+    private val api: String = "https://api.github.com/repos/$REPOSITORY/releases?per_page=20",
+    private val downloads: String = "https://github.com/$REPOSITORY/releases/download/"
+) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("Updates", Context.MODE_PRIVATE)
+    private val folder = File(app.cacheDir, "updates")
+    private val saved = File(folder, "releases.json")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var work: Job? = null
+
+    private val _state = MutableStateFlow(UpdateState(checkedAt = prefs.getLong(KEY_CHECKED, 0L)))
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    var isAutomatic: Boolean
+        get() = prefs.getBoolean(KEY_AUTOMATIC, true)
+        set(value) = prefs.edit { putBoolean(KEY_AUTOMATIC, value) }
+
+    init {
+        scope.launch {
+            val releases = runCatching { Release.parse(saved.readText(), downloads) }.getOrNull() ?: return@launch
+            _state.update { if (it.releases.isEmpty()) it.copy(releases = releases) else it }
+        }
+    }
+
+    /** Не частіше, ніж раз на добу, і лише коли застосунок відкрито. */
+    fun checkIfDue(now: Long = System.currentTimeMillis()) {
+        if (isAutomatic && now - prefs.getLong(KEY_CHECKED, 0L) !in 0 until CHECK_INTERVAL_MS) check(isQuiet = true)
+    }
+
+    /** @param isQuiet без повідомлення про помилку: користувач про перевірку не просив. */
+    fun check(isQuiet: Boolean = false) {
+        if (_state.value.isChecking || _state.value.step != UpdateStep.NONE) return
+        _state.update { it.copy(isChecking = true, problem = null, details = null) }
+        scope.launch {
+            try {
+                val json = fetch()
+                val releases = Release.parse(json, downloads)
+                val now = System.currentTimeMillis()
+                runCatching { folder.mkdirs(); saved.writeText(json) }
+                prefs.edit { putLong(KEY_CHECKED, now) }
+                _state.update { it.copy(releases = releases, checkedAt = now) }
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to check for updates", e)
+                if (!isQuiet) fail(e, UpdateProblem.SERVER)
+            } finally {
+                _state.update { it.copy(isChecking = false) }
+            }
+        }
+    }
+
+    private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = TIMEOUT_MS
+        readTimeout = TIMEOUT_MS
+        setRequestProperty("User-Agent", "CraftForge")
+    }
+
+    private fun fetch(): String {
+        val connection = open(api)
+        try {
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            when (val code = connection.responseCode) {
+                HttpURLConnection.HTTP_OK -> return connection.inputStream.bufferedReader().use { it.readText() }
+                HttpURLConnection.HTTP_FORBIDDEN, 429 -> throw UpdateException(UpdateProblem.LIMIT)
+                else -> throw UpdateException(UpdateProblem.SERVER, "HTTP $code")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun canInstall(): Boolean = app.packageManager.canRequestPackageInstalls()
+
+    fun downloadAndInstall(release: Release) {
+        if (_state.value.step != UpdateStep.NONE) return
+        _state.update { it.copy(step = UpdateStep.DOWNLOADING, progress = 0f, problem = null, details = null) }
+        work = scope.launch {
+            try {
+                val apk = download(release)
+                verify(apk, release)
+                _state.update { it.copy(step = UpdateStep.INSTALLING) }
+                install(apk)
+            } catch (e: CancellationException) {
+                _state.update { it.copy(step = UpdateStep.NONE) }
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to update", e)
+                fail(e, UpdateProblem.INSTALL)
+            }
+        }
+    }
+
+    fun cancel() {
+        if (_state.value.step == UpdateStep.DOWNLOADING) work?.cancel()
+        // Деякі прошивки закривають вікно встановлення без жодної відповіді.
+        if (_state.value.step == UpdateStep.INSTALLING) {
+            work?.cancel()
+            scope.launch { abandonSessions() }
+            onInstallEnded(null, isCancelled = true)
+        }
+    }
+
+    private fun abandonSessions() = app.packageManager.packageInstaller.run {
+        mySessions.forEach { runCatching { abandonSession(it.sessionId) } }
+    }
+
+    private fun fail(error: Exception, unknown: UpdateProblem) = _state.update {
+        val problem = (error as? UpdateException)?.problem ?: if (error is IOException) UpdateProblem.NETWORK else unknown
+        it.copy(step = UpdateStep.NONE, problem = problem, details = error.message)
+    }
+
+    internal suspend fun download(release: Release): File {
+        folder.mkdirs()
+        val target = File(folder, "CraftForge-${release.versionCode}.apk")
+        folder.listFiles { file -> file.extension in setOf("apk", "part") && file != target }?.forEach(File::delete)
+        if (target.exists() && release.sha256 != null && sha256(target) == release.sha256) return target
+
+        val part = File(folder, "${target.name}.part")
+        val connection = open(release.apkUrl)
+        try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) throw UpdateException(UpdateProblem.SERVER, "HTTP ${connection.responseCode}")
+            var done = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(BUFFER)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        done += count
+                        if (done > release.size) throw UpdateException(UpdateProblem.DAMAGED)
+                        output.write(buffer, 0, count)
+                        _state.update { it.copy(progress = done.toFloat() / release.size) }
+                    }
+                }
+            }
+            if (done != release.size || (release.sha256 != null && sha256(part) != release.sha256)) throw UpdateException(UpdateProblem.DAMAGED)
+            target.delete()
+            if (!part.renameTo(target)) throw UpdateException(UpdateProblem.INSTALL, "rename failed")
+            return target
+        } finally {
+            connection.disconnect()
+            part.delete()
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(BUFFER)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun verify(apk: File, release: Release) {
+        val packages = app.packageManager
+        val new = packages.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: throw UpdateException(UpdateProblem.DAMAGED)
+        val current = packages.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        checkArchive(new, current, release)?.let {
+            apk.delete()
+            throw UpdateException(it)
+        }
+    }
+
+    private fun install(apk: File) {
+        val installer = app.packageManager.packageInstaller
+        // Попередня спроба могла обірватися й тримати місце.
+        abandonSessions()
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(app.packageName)
+            setSize(apk.length())
+            // Якщо попередню версію встановив сам CraftForge, Android може обійтися без запиту.
+            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, apk.length()).use { output ->
+                    apk.inputStream().use { it.copyTo(output) }
+                    session.fsync(output)
+                }
+                val result = PendingIntent.getBroadcast(
+                    app, id, Intent(app, InstallReceiver::class.java),
+                    // Систему просимо дописати до наміру результат.
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                session.commit(result.intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            throw e
+        }
+    }
+
+    /** @param reason null, якщо користувач сам скасував встановлення. */
+    internal fun onInstallEnded(reason: String?, isCancelled: Boolean) = _state.update {
+        it.copy(step = UpdateStep.NONE, problem = if (isCancelled) null else UpdateProblem.INSTALL, details = reason)
+    }
+
+    companion object {
+        const val REPOSITORY = "CraftRom/CraftForge"
+        const val PROJECT_PAGE = "https://github.com/$REPOSITORY"
+
+        private const val TAG = "Updater"
+        private const val KEY_CHECKED = "checked_at"
+        private const val KEY_AUTOMATIC = "automatic"
+        private const val CHECK_INTERVAL_MS = 24 * 3_600_000L
+        private const val TIMEOUT_MS = 15_000
+        private const val BUFFER = 64 * 1024
+
+        /** Випуски мають власну назву пакета, тож збірка для розробки оновитися з них не може. */
+        val isSupported: Boolean = BuildConfig.APPLICATION_ID.endsWith(".release")
+
+        internal fun checkArchive(new: PackageInfo, current: PackageInfo, release: Release): UpdateProblem? = when {
+            new.packageName != current.packageName -> UpdateProblem.WRONG_APP
+            new.longVersionCode != release.versionCode.toLong() || new.longVersionCode <= current.longVersionCode -> UpdateProblem.WRONG_APP
+            signers(new).isEmpty() || signers(new) != signers(current) -> UpdateProblem.OTHER_KEY
+            else -> null
+        }
+
+        private fun signers(info: PackageInfo): Set<String> =
+            info.signingInfo?.apkContentsSigners.orEmpty().mapTo(mutableSetOf()) { it.toCharsString() }
+
+        // Тримає лише контекст застосунку, а він живе стільки ж, скільки й процес.
+        @SuppressLint("StaticFieldLeak")
+        @Volatile
+        private var instance: Updater? = null
+
+        fun get(context: Context): Updater = instance ?: synchronized(this) { instance ?: Updater(context).also { instance = it } }
+    }
+}

@@ -54,6 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import androidx.core.content.edit
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.shell.PrivilegeLevel
+import com.craftforge.app.shell.Privileged
 import com.craftforge.app.service.releaseAutoProfile
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.RootRequiredCard
@@ -216,7 +218,16 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
                     subtitle = stringResource(R.string.auto_access_subtitle),
                     icon = Icons.Default.Lock,
                     styles = styles
-                ) { openUsageAccess(context) }
+                ) {
+                    tweakScope.launch {
+                        // Із root чи Shizuku дозвіл можна видати одразу, без пошуку в налаштуваннях.
+                        hasAccess = withContext(Dispatchers.IO) {
+                            if (Privileged.level() != PrivilegeLevel.NONE) Privileged.exec("cmd appops set ${app.packageName} GET_USAGE_STATS allow")
+                            ForegroundApp.hasAccess(app)
+                        }
+                        if (!hasAccess) openUsageAccess(context)
+                    }
+                }
                 SettingsDivider(styles)
             }
             rules.apps.forEach { (packageName, profile) ->
@@ -329,7 +340,7 @@ private fun AppPicker(excluded: Set<String>, onDismiss: () -> Unit, onPick: (Str
 }
 
 @Composable
-private fun AppIcon(packageName: String) {
+internal fun AppIcon(packageName: String) {
     val packages = LocalContext.current.packageManager
     val icon by produceState<Bitmap?>(null, packageName) {
         value = withContext(Dispatchers.IO) { runCatching { packages.getApplicationIcon(packageName).toBitmap(96, 96) }.getOrNull() }

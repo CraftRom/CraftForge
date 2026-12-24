@@ -16,6 +16,7 @@ import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.PermissionManager
 import com.craftforge.app.util.RootManager
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        Updater.get(this).checkIfDue()
         // Службу могла зупинити система: повертаємо її, а автоматичному профілю даємо завершитися.
         val isNeeded = TweaksService.isWanted(this) || AutoProfiles.get(this).active.value != null
         if (isNeeded && !TweaksService.isRunning) TweaksService.start(this)

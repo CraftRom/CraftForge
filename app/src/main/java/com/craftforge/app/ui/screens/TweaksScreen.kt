@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoMode
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.BugReport
@@ -54,13 +56,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.DateFormat
 import java.util.Date
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 enum class TweaksRoute(val needsRoot: Boolean = true) {
     MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT, SUPPORT,
-    MEASURE(needsRoot = false), BATTERY(needsRoot = false)
+    MEASURE(needsRoot = false), BATTERY(needsRoot = false), ACCESS, APPS(needsRoot = false)
 }
 
 private val NO_REVERTS = MutableStateFlow(0)
@@ -93,10 +97,12 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted, onBack)
             TweaksRoute.NET_CONFIG -> NetConfigScreen(isRooted, onBack)
             TweaksRoute.HIDDEN -> HiddenSettingsScreen(onBack)
-            TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted, onBack)
+            TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.SUPPORT -> SupportScreen(isRooted, onBack)
             TweaksRoute.MEASURE -> MeasureScreen(onBack)
             TweaksRoute.BATTERY -> BatteryHistoryScreen(onBack)
+            TweaksRoute.ACCESS -> AccessScreen(isRooted, onBack)
+            TweaksRoute.APPS -> SystemAppsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
         }
     }
 }
@@ -121,24 +127,26 @@ private fun RootCheckScreen(onBack: () -> Unit) {
 private fun BackgroundLimitRow(isRooted: Boolean, styles: InfoCardStyles) {
     val context = LocalContext.current
     val access = remember(context) { BackgroundAccess(context) }
+    val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
+    val isPrivileged = isRooted || shizuku == ShizukuState.READY
     val scope = rememberCoroutineScope()
     var isLimited by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(isRooted) {
-        val check = scope.launch { isLimited = withContext(Dispatchers.IO) { access.isLimited(isRooted) } }
+    LifecycleResumeEffect(isPrivileged) {
+        val check = scope.launch { isLimited = withContext(Dispatchers.IO) { access.isLimited(isPrivileged) } }
         onPauseOrDispose { check.cancel() }
     }
     if (!isLimited) return
     SettingsDivider(styles)
     SettingsNavigationRow(
         title = stringResource(R.string.background_limited),
-        subtitle = stringResource(if (isRooted) R.string.background_limited_root else R.string.background_limited_text),
+        subtitle = stringResource(if (isPrivileged) R.string.background_limited_root else R.string.background_limited_text),
         icon = Icons.Default.BatteryAlert,
         styles = styles
     ) {
         scope.launch {
             isLimited = withContext(Dispatchers.IO) {
-                if (isRooted) access.allowWithRoot()
-                access.isLimited(isRooted)
+                if (isPrivileged) access.allow()
+                access.isLimited(isPrivileged)
             }
             if (isLimited) access.openSettings(context)
         }
@@ -308,6 +316,20 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                         icon = Icons.Default.AdminPanelSettings,
                         styles = styles
                     ) { onNavigate(TweaksRoute.HIDDEN_ROOT) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.apps_title),
+                        subtitle = stringResource(R.string.apps_subtitle),
+                        icon = Icons.Default.Apps,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.APPS) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.access_title),
+                        subtitle = stringResource(R.string.access_subtitle),
+                        icon = Icons.Default.Terminal,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.ACCESS) }
                 }
             }
 
