@@ -60,6 +60,9 @@ object RootManager {
         map[key] = value
     }
 
+    /** Отримує вузол і його поточне значення перед кожною зміною. */
+    @Volatile
+    var beforeWrite: ((path: String, current: String) -> Unit)? = null
 
     private val defaultSuCandidates = listOf(
         "su",
@@ -306,11 +309,12 @@ object RootManager {
             return CmdResult(-1, "", "node_missing", used = path)
         }
         val target = value.trim()
-        if (verify && skipIfSame) {
+        if (verify) {
             val before = readNode(path, forceRefresh = true)
-            if (NodeValues.matches(target, before)) {
+            if (skipIfSame && NodeValues.matches(target, before)) {
                 return CmdResult(0, before.orEmpty(), "noop_same_value", used = path)
             }
+            if (before != null) beforeWrite?.invoke(path, before)
         }
 
         val write = execRoot("printf %s ${shQuote(target)} > ${shQuote(path)}", timeoutSec)
@@ -334,9 +338,15 @@ object RootManager {
      * Записує межу частоти. Вузол показує не наше значення, а підсумкове, з урахуванням меж від теплового
      * захисту, тому «прийнято, але зараз діє жорсткіша межа» — це не відмова. З тієї ж причини запис не
      * пропускається, коли значення збігається: збіг міг дати саме тепловий захист.
+     *
+     * @param available частоти з таблиці ядра. Початковою межею вважаємо край таблиці, а не прочитане
+     * значення: під час запису його могли тимчасово змінити тепловий захист чи підсилення від дотику.
      */
-    fun writeFrequency(write: FreqWrite, minPath: String, maxPath: String): CmdResult {
-        val result = writeNode(if (write.isMax) maxPath else minPath, write.value.toString(), skipIfSame = false)
+    fun writeFrequency(write: FreqWrite, minPath: String, maxPath: String, available: List<Long>): CmdResult {
+        val path = if (write.isMax) maxPath else minPath
+        val stock = if (write.isMax) available.maxOrNull() else available.minOrNull()
+        if (stock != null && nodeExists(path)) beforeWrite?.invoke(path, stock.toString())
+        val result = writeNode(path, write.value.toString(), skipIfSame = false)
         if (result.err != ERR_READBACK_MISMATCH) return result
         val actual = result.out.toLongOrNull() ?: return result
         val otherLimit = readNode(if (write.isMax) minPath else maxPath, forceRefresh = true)?.toLongOrNull() ?: 0L

@@ -45,7 +45,9 @@ private object RootZramBackend : ZramBackend {
 
 class ZramManager internal constructor(
     private val backend: ZramBackend,
-    private val swapOffPollMs: Long = 1_000L
+    private val swapOffPollMs: Long = 1_000L,
+    /** Отримує попередній алгоритм, щойно його справді змінено. */
+    private val onChanged: (String) -> Unit = {}
 ) {
 
     private data class SwapState(val active: Boolean, val usedKb: Long, val priority: Int?)
@@ -134,6 +136,7 @@ class ZramManager internal constructor(
             return failure(if (rollbackError == null) error else "$error | rollback: $rollbackError")
         }
 
+        onChanged(previousAlgorithm)
         report(ZramApplyStage.VERIFYING, 98)
         report(ZramApplyStage.DONE, 100)
         return RootManager.CmdResult(0, algorithm, "", used = COMP_PATH)
@@ -191,7 +194,7 @@ class ZramManager internal constructor(
         /** Спільний для всіх екземплярів: сервіс і екран не мають перебудовувати zram0 одночасно. */
         private val operationLock = Mutex()
 
-        val default: ZramManager by lazy { ZramManager(RootZramBackend) }
+        val default: ZramManager by lazy { ZramManager(RootZramBackend) { StockValues.default?.remember(COMP_PATH, it) } }
 
         fun parseCurrentAlgorithm(raw: String): String =
             if ('[' in raw) NodeValues.selected(raw) else NodeValues.options(raw).firstOrNull().orEmpty()

@@ -27,7 +27,7 @@ class TweakPrefsTest {
         }
         assertEquals(2, TweakPrefs.savedCount(prefs))
 
-        TweakPrefs.clearSaved(prefs)
+        TweakPrefs.replaceSaved(prefs, emptyMap())
 
         assertEquals(0, TweakPrefs.savedCount(prefs))
         assertFalse(prefs.contains("core_7_online"))

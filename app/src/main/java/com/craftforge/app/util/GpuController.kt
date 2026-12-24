@@ -179,10 +179,11 @@ class GpuController internal constructor(private val root: String) {
         withContext(Dispatchers.IO) {
             if (device.limitIsIndex) return@withContext listOfNotNull(newMax?.let { setMaxByIndex(device, it) })
             val minPath = device.minPath ?: return@withContext emptyList()
+            val table = frequencyTable(device)
             RootManager.invalidateNodeCache(minPath)
             RootManager.invalidateNodeCache(device.maxPath)
             FrequencyLimits.plan(readLong(minPath), readLong(device.maxPath), newMin, newMax).map { write ->
-                RootManager.writeFrequency(write, minPath, device.maxPath)
+                RootManager.writeFrequency(write, minPath, device.maxPath, table)
             }
         }
 

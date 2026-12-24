@@ -120,7 +120,7 @@ class RootManagerTest {
     fun `frequency held lower by the system is accepted and an ignored write is not`() {
         val min = node("300000")
         // Ядро приймає запис, але показує нижчу межу від теплового захисту.
-        assertTrue(RootManager.writeFrequency(FreqWrite(isMax = true, 2_800_000), min.path, node("2800000").path).ok)
+        assertTrue(RootManager.writeFrequency(FreqWrite(isMax = true, 2_800_000), min.path, node("2800000").path, emptyList()).ok)
         assertTrue(FrequencyLimits.isHeldBySystem(FreqWrite(isMax = true, 2_800_000), 2_400_000, 300_000))
         assertFalse(FrequencyLimits.isHeldBySystem(FreqWrite(isMax = true, 1_000_000), 2_400_000, 300_000))
         assertTrue(FrequencyLimits.isHeldBySystem(FreqWrite(isMax = false, 1_800_000), 1_500_000, 1_500_000))

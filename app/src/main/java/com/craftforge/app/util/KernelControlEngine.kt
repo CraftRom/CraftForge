@@ -80,7 +80,7 @@ object KernelControlEngine {
     private fun read(path: String): String? = RootManager.readNode(path)
 
     /** Тюнінги governor-а існують, лише поки він активний, тому після зміни шукаємо їх заново. */
-    private fun invalidateGovernorTunables() {
+    fun invalidateGovernorTunables() {
         CpuTweak.entries.filter { it.dependsOnGovernor }.forEach(resolved::remove)
         RootManager.clearNodeCaches()
         supportCache = null
@@ -229,7 +229,7 @@ object KernelControlEngine {
         results
     }
 
-    private fun writeClusterFreq(cluster: CpuCluster, write: FreqWrite): WriteResult {
+    private suspend fun writeClusterFreq(cluster: CpuCluster, write: FreqWrite): WriteResult {
         val key = if (write.isMax) "cluster.maxfreq" else "cluster.minfreq"
         val value = write.value.toString()
         val minPath = cluster.minFreqPath
@@ -237,7 +237,7 @@ object KernelControlEngine {
         if (minPath == null || maxPath == null) return WriteResult(false, key, null, value, null, null, null, "node_missing")
         val path = if (write.isMax) maxPath else minPath
         val before = read(path)
-        val result = RootManager.writeFrequency(write, minPath, maxPath)
+        val result = RootManager.writeFrequency(write, minPath, maxPath, readClusterAvailableFreqsKHz(cluster))
         return WriteResult(
             ok = result.ok,
             key = key,

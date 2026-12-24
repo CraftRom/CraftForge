@@ -12,10 +12,11 @@
 ## ✨ Features
 
 - **Smart Probing Engine**: Dynamically detects supported kernel features (EAS, MGLRU, Adreno Idler) without hardcoding paths, making it universally compatible across different kernels (v4.9 to v6.1+).
-- **CPU Engineering**: Deep control over CPU Governors, Frequencies, Energy Aware Scheduling (EAS), Multicore Power Savings, and Governor Tunables.
+- **CPU Engineering**: Deep control over CPU Governors, Frequencies, Energy Aware Scheduling (EAS), and Governor Tunables.
 - **GPU Tuning**: Governor and frequency limits for Qualcomm Adreno (KGSL), Google Tensor, Samsung Exynos, MediaTek (upper limit only) and other GPUs exposed through devfreq, plus Adreno Boost and Adreno Idler where the kernel supports them.
 - **Tweak Keeper**: While the screen is on, the background service checks saved tweaks once a minute and restores the ones the system has changed, giving up after three attempts.
 - **Advanced Memory & I/O**: Manage ZRAM algorithms, Swappiness, Multi-Gen LRU (MGLRU), Dirty Cache Ratios, and Storage I/O Queues (supports both UFS and eMMC).
+- **Profiles**: Save sets of tweaks, switch between them from the app or a Quick Settings tile, and export or import them as files. *Stock* returns the original values without a reboot, *Economy* limits the performance cores and the GPU.
 - **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, and IPv6 settings.
 - **Hidden Settings**: Opens MIUI / HyperOS and Android screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).
 - **HyperOS Flags** (root): Advanced textures, flagship visual level, stacked recents and the gesture bar, with the previous values restored when switched off.
