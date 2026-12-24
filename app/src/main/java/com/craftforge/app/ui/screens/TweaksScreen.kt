@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +35,7 @@ import com.craftforge.app.util.DiagnosticsReport
 import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.theme.*
@@ -41,7 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 enum class TweaksRoute(val needsRoot: Boolean = true) {
-    MAIN(needsRoot = false), CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT
+    MAIN(needsRoot = false), PROFILES, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT
 }
 
 @Composable
@@ -70,6 +72,7 @@ fun TweaksScreen() {
     // Маршрутизатор
     when (currentRoute) {
         TweaksRoute.MAIN -> MainTweaksMenu(isRooted = isRooted, onNavigate = { currentRoute = it })
+        TweaksRoute.PROFILES -> ProfilesScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
         TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
         TweaksRoute.GPU_CONFIG -> GpuConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
         TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
@@ -111,10 +114,13 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
         ResetTweaksDialog(
             onDismiss = { showResetDialog = false },
             onConfirm = {
-                TweakPrefs.clearSaved(prefs)
                 savedCount = 0
                 showResetDialog = false
-                Toast.makeText(context, R.string.tweaks_reset_done, Toast.LENGTH_LONG).show()
+                val app = context.applicationContext
+                tweakScope.launch {
+                    val summary = withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, emptyMap()) }
+                    Toast.makeText(app, if (summary.rebootNeeded) R.string.tweaks_reset_done else R.string.tweaks_reset_restored, Toast.LENGTH_LONG).show()
+                }
             }
         )
     }
@@ -156,6 +162,13 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
 
             item {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.tweaks_kernel_profiles)) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.profiles_title),
+                        subtitle = stringResource(R.string.profiles_subtitle),
+                        icon = Icons.Default.Tune,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.PROFILES) }
+                    SettingsDivider(styles)
                     SettingsNavigationRow(
                         title = stringResource(R.string.tweaks_cpu_config),
                         subtitle = stringResource(R.string.tweaks_cpu_config_subtitle),

@@ -139,7 +139,7 @@
     <string name="tweaks_reset_empty">Поки нічого не збережено.</string>
     <string name="tweaks_reset_action">Скинути</string>
     <string name="tweaks_reset_dialog_title">Скинути збережені твіки?</string>
-    <string name="tweaks_reset_dialog_text">CraftForge забуде всі збережені налаштування ядра й більше не застосовуватиме їх. Уже активні значення повернуться до типових після перезавантаження.</string>
+    <string name="tweaks_reset_dialog_text">CraftForge забуде всі збережені налаштування ядра та спробує одразу повернути початкові значення. Ті, які не вдасться повернути, стануть типовими після перезавантаження.</string>
     <string name="tweaks_reset_done">Твіки скинуто. Перезавантажте пристрій, щоб повернути типові значення ядра.</string>
 
     <string name="cpu_screen_title">Налаштування CPU</string>
@@ -442,6 +442,44 @@
     <string name="info_sec_sensors">Датчики</string>
     <string name="info_battery_design">Паспортна ємність</string>
     <string name="info_battery_full">Повна ємність зараз</string>
+    <string name="profiles_title">Профілі</string>
+    <string name="profiles_subtitle">Перемикання між наборами твіків</string>
+    <string name="profiles_builtin">Готові</string>
+    <string name="profiles_mine">Мої профілі</string>
+    <string name="profiles_manage">Керування</string>
+    <string name="profile_stock">Заводський</string>
+    <string name="profile_stock_subtitle">Повертає значення, які були в ядрі до змін.</string>
+    <string name="profile_economy">Економний</string>
+    <string name="profile_economy_subtitle" formatted="false">Обмежує продуктивні ядра та GPU до 70% найвищої частоти.</string>
+    <string name="profile_active">Активний</string>
+    <string name="profile_custom">Власні твіки</string>
+    <string name="profile_applying">Застосування…</string>
+    <string name="profile_applied">Профіль застосовано: %1$s</string>
+    <string name="profile_applied_partly">%1$s: ядро не прийняло значень: %2$d</string>
+    <string name="profile_no_root">Немає root-доступу</string>
+    <string name="profile_unsaved">Поточні твіки не збережено як профіль. Спершу збережіть їх у CraftForge.</string>
+    <string name="profile_tweak_count">Твіків: %1$d</string>
+    <string name="profile_replace_title">Замінити поточні твіки?</string>
+    <string name="profile_replace_text">Поточні твіки не збережено як профіль, вони зникнуть.</string>
+    <string name="profile_apply">Застосувати</string>
+    <string name="profile_delete">Видалити</string>
+    <string name="profile_delete_title">Видалити профіль?</string>
+    <string name="profile_delete_text">«%1$s» буде видалено. Уже активні твіки не зміняться.</string>
+    <string name="profile_delete_named">Видалити %1$s</string>
+    <string name="profile_export_named">Експортувати %1$s у файл</string>
+    <string name="profile_exported">Профіль збережено у файл</string>
+    <string name="profile_export_failed">Не вдалося зберегти файл</string>
+    <string name="profile_save_current">Зберегти поточні твіки</string>
+    <string name="profile_name">Назва профілю</string>
+    <string name="profile_name_taken">Профіль із такою назвою буде замінено</string>
+    <string name="profile_save">Зберегти</string>
+    <string name="profile_import">Імпортувати</string>
+    <string name="profile_import_subtitle">З файлу, який експортував CraftForge</string>
+    <string name="profile_imported">Профіль додано: %1$s</string>
+    <string name="profile_imported_foreign">Профіль додано: %1$s. Він з іншого пристрою, тому частоти пропущено.</string>
+    <string name="profile_import_failed">У файлі немає придатного профілю CraftForge</string>
+    <string name="tile_label">Профіль CraftForge</string>
+    <string name="tweaks_reset_restored">Твіки скинуто, початкові значення ядра повернуто.</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>

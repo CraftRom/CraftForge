@@ -1,0 +1,101 @@
+package com.craftforge.app.util
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
+import androidx.core.content.edit
+import org.json.JSONObject
+
+data class TweakProfile(val name: String, val tweaks: Map<String, String>)
+
+/** Набори твіків, які зберіг користувач, і готовий економний. */
+class TweakProfiles internal constructor(private val prefs: SharedPreferences, private val device: String = Build.DEVICE.orEmpty()) {
+
+    /** @param foreign профіль з іншого пристрою: його частоти відкинуто. */
+    data class Imported(val profile: TweakProfile, val foreign: Boolean)
+
+    fun list(): List<TweakProfile> = prefs.all
+        .filterKeys { it.startsWith(NAME_PREFIX) }
+        .mapNotNull { (key, raw) -> parseTweaks(raw.toString())?.let { TweakProfile(key.removePrefix(NAME_PREFIX), it) } }
+        .sortedBy { it.name.lowercase() }
+
+    fun save(profile: TweakProfile) = prefs.edit { putString(NAME_PREFIX + profile.name, JSONObject(profile.tweaks).toString()) }
+
+    fun delete(name: String) = prefs.edit { remove(NAME_PREFIX + name) }
+
+    /** Збережений економний набір; null, доки його не створено через [createEconomy]. */
+    fun economy(): Map<String, String>? = prefs.getString(KEY_ECONOMY, null)?.let(::parseTweaks)
+
+    /** Обмежує продуктивні ядра та GPU. Енергоощадний кластер не чіпаємо: на ньому тримається плавність. */
+    suspend fun createEconomy(): Map<String, String>? {
+        val clusters = CpuTopology.detectCpuClusters().associate { it.id to CpuTopology.readClusterAvailableFreqsKHz(it) }
+        val tweaks = economyLimits(clusters).toMutableMap()
+        GpuController.default.read()?.let { gpu -> economyCap(gpu.frequencies)?.let { tweaks[GpuController.KEY_MAX] = it.toString() } }
+        if (tweaks.isEmpty()) return null
+        prefs.edit { putString(KEY_ECONOMY, JSONObject(tweaks.toMap()).toString()) }
+        return tweaks
+    }
+
+    fun export(profile: TweakProfile): String = JSONObject()
+        .put("format", FORMAT)
+        .put("version", 1)
+        .put("device", device)
+        .put("name", profile.name)
+        .put("tweaks", JSONObject(profile.tweaks))
+        .toString(2)
+
+    /** Повертає null, якщо це не файл профілю. Невідомі ключі й підозрілі значення пропускає. */
+    fun import(raw: String): Imported? {
+        val json = runCatching { JSONObject(raw) }.getOrNull()?.takeIf { it.optString("format") == FORMAT } ?: return null
+        val foreign = json.optString("device") != device
+        val tweaks = parseTweaks(json.optJSONObject("tweaks")?.toString().orEmpty()).orEmpty()
+            .filterKeys { !foreign || !DEVICE_SPECIFIC.matches(it) }
+        if (tweaks.isEmpty()) return null
+        val profile = TweakProfile(freeName(json.optString("name").trim().take(MAX_NAME).ifEmpty { device }), tweaks)
+        save(profile)
+        return Imported(profile, foreign)
+    }
+
+    private fun freeName(wanted: String): String {
+        val taken = list().map { it.name }.toSet()
+        return generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted ($it)" }.first { it !in taken }
+    }
+
+    private fun parseTweaks(raw: String): Map<String, String>? {
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        return json.keys().asSequence().map { it to json.optString(it) }
+            .filter { (key, value) -> TweakPrefs.isTweakKey(key) && SAFE_VALUE.matches(value) }
+            .toMap()
+    }
+
+    companion object {
+        const val MAX_NAME = 40
+        private const val FORMAT = "craftforge-profile"
+        private const val NAME_PREFIX = "profile:"
+        private const val KEY_ECONOMY = "economy"
+        private const val ECONOMY_PERCENT = 70
+
+        private val SAFE_VALUE = Regex("[A-Za-z0-9_.,:\\- ]{1,64}")
+
+        /** Частоти й кластери в кожного пристрою свої. */
+        private val DEVICE_SPECIFIC = Regex("cluster_.+|core_.+|saved_gpu_.+|saved_adreno.+|saved_(min|max)_freq|saved_interactive_hispeed.*")
+
+        fun open(context: Context): TweakProfiles =
+            TweakProfiles(context.getSharedPreferences("TweakProfiles", Context.MODE_PRIVATE))
+
+        fun economyLimits(clusters: Map<Int, List<Long>>): Map<String, String> {
+            val tops = clusters.mapValues { (_, frequencies) -> frequencies.maxOrNull() ?: 0L }.filterValues { it > 0L }
+            val lowest = tops.values.minOrNull() ?: return emptyMap()
+            val allEqual = tops.values.all { it == lowest }
+            return tops.filterValues { allEqual || it > lowest }.keys.mapNotNull { id ->
+                economyCap(clusters.getValue(id))?.let { "cluster_${id}_max_khz" to it.toString() }
+            }.toMap()
+        }
+
+        /** Найвища частота з таблиці, що не перевищує частки від максимуму. */
+        fun economyCap(frequencies: List<Long>): Long? {
+            val top = frequencies.maxOrNull() ?: return null
+            return (frequencies.filter { it * 100 <= top * ECONOMY_PERCENT }.maxOrNull() ?: frequencies.min()).takeIf { it < top }
+        }
+    }
+}

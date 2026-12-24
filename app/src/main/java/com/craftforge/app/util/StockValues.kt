@@ -1,0 +1,100 @@
+package com.craftforge.app.util
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import org.json.JSONObject
+
+/**
+ * Значення вузлів, які були до першої зміни з цього завантаження. Після перезавантаження ядро саме
+ * повертає типові, тож записи з минулого завантаження відкидаємо.
+ */
+class StockValues internal constructor(
+    private val prefs: SharedPreferences,
+    private val currentBoot: () -> String?,
+    private val zram: ZramManager = ZramManager.default
+) {
+    data class Restored(val restored: Int, val failed: Int)
+
+    /** Без root його може бути не видно, тож невдалу спробу не запам'ятовуємо. */
+    private var knownBoot: String? = null
+    private val boot: String? get() = knownBoot ?: currentBoot().also { knownBoot = it }
+
+    @Synchronized
+    fun remember(path: String, current: String) {
+        val bootId = boot ?: return
+        val nodes = load()
+        if (nodes.has(path)) return
+        nodes.put(path, NodeValues.selected(current))
+        prefs.edit { putString(KEY_BOOT, bootId).putString(KEY_NODES, nodes.toString()) }
+    }
+
+    /** JSONObject в Android зберігає порядок додавання: за ним зміни можна скасувати у зворотному. */
+    private fun load(): JSONObject {
+        val isCurrent = boot != null && prefs.getString(KEY_BOOT, null) == boot
+        return prefs.getString(KEY_NODES, null)?.takeIf { isCurrent }
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: JSONObject()
+    }
+
+    @Synchronized
+    private fun snapshot(): List<Pair<String, String>> = load().let { nodes ->
+        nodes.keys().asSequence().map { it to nodes.getString(it) }.toList()
+    }
+
+    @Synchronized
+    private fun forget(paths: Collection<String>) {
+        val nodes = load()
+        paths.forEach(nodes::remove)
+        prefs.edit { putString(KEY_NODES, nodes.toString()) }
+    }
+
+    /**
+     * Повертає змінені вузли до початкових значень. Другий прохід потрібен парам, які ядро перевіряє
+     * разом: доки не повернулася нижня межа, верхню воно може відхилити.
+     *
+     * @param skipZram не перебудовувати ZRAM, бо новий профіль однаково задасть свій алгоритм.
+     */
+    suspend fun restore(skipZram: Boolean = false): Restored {
+        val all = snapshot()
+        val (compression, nodes) = all.partition { (path, _) -> path == ZramManager.COMP_PATH }
+        var pending = nodes.asReversed()
+        repeat(PASSES) { pending = pending.filterNot { (path, value) -> restoreNode(path, value) } }
+
+        val zramFailed = if (skipZram) emptyList() else compression.filterNot { (_, value) -> zram.applyCompressionAlgorithm(value).ok }
+        val left = (pending + zramFailed + if (skipZram) compression else emptyList()).map { it.first }.toSet()
+        val done = all.map { it.first }.filterNot(left::contains)
+        forget(done)
+        return Restored(done.size, pending.size + zramFailed.size)
+    }
+
+    /** Вузол, що зник (тюнінги вимкненого governor-а), повертати нікуди. */
+    private fun restoreNode(path: String, value: String): Boolean {
+        if (!RootManager.nodeExists(path, forceRefresh = true)) return RootManager.hasRoot()
+        val result = RootManager.writeNode(path, value, skipIfSame = false)
+        return result.ok || (result.err == RootManager.ERR_READBACK_MISMATCH && isHeldBySystem(path, value, result.out))
+    }
+
+    /** Межу частоти прийнято, але тепловий захист чи підсилення зараз тримають жорсткішу. */
+    private fun isHeldBySystem(path: String, value: String, actual: String): Boolean {
+        val leaf = path.substringAfterLast('/')
+        val wanted = value.toLongOrNull() ?: return false
+        val shown = actual.toLongOrNull() ?: return false
+        return FREQUENCY_LIMIT.matches(leaf) && if ("max" in leaf) shown in 1 until wanted else shown > wanted
+    }
+
+    companion object {
+        private const val KEY_BOOT = "boot_id"
+        private const val KEY_NODES = "nodes"
+        private const val PASSES = 2
+        private val FREQUENCY_LIMIT = Regex(".*(min|max)_(freq|clock)")
+
+        @Volatile
+        var default: StockValues? = null
+
+        fun open(context: Context): StockValues = StockValues(
+            context.getSharedPreferences("StockValues", Context.MODE_PRIVATE),
+            currentBoot = { RootManager.readNode("/proc/sys/kernel/random/boot_id") }
+        )
+    }
+}

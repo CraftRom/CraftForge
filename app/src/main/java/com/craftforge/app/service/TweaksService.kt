@@ -19,12 +19,11 @@ import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SavedNodeTweaks
+import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakGroup
 import com.craftforge.app.util.TweakMonitor
 import com.craftforge.app.util.TweakPrefs
-import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.util.ZramApplyStage
-import com.craftforge.app.util.ZramManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +34,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 class TweaksService : Service() {
 
@@ -43,7 +41,6 @@ class TweaksService : Service() {
         private const val TAG = "TweaksService"
         private const val CHANNEL_ID = "craftforge_core_service_v3"
         private const val NOTIFICATION_ID = 1001
-        private const val EXECUTION_TIMEOUT = 30_000L
         private const val CHECK_INTERVAL_MS = 60_000L
 
         /** Після завантаження root-менеджер може підніматися довше за сам BOOT_COMPLETED. */
@@ -147,48 +144,20 @@ class TweaksService : Service() {
             showFinal(getString(R.string.service_notification_no_root))
             return
         }
-        updateNotificationProgress(getString(R.string.service_notification_cpu_scan), 1, 4)
-
-        var applied = 0
-        var failed = 0
-        fun count(ok: Boolean) { if (ok) applied++ else failed++ }
-
-        val cpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) {
-            TweakQueue.run { KernelControlEngine.applySavedCpuTweaks(prefs) }
-        }
-        cpuResults?.forEach { count(it.ok) } ?: count(false)
-
-        val savedZramComp = prefs.getString("saved_zram_comp", null)?.trim().orEmpty()
-        if (savedZramComp.isNotEmpty()) {
-            updateNotificationProgress(getString(R.string.service_notification_zram), 2, 4)
-            // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
-            val zramResult = ZramManager.default.applyCompressionAlgorithm(savedZramComp) { stage, progress ->
-                val text = when (stage) {
-                    ZramApplyStage.PREPARING -> getString(R.string.zram_progress_preparing)
-                    ZramApplyStage.SWAPOFF -> getString(R.string.zram_progress_swapoff)
-                    ZramApplyStage.RESETTING -> getString(R.string.zram_progress_reset)
-                    ZramApplyStage.SETTING_ALGO -> getString(R.string.zram_progress_set_algo)
-                    ZramApplyStage.RESTORING_SIZE -> getString(R.string.zram_progress_restore_size)
-                    ZramApplyStage.REENABLING_SWAP -> getString(R.string.zram_progress_reenable_swap)
-                    ZramApplyStage.VERIFYING -> getString(R.string.zram_progress_verify)
-                    ZramApplyStage.DONE -> getString(R.string.zram_progress_done)
-                }
-                notificationBuilder.setContentText(text).setProgress(100, progress, false)
-                notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
+        val (applied, failed) = TweakApplier.applySaved(prefs, onStep = ::showStep) { stage, progress ->
+            val text = when (stage) {
+                ZramApplyStage.PREPARING -> getString(R.string.zram_progress_preparing)
+                ZramApplyStage.SWAPOFF -> getString(R.string.zram_progress_swapoff)
+                ZramApplyStage.RESETTING -> getString(R.string.zram_progress_reset)
+                ZramApplyStage.SETTING_ALGO -> getString(R.string.zram_progress_set_algo)
+                ZramApplyStage.RESTORING_SIZE -> getString(R.string.zram_progress_restore_size)
+                ZramApplyStage.REENABLING_SWAP -> getString(R.string.zram_progress_reenable_swap)
+                ZramApplyStage.VERIFYING -> getString(R.string.zram_progress_verify)
+                ZramApplyStage.DONE -> getString(R.string.zram_progress_done)
             }
-            count(zramResult.ok)
+            notificationBuilder.setContentText(text).setProgress(100, progress, false)
+            notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
         }
-
-        updateNotificationProgress(getString(R.string.service_notification_other), 3, 4)
-        TweakQueue.run { SavedNodeTweaks.default.apply(prefs) }.forEach { result ->
-            if (!result.ok) Log.w(TAG, "Saved tweak rejected: ${result.used} ${result.err}")
-            count(result.ok)
-        }
-
-        val gpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) { TweakQueue.run { GpuController.default.applySaved(prefs) } }
-        gpuResults?.forEach { count(it.ok) } ?: count(false)
-
-        updateNotificationProgress(getString(R.string.service_notification_finalize), 4, 4)
         showFinal(
             when {
                 applied + failed == 0 -> getString(R.string.service_notification_nothing_saved)
@@ -206,10 +175,17 @@ class TweaksService : Service() {
         return false
     }
 
-    private fun updateNotificationProgress(taskText: String, step: Int, totalSteps: Int) {
+    private fun showStep(step: TweakApplier.Step) {
+        val text = when (step) {
+            TweakApplier.Step.CPU -> R.string.service_notification_cpu_scan
+            TweakApplier.Step.ZRAM -> R.string.service_notification_zram
+            TweakApplier.Step.NODES -> R.string.service_notification_other
+            TweakApplier.Step.DONE -> R.string.service_notification_finalize
+        }
+        val total = TweakApplier.Step.entries.size
         notificationBuilder
-            .setContentText(getString(R.string.service_notification_step_format, taskText, step, totalSteps))
-            .setProgress(totalSteps, step, false)
+            .setContentText(getString(R.string.service_notification_step_format, getString(text), step.ordinal + 1, total))
+            .setProgress(total, step.ordinal + 1, false)
         notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
     }
 

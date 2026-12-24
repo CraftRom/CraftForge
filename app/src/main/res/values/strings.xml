@@ -174,7 +174,7 @@
     <string name="tweaks_reset_empty">Nothing is saved yet.</string>
     <string name="tweaks_reset_action">Reset</string>
     <string name="tweaks_reset_dialog_title">Reset saved tweaks?</string>
-    <string name="tweaks_reset_dialog_text">CraftForge will forget every saved kernel setting and stop applying them. Values already active in the kernel return to defaults after a reboot.</string>
+    <string name="tweaks_reset_dialog_text">CraftForge will forget every saved kernel setting and try to return the original values right away. Values that cannot be restored return to defaults after a reboot.</string>
     <string name="tweaks_reset_done">Saved tweaks were reset. Reboot to restore kernel defaults.</string>
 
     <string name="cpu_screen_title">CPU Engineering</string>
@@ -495,6 +495,44 @@
     <string name="info_sec_sensors">Sensors</string>
     <string name="info_battery_design">Design Capacity</string>
     <string name="info_battery_full">Full Capacity Now</string>
+    <string name="profiles_title">Profiles</string>
+    <string name="profiles_subtitle">Switch between sets of tweaks</string>
+    <string name="profiles_builtin">Built-in</string>
+    <string name="profiles_mine">My Profiles</string>
+    <string name="profiles_manage">Manage</string>
+    <string name="profile_stock">Stock</string>
+    <string name="profile_stock_subtitle">Returns the values the kernel had before the changes.</string>
+    <string name="profile_economy">Economy</string>
+    <string name="profile_economy_subtitle" formatted="false">Limits the performance cores and the GPU to 70% of their top frequency.</string>
+    <string name="profile_active">Active</string>
+    <string name="profile_custom">Custom</string>
+    <string name="profile_applying">Applying…</string>
+    <string name="profile_applied">Profile applied: %1$s</string>
+    <string name="profile_applied_partly">%1$s: not accepted by the kernel: %2$d</string>
+    <string name="profile_no_root">No root access</string>
+    <string name="profile_unsaved">The current tweaks are not saved as a profile. Save them in CraftForge first.</string>
+    <string name="profile_tweak_count">Tweaks: %1$d</string>
+    <string name="profile_replace_title">Replace the current tweaks?</string>
+    <string name="profile_replace_text">The current tweaks are not saved as a profile and will be lost.</string>
+    <string name="profile_apply">Apply</string>
+    <string name="profile_delete">Delete</string>
+    <string name="profile_delete_title">Delete the profile?</string>
+    <string name="profile_delete_text">“%1$s” will be deleted. Tweaks that are already active stay as they are.</string>
+    <string name="profile_delete_named">Delete %1$s</string>
+    <string name="profile_export_named">Export %1$s to a file</string>
+    <string name="profile_exported">Profile saved to the file</string>
+    <string name="profile_export_failed">Could not save the file</string>
+    <string name="profile_save_current">Save Current Tweaks</string>
+    <string name="profile_name">Profile name</string>
+    <string name="profile_name_taken">The profile with this name will be replaced</string>
+    <string name="profile_save">Save</string>
+    <string name="profile_import">Import</string>
+    <string name="profile_import_subtitle">From a file exported by CraftForge</string>
+    <string name="profile_imported">Profile added: %1$s</string>
+    <string name="profile_imported_foreign">Profile added: %1$s. It comes from another device, so its frequencies were skipped.</string>
+    <string name="profile_import_failed">This file has no suitable CraftForge profile</string>
+    <string name="tile_label">CraftForge profile</string>
+    <string name="tweaks_reset_restored">Saved tweaks were reset and the original kernel values restored.</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">These settings need root access. Allow it in Magisk, KernelSU or APatch and reopen the screen.</string>
     <string name="tweaks_hidden_section">Hidden settings</string>

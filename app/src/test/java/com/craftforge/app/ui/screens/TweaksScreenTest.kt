@@ -13,10 +13,15 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.core.content.edit
 import com.craftforge.app.R
 import com.craftforge.app.ui.theme.DeviceTheme
+import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.createFakeSu
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -27,6 +32,15 @@ class TweaksScreenTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    @Before
+    fun setUp() = RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+
+    @After
+    fun tearDown() = RootManager.resetForTests(emptyList())
 
     private fun text(id: Int) = compose.activity.getString(id)
 
@@ -44,6 +58,7 @@ class TweaksScreenTest {
 
         compose.onNodeWithText("Скинути збережені твіки").performClick()
         compose.onNode(hasText(text(R.string.tweaks_reset_action)) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); TweakPrefs.savedCount(prefs) == 0 }
         assertEquals(0, TweakPrefs.savedCount(prefs))
     }
 }

@@ -15,14 +15,25 @@ object TweakPrefs {
     fun open(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
+    fun isTweakKey(key: String): Boolean = TWEAK_KEY.matches(key) && !OBSOLETE_KEY.matches(key)
+
+    /** Замінює всі збережені твіки, але не чіпає налаштувань самого застосунку (наприклад, автозастосування). */
+    fun replaceSaved(prefs: SharedPreferences, tweaks: Map<String, String>) {
+        val old = tweakKeys(prefs)
+        prefs.edit {
+            old.forEach(::remove)
+            tweaks.forEach { (key, value) -> putString(key, value) }
+        }
+    }
+
     /** Лишилися від старих версій і при старті не застосовуються, тож їх не рахуємо. */
     private val OBSOLETE_KEY = Regex("core_.+|saved_mc|saved_mc_power|saved_pc|saved_power_collapse")
 
-    fun savedCount(prefs: SharedPreferences): Int = tweakKeys(prefs).count { !OBSOLETE_KEY.matches(it) }
+    fun savedCount(prefs: SharedPreferences): Int = tweakKeys(prefs).count(::isTweakKey)
 
     /** Збережені твіки разом зі значеннями, без інших налаштувань застосунку. */
     fun saved(prefs: SharedPreferences): Map<String, String> =
-        tweakKeys(prefs).associateWith { prefs.all[it].toString() }
+        tweakKeys(prefs).filter(::isTweakKey).associateWith { prefs.all[it].toString() }
 
     /**
      * Зберігає межу частоти. Якщо вона перетнула іншу збережену межу, ядро вже підтягнуло ту сусідню,
@@ -36,12 +47,6 @@ object TweakPrefs {
             putString(if (isMax) maxKey else minKey, value.toString())
             if (crossed) putString(otherKey, value.toString())
         }
-    }
-
-    /** Забуває твіки, але не чіпає налаштувань самого застосунку (наприклад, автозастосування). */
-    fun clearSaved(prefs: SharedPreferences) {
-        val keys = tweakKeys(prefs)
-        prefs.edit { keys.forEach(::remove) }
     }
 
     private fun tweakKeys(prefs: SharedPreferences): List<String> = prefs.all.keys.filter(TWEAK_KEY::matches)
