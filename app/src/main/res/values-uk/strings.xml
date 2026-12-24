@@ -248,17 +248,12 @@
     <string name="detail_tab_battery">Батарея</string>
     <string name="detail_tab_display">Екран і камера</string>
     <string name="detail_tab_connectivity">Зв\'язок</string>
-    <string name="detail_core_usage">Частота ядер (60 вимірів)</string>
+    <string name="detail_core_usage">Частота ядер</string>
 
     <string name="block_ram">Оперативна пам\'ять</string>
-    <string name="block_ram_total">Усього: %1$d MB</string>
-    <string name="block_ram_used" formatted="false">Зайнято: %1$d MB (%2$d%%)</string>
-    <string name="block_ram_free">Вільно: %1$d MB</string>
+    <string name="block_ram_used">Зайнято %1$d з %2$d MB</string>
     <string name="block_storage">Внутрішня пам\'ять</string>
-    <string name="block_storage_free">Вільно: %1$.1f GB / %2$.1f GB</string>
-    <string name="block_battery_voltage">Напруга: %1$d mV</string>
-    <string name="block_battery_temp">Температура: %1$d°C</string>
-    <string name="block_battery_charging">Заряджання: %1$.1f W</string>
+    <string name="block_storage_free">Вільно: %1$.1f з %2$.1f GB</string>
 
     <string name="info_sec_rom">Android і прошивка</string>
     <string name="info_sec_build">Збірка та ABI</string>
@@ -480,6 +475,17 @@
     <string name="profile_import_failed">У файлі немає придатного профілю CraftForge</string>
     <string name="tile_label">Профіль CraftForge</string>
     <string name="tweaks_reset_restored">Твіки скинуто, початкові значення ядра повернуто.</string>
+    <string name="detail_now">Зараз</string>
+    <string name="detail_storage">Сховище</string>
+    <string name="battery_power">Потужність батареї</string>
+    <string name="battery_temperature">Температура батареї</string>
+    <string name="core_offline">Вимкнено</string>
+    <string name="core_max">макс. %1$d MHz</string>
+    <string name="info_copy">Копіювати</string>
+    <string name="info_copied">Скопійовано</string>
+    <string name="info_show_all">Показати всі (%1$d)</string>
+    <string name="info_show_less">Згорнути</string>
+    <string name="chart_min_max">мін. %1$s · макс. %2$s</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>

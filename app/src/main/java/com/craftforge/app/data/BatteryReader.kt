@@ -8,7 +8,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
 import com.craftforge.app.R
-import com.craftforge.app.data.models.BatteryData
 import kotlin.math.roundToInt
 
 class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReader(context) {
@@ -48,17 +47,6 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
             batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),
             percent
         )
-
-    fun dashboardData(): BatteryData {
-        val snapshot = snapshot()
-        return BatteryData(
-            levelPercent = snapshot.percent,
-            voltageMv = snapshot.voltageMv,
-            batteryChargePower = snapshot.powerWatts,
-            temperature = snapshot.temperatureC?.roundToInt(),
-            isCharging = snapshot.isCharging
-        )
-    }
 
     private fun getBatteryIntentCached(maxAgeMs: Long = 1_500L): Intent? {
         val now = SystemClock.elapsedRealtime()

@@ -49,37 +49,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.craftforge.app.R
 
 data class InfoCardStyles(
     val cardBackgroundColor: Color,
     val titleTextColor: Color,
     val valueTextColor: Color,
-    val labelTextColor: Color,
     val progressTrackColor: Color,
     val accentColor: Color,
     val chartBackgroundColor: Color,
-    val chipBackgroundColor: Color,
     val mutedTextColor: Color,
-
-    val cardPadding: Dp = 16.dp,
-    val innerColumnPadding: Dp = 16.dp,
-    val cardCornerRadius: Dp = 20.dp,
-
-    val progressSize: Dp = 80.dp,
-    val progressStrokeWidth: Dp = 4.dp,
-
-    val chartHeight: Dp = 100.dp,
-    val chartLineThickness: Float = 3f,
-
-    val titleFontSize: TextUnit = 18.sp,
-    val rowFontSize: TextUnit = 12.sp,
-    val progressFontSize: TextUnit = 20.sp,
-
-    val titleSpacerHeight: Dp = 4.dp
+    val cardCornerRadius: Dp = 20.dp
 )
 
 @Composable
@@ -90,11 +71,9 @@ fun infoCardStyles(): InfoCardStyles {
         cardBackgroundColor = colors.surface,
         titleTextColor = colors.onSurface,
         valueTextColor = colors.onSurface,
-        labelTextColor = colors.onSurfaceVariant,
         progressTrackColor = colors.onSurface.copy(alpha = 0.1f),
         accentColor = colors.primary,
         chartBackgroundColor = colors.surfaceVariant.copy(alpha = 0.5f),
-                chipBackgroundColor = colors.secondaryContainer,
         mutedTextColor = colors.onSurfaceVariant
     )
 }

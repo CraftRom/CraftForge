@@ -1,0 +1,76 @@
+package com.craftforge.app.data
+
+import androidx.compose.runtime.Immutable
+
+/** Останні [CAPACITY] вимірів. [tick] зростає з кожним новим, навіть якщо значення не змінилося. */
+@Immutable
+data class LiveSeries(val points: List<Float> = emptyList(), val tick: Int = 0) {
+    val last: Float? get() = points.lastOrNull()
+
+    /** Значення, якого не вдалося прочитати, пропускаємо. */
+    fun next(value: Float?): LiveSeries =
+        if (value == null) this else LiveSeries((points + value).takeLast(CAPACITY), tick + 1)
+
+    companion object {
+        const val CAPACITY = 60
+    }
+}
+
+/** @param load частка від найвищої частоти саме цього ядра, 0..100. */
+@Immutable
+data class CoreLoad(val mhz: Int, val maxMhz: Int, val load: LiveSeries)
+
+/** Те, що змінюється щосекунди й показується графіками та шкалами. */
+@Immutable
+data class LiveStats(
+    val ramUsedMb: Long = 0,
+    val ramTotalMb: Long = 0,
+    val ram: LiveSeries = LiveSeries(),
+    val storageFreeBytes: Long = 0,
+    val storageTotalBytes: Long = 0,
+    val batteryPercent: Int? = null,
+    val batteryStatus: String = "",
+    val isCharging: Boolean = false,
+    val batteryTemperature: LiveSeries = LiveSeries(),
+    val batteryPower: LiveSeries = LiveSeries(),
+    val cpuTemperature: LiveSeries = LiveSeries(),
+    val cores: List<CoreLoad> = emptyList(),
+    val gpuLoad: LiveSeries = LiveSeries(),
+    val gpuMhz: Int? = null
+) {
+    val ramPercent: Int get() = share(ramUsedMb, ramTotalMb)
+    val storagePercent: Int get() = share(storageTotalBytes - storageFreeBytes, storageTotalBytes)
+
+    /**
+     * @param storage усього й вільно, у байтах.
+     * @param coreMaxMhz найвища частота кожного ядра; поки її не прочитано, орієнтуємося на найвищу побачену.
+     */
+    fun next(dynamic: DynamicDeviceInfo, storage: Pair<Long, Long>, coreMaxMhz: List<Int>): LiveStats {
+        val totalMb = dynamic.ramUsedMb + dynamic.ramFreeMb
+        val watts = dynamic.batteryCurrentMa.toLong() * dynamic.batteryVoltageMv / 1_000_000f
+        return LiveStats(
+            ramUsedMb = dynamic.ramUsedMb,
+            ramTotalMb = totalMb,
+            ram = ram.next(if (totalMb > 0) dynamic.ramUsedMb * 100f / totalMb else null),
+            storageTotalBytes = storage.first,
+            storageFreeBytes = storage.second,
+            batteryPercent = dynamic.batteryPercent,
+            batteryStatus = dynamic.batteryStatus,
+            isCharging = dynamic.isCharging,
+            batteryTemperature = batteryTemperature.next(dynamic.batteryTemperatureC),
+            // Нуль від самого початку означає, що драйвер струму не повідомляє.
+            batteryPower = batteryPower.next(watts.takeIf { it > 0f || batteryPower.points.isNotEmpty() }),
+            cpuTemperature = cpuTemperature.next(dynamic.cpuTemperatureC),
+            cores = dynamic.cpuFrequencies.mapIndexed { index, mhz ->
+                val before = cores.getOrNull(index)
+                val known = coreMaxMhz.takeIf { it.size == dynamic.cpuFrequencies.size }?.get(index) ?: 0
+                val max = maxOf(known, before?.maxMhz ?: 0, mhz)
+                CoreLoad(mhz, max, (before?.load ?: LiveSeries()).next(if (max > 0) mhz * 100f / max else 0f))
+            },
+            gpuLoad = gpuLoad.next(dynamic.gpuLoad?.percent?.toFloat()),
+            gpuMhz = dynamic.gpuLoad?.mhz
+        )
+    }
+
+    private fun share(part: Long, total: Long): Int = if (total > 0) (part * 100 / total).toInt().coerceIn(0, 100) else 0
+}

@@ -56,7 +56,7 @@ class DeviceDetailViewModelTest {
         val observer = launch(Dispatchers.IO) { viewModel.observe() }
         withTimeout(30_000) { while (viewModel.batteryDetailsData.value.isEmpty()) delay(50) }
 
-        assertEquals("Пристрій", viewModel.headData.value.first().label)
+        assertEquals("Пристрій", viewModel.overviewData.value.single().title)
         withTimeout(10_000) { while (viewModel.rootAccess() != "Немає") delay(50) }
 
         observer.cancelAndJoin()

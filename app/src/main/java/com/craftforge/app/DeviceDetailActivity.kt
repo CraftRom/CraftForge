@@ -43,6 +43,6 @@ class DeviceDetailActivity : BaseActivity() {
 
     @Composable
     override fun Content() {
-        DeviceDetailScreen(viewModel = viewModel)
+        DeviceDetailScreen(viewModel = viewModel, onBack = ::finish)
     }
 }
