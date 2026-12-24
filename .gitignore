@@ -14,3 +14,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Ключі підпису та локальні релізні APK
+/key/
+*.jks
+*.keystore
+/release/

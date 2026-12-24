@@ -40,12 +40,36 @@
 
 ## 🧪 Building & Testing
 
-Requires JDK 21 and the Android SDK (platform 36). Without the release keystore, builds are signed with the local debug key.
+Requires JDK 21 and the Android SDK (platform 36).
 
 ```bash
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest :app:lintDebug
+./gradlew :app:copyReleaseApk   # release/CraftForge-<version>.apk
 ```
+
+To sign release builds locally, create `key/release.properties` (ignored by git); without it they get the debug key:
+
+```properties
+storeFile=key/release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+### Releases
+
+Push a semantic tag; everything else is automatic:
+
+```bash
+git tag v0.0.5 && git push origin v0.0.5
+```
+
+The [Release](.github/workflows/release.yml) workflow tests and builds the APK, verifies its signature, generates the changelog with [git-cliff](cliff.toml), publishes the GitHub release and notifies Telegram. The version comes from the tag (`v0.0.5-build1`). Tags with a suffix (`v0.1.0-rc.1`) are published as prereleases. An existing tag can be rebuilt from the Actions tab.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `feat`, `fix`, `perf`, `refactor` and `chore` appear in the changelog.
+
+Repository secrets: `SIGNING_KEY` (base64 keystore), `KEY_STORE_PASSWORD`, `ALIAS`, `KEY_PASSWORD`; optional `TG_BOT_TOKEN`, `TG_CHAT_ID`, `TG_CHAT_THREAD_ID`.
 
 ## 🤝 Contributing
 

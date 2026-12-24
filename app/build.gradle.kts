@@ -1,19 +1,44 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
-// Ключ є лише в CI. Без нього збірки підписуються debug-ключем, щоб проєкт збирався локально.
-val releaseKeystore = file("CraftRom_KEY.jks")
+// CI передає версію з тега; локально — запасні значення.
+val appVersionCode = providers.gradleProperty("ciVersionCode").orNull?.toIntOrNull() ?: 500
+val appVersionName = providers.gradleProperty("ciVersionName").orNull ?: "0.0.5-dev"
+
+// Підпис: спершу змінні середовища (секрети CI), потім key/release.properties.
+val releaseProperties = Properties()
+val releasePropertiesFile = rootProject.file("key/release.properties")
+if (releasePropertiesFile.exists()) {
+    releasePropertiesFile.inputStream().use(releaseProperties::load)
+}
+
+fun releaseSecret(envName: String, propertyName: String): String? =
+    (System.getenv(envName) ?: releaseProperties.getProperty(propertyName))?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseStoreFile = releaseSecret("RELEASE_STORE_FILE", "storeFile")?.let(rootProject::file)
+val releaseStorePassword = releaseSecret("RELEASE_STORE_PASSWORD", "storePassword")
+val releaseKeyAlias = releaseSecret("RELEASE_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = releaseSecret("RELEASE_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = releaseStoreFile?.exists() == true &&
+    releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
+if (!hasReleaseSigning) {
+    logger.warn("CraftForge: release keystore is not configured — release builds use the DEBUG key.")
+}
 
 android {
     signingConfigs {
-        create("release") {
-            storeFile = releaseKeystore
-            storePassword = System.getenv("KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("KEY_ALIAS")
-            keyPassword = System.getenv("KEY_PASSWORD")
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -26,20 +51,16 @@ android {
         applicationId = "com.craftforge.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "01"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-
-    val appSigning = signingConfigs.getByName(if (releaseKeystore.exists()) "release" else "debug")
 
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
-
-            signingConfig = appSigning
 
             isJniDebuggable = true
 
@@ -52,9 +73,9 @@ android {
 
         release {
             applicationIdSuffix = ".release"
-            versionNameSuffix = "-release"
 
-            signingConfig = appSigning
+            // Без ключа — debug-підпис, інакше APK не встановиться.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
 
             isMinifyEnabled = true
             isShrinkResources = true
@@ -79,6 +100,14 @@ android {
             isReturnDefaultValues = true
         }
     }
+}
+
+tasks.register<Copy>("copyReleaseApk") {
+    description = "Збирає release APK і кладе його в release/ з версією в назві."
+    dependsOn("assembleRelease")
+    from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
+    into(rootProject.layout.projectDirectory.dir("release"))
+    rename { "CraftForge-$appVersionName.apk" }
 }
 
 dependencies {
