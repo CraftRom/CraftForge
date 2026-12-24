@@ -585,7 +585,10 @@ object KernelControlEngine {
     suspend fun setCoreOnline(core: CpuCore, enabled: Boolean): WriteResult = withContext(Dispatchers.IO) {
         val p = core.onlinePath
         if (p.isNullOrBlank()) return@withContext WriteResult(false, "core.online", null, if (enabled) "1" else "0", null, null, null, "node_missing")
-        writeRaw(p, if (enabled) "1" else "0", "core.online")
+        writeRaw(p, if (enabled) "1" else "0", "core.online").also {
+            // Знімок кластера містить стани ядер, а його частоти змінюються разом із ними.
+            clusterRuntimeCache.clear()
+        }
     }
 
     suspend fun setClusterGovernor(cluster: CpuCluster, gov: String): WriteResult = withContext(Dispatchers.IO) {

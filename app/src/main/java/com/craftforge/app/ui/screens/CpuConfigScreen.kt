@@ -42,7 +42,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val resources = LocalResources.current
     val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
-    val scope = rememberCoroutineScope()
+    val scope = tweakScope
 
     // ----------------------------
     // System state
@@ -240,7 +240,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             val clusterSnapshots = coroutineScope {
                 detectedClusters.map { c ->
                     async {
-                        val runtime = KernelControlEngine.readClusterRuntimeSnapshot(c)
+                        val runtime = KernelControlEngine.readClusterRuntimeSnapshot(c, forceRefresh = true)
                         ClusterSnapshot(
                             id = c.id,
                             governor = runtime.governor,
