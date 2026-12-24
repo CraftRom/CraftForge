@@ -1,0 +1,161 @@
+package com.craftforge.app.util
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.provider.Settings
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+
+/** За спаданням важливості: коли справджується кілька умов, діє перша. */
+enum class AutoTrigger { SCREEN_OFF, APP, LOW_BATTERY, CHARGING }
+
+data class AutoChoice(val trigger: AutoTrigger, val profile: String)
+
+data class DeviceState(val isScreenOn: Boolean, val isCharging: Boolean, val batteryPercent: Int?, val app: String? = null)
+
+/** Профілі задано посиланнями з [TweakProfiles]; відсутнє означає «не змінювати». */
+data class AutoRules(
+    val enabled: Boolean = false,
+    val screenOff: String? = null,
+    val lowBattery: String? = null,
+    val charging: String? = null,
+    val lowLevel: Int = 20,
+    val apps: Map<String, String> = emptyMap()
+) {
+    /** @param exists профіль могли видалити; таку умову пропускаємо. */
+    fun choose(state: DeviceState, exists: (String) -> Boolean = { true }): AutoChoice? {
+        if (!enabled) return null
+        val isLow = !state.isCharging && state.batteryPercent != null && state.batteryPercent <= lowLevel
+        return sequenceOf(
+            AutoTrigger.SCREEN_OFF to screenOff.takeIf { !state.isScreenOn },
+            AutoTrigger.APP to apps[state.app],
+            AutoTrigger.LOW_BATTERY to lowBattery.takeIf { isLow },
+            AutoTrigger.CHARGING to charging.takeIf { state.isCharging }
+        ).firstNotNullOfOrNull { (trigger, profile) -> profile?.takeIf(exists)?.let { AutoChoice(trigger, it) } }
+    }
+}
+
+/**
+ * Правила та власний вибір користувача, до якого повертаємося, коли жодна умова вже не діє. Поки діє
+ * автоматичний профіль, у [TweakPrefs] лежать його твіки, тому служба стежить саме за ними.
+ */
+class AutoProfiles internal constructor(private val store: SharedPreferences, private val bootCount: () -> Int) {
+
+    /** @param tweaks що саме застосовано; відмінності від цього — зміни користувача. */
+    data class Active(val choice: AutoChoice, val tweaks: Map<String, String>, val base: Map<String, String>, val boot: Int)
+
+    private val _rules = MutableStateFlow(loadRules())
+    val rules: StateFlow<AutoRules> = _rules.asStateFlow()
+
+    private val _active = MutableStateFlow(loadActive())
+    val active: StateFlow<Active?> = _active.asStateFlow()
+
+    /** Чого зараз вимагають умови. Ручний вибір діє, доки це не зміниться. */
+    @Volatile
+    internal var wanted: AutoChoice? = null
+
+    @Volatile
+    internal var held: AutoChoice? = null
+
+    fun setRules(rules: AutoRules) {
+        _rules.value = rules
+        store.edit {
+            putString(
+                KEY_RULES,
+                JSONObject()
+                    .put("enabled", rules.enabled)
+                    .putOpt("screenOff", rules.screenOff)
+                    .putOpt("lowBattery", rules.lowBattery)
+                    .putOpt("charging", rules.charging)
+                    .put("lowLevel", rules.lowLevel)
+                    .put("apps", JSONObject(rules.apps))
+                    .toString()
+            )
+        }
+    }
+
+    /** Власні твіки користувача, зокрема змінені вже під час дії автоматичного профілю. */
+    fun base(prefs: SharedPreferences): Map<String, String> {
+        val saved = TweakPrefs.saved(prefs)
+        val now = _active.value ?: return saved
+        return now.base + saved.filter { (key, value) -> now.tweaks[key] != value }
+    }
+
+    internal fun begin(prefs: SharedPreferences, choice: AutoChoice, tweaks: Map<String, String>) =
+        setActive(Active(choice, tweaks, base(prefs), bootCount()))
+
+    internal fun end() = setActive(null)
+
+    /** Користувач сам вибрав профіль: умова, яка діє зараз, його вже не скасує. */
+    internal fun holdManual() {
+        held = wanted
+        end()
+    }
+
+    /**
+     * Після перезавантаження ядро має типові значення, а умови могли змінитися, тож починаємо з вибору
+     * користувача. Викликати до того, як хтось прочитає збережені твіки.
+     */
+    fun recover(prefs: SharedPreferences) {
+        val now = _active.value ?: return
+        if (now.boot == bootCount()) return
+        TweakPrefs.replaceSaved(prefs, base(prefs))
+        end()
+    }
+
+    private fun setActive(value: Active?) {
+        _active.value = value
+        // commit: власний вибір користувача має бути на диску раніше, ніж його замінить профіль.
+        store.edit(commit = true) {
+            if (value == null) {
+                remove(KEY_ACTIVE)
+            } else {
+                putString(
+                    KEY_ACTIVE,
+                    JSONObject()
+                        .put("trigger", value.choice.trigger.name)
+                        .put("profile", value.choice.profile)
+                        .put("tweaks", JSONObject(value.tweaks))
+                        .put("base", JSONObject(value.base))
+                        .put("boot", value.boot)
+                        .toString()
+                )
+            }
+        }
+    }
+
+    private fun read(key: String): JSONObject? = store.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    private fun JSONObject.texts(name: String): Map<String, String> =
+        optJSONObject(name)?.let { json -> json.keys().asSequence().associateWith(json::getString) }.orEmpty()
+
+    private fun loadRules(): AutoRules {
+        val json = read(KEY_RULES) ?: return AutoRules()
+        fun text(name: String) = json.optString(name).ifEmpty { null }
+        return AutoRules(json.optBoolean("enabled"), text("screenOff"), text("lowBattery"), text("charging"), json.optInt("lowLevel", 20), json.texts("apps"))
+    }
+
+    private fun loadActive(): Active? = read(KEY_ACTIVE)?.let { json ->
+        val trigger = AutoTrigger.entries.firstOrNull { it.name == json.optString("trigger") } ?: return null
+        Active(AutoChoice(trigger, json.optString("profile")), json.texts("tweaks"), json.texts("base"), json.optInt("boot"))
+    }
+
+    companion object {
+        private const val KEY_RULES = "rules"
+        private const val KEY_ACTIVE = "active"
+
+        @Volatile
+        private var instance: AutoProfiles? = null
+
+        fun get(context: Context): AutoProfiles = instance ?: synchronized(this) {
+            instance ?: context.applicationContext.let { app ->
+                AutoProfiles(app.getSharedPreferences("AutoProfiles", Context.MODE_PRIVATE)) {
+                    Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0)
+                }
+            }.also { instance = it }
+        }
+    }
+}

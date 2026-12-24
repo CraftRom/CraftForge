@@ -3,10 +3,12 @@ package com.craftforge.app
 import android.app.Application
 import android.widget.Toast
 import com.craftforge.app.ui.theme.AppearanceStore
+import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.StockValues
+import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakTrial
 
 class CraftForgeApplication : Application() {
@@ -25,6 +27,8 @@ class CraftForgeApplication : Application() {
             mainExecutor.execute { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
         }
         // До приймача завантаження та служби: непідтверджену зміну вони застосувати вже не повинні.
-        if (trial.recover()) KernelOperationNotifier.showTrialReverted(this)
+        val interrupted = trial.recover()
+        AutoProfiles.get(this).recover(TweakPrefs.open(this))
+        if (interrupted) KernelOperationNotifier.showTrialReverted(this)
     }
 }

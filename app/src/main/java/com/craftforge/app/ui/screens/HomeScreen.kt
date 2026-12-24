@@ -41,6 +41,7 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SystemProps
 import com.craftforge.app.util.TweakPrefs
@@ -89,7 +90,8 @@ fun HomeScreen(live: State<LiveStats>, onDetails: () -> Unit, onAppearance: () -
                 SettingsDivider(styles)
                 SettingsNavigationRow(
                     title = stringResource(R.string.home_profile, status.profile ?: stringResource(status.builtInProfile)),
-                    subtitle = stringResource(if (status.isWatched) R.string.home_service_on else R.string.home_service_off, status.tweakCount),
+                    subtitle = status.trigger?.let { stringResource(R.string.auto_active_now, stringResource(it)) }
+                        ?: stringResource(if (status.isWatched) R.string.home_service_on else R.string.home_service_off, status.tweakCount),
                     icon = Icons.Default.Tune,
                     styles = styles,
                     onClick = onProfiles
@@ -145,11 +147,15 @@ private data class TweakStatus(
     val profile: String? = null,
     @param:StringRes val builtInProfile: Int = R.string.profile_stock,
     val tweakCount: Int = 0,
-    val isWatched: Boolean = false
+    val isWatched: Boolean = false,
+    @param:StringRes val trigger: Int? = null
 )
 
 private fun readStatus(context: Context): TweakStatus {
     val saved = TweakPrefs.saved(TweakPrefs.open(context))
+    AutoProfiles.get(context).active.value?.let { now ->
+        return TweakStatus(RootManager.rootState, context.profileTitle(now.choice.profile), 0, saved.size, TweaksService.isRunning, now.choice.trigger.label)
+    }
     val profiles = TweakProfiles.open(context)
     val isEconomy = saved.isNotEmpty() && profiles.economy() == saved
     return TweakStatus(

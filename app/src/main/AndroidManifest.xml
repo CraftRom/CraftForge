@@ -13,8 +13,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- Профілі для окремих застосунків. Доступ дає сам користувач у налаштуваннях системи. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+
     <!-- Приховані налаштування: без цього Android 11+ не покаже, чи є ці екрани на пристрої. -->
     <queries>
+        <!-- Перелік застосунків, для яких можна вибрати профіль. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="com.android.phone" />
         <package android:name="com.android.settings" />
         <package android:name="com.mediatek.engineermode" />

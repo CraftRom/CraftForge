@@ -5,6 +5,8 @@ import android.service.quicksettings.TileService
 import android.widget.Toast
 import com.craftforge.app.R
 import com.craftforge.app.ui.screens.tweakScope
+import com.craftforge.app.ui.screens.profileTitle
+import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
@@ -44,12 +46,13 @@ class ProfileTileService : TileService() {
                 val profiles = TweakProfiles.open(app)
                 if (profiles.economy() == null) profiles.createEconomy()
                 val all = choices()
-                val saved = TweakPrefs.saved(prefs)
+                val auto = AutoProfiles.get(app)
+                val saved = auto.base(prefs)
                 val active = all.indexOfFirst { it.tweaks == saved }
                 // Незбережений набір плитка не чіпає: він би просто зник.
                 if (active < 0) return@withContext app.getString(R.string.profile_unsaved)
                 val next = all[(active + 1) % all.size]
-                val summary = TweakApplier.switchTo(prefs, next.tweaks)
+                val summary = TweakApplier.switchTo(prefs, next.tweaks, auto)
                 when {
                     summary.rebootNeeded -> app.getString(R.string.tweaks_reset_done)
                     summary.failed > 0 -> app.getString(R.string.profile_applied_partly, next.name, summary.failed)
@@ -64,10 +67,12 @@ class ProfileTileService : TileService() {
 
     private fun show(status: String? = null) {
         val tile = qsTile ?: return
+        val auto = AutoProfiles.get(this)
         val saved = TweakPrefs.saved(TweakPrefs.open(this))
         tile.label = getString(R.string.app_name)
         tile.subtitle = status
             ?: getString(R.string.profile_applying).takeIf { switching?.isActive == true }
+            ?: auto.active.value?.let { profileTitle(it.choice.profile) }
             ?: choices().firstOrNull { it.tweaks == saved }?.name
             ?: getString(R.string.profile_custom)
         tile.state = if (saved.isEmpty()) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE

@@ -13,7 +13,13 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.craftforge.app.MainActivity
 import com.craftforge.app.R
+import com.craftforge.app.ui.screens.label
+import com.craftforge.app.ui.screens.profileTitle
+import com.craftforge.app.ui.screens.tweakScope
+import com.craftforge.app.util.AutoEngine
+import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.BootGuard
+import com.craftforge.app.util.DeviceStateWatcher
 import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
@@ -22,6 +28,8 @@ import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakGroup
 import com.craftforge.app.util.TweakMonitor
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.TweakProfiles
+import com.craftforge.app.util.TweakTrial
 import com.craftforge.app.util.ZramApplyStage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,9 +38,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class TweaksService : Service() {
 
@@ -50,11 +62,16 @@ class TweaksService : Service() {
         @Volatile
         var isRunning = false
             private set
+
+        fun start(context: Context) {
+            context.startForegroundService(Intent(context, TweaksService::class.java))
+        }
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val applyMutex = Mutex()
     private var applyJob: Job? = null
+    private var autoJob: Job? = null
     private lateinit var notificationManager: NotificationManager
     private lateinit var notificationBuilder: NotificationCompat.Builder
 
@@ -95,6 +112,8 @@ class TweaksService : Service() {
         applyJob?.cancel()
         applyJob = serviceScope.launch {
             applyMutex.withLock { applySystemTweaksWithProgress() }
+            // Окремо від цієї роботи: повторний запуск служби не повинен переривати перемикання.
+            if (autoJob == null) autoJob = serviceScope.launch { switchProfiles() }
             delay(BootGuard.STABILITY_WINDOW_MS)
             BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
             keepTweaks()
@@ -140,6 +159,23 @@ class TweaksService : Service() {
             }
             shown = report
         }
+    }
+
+    private suspend fun switchProfiles() {
+        val auto = AutoProfiles.get(this)
+        AutoEngine(
+            prefs = TweakPrefs.open(this),
+            auto = auto,
+            profiles = TweakProfiles.open(this),
+            states = DeviceStateWatcher(this, auto.rules).states(),
+            isTrialPending = TweakTrial.default?.pending?.map { it != null } ?: flowOf(false),
+            onSwitched = { choice ->
+                showFinal(
+                    if (choice == null) getString(R.string.auto_notification_base)
+                    else getString(R.string.auto_notification, profileTitle(choice.profile), getString(choice.trigger.label))
+                )
+            }
+        ).run()
     }
 
     private suspend fun applySystemTweaksWithProgress() {
@@ -208,6 +244,9 @@ class TweaksService : Service() {
         // Сервіс зупинили штатно — це не ознака нестабільних твіків.
         BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
         serviceScope.cancel()
+        // Без служби нікому помітити, що умова вже не діє.
+        val app = applicationContext
+        tweakScope.launch { releaseAutoProfile(app) }
     }
 
     private fun createNotificationChannel() {
@@ -222,4 +261,12 @@ class TweaksService : Service() {
         }
         notificationManager.createNotificationChannel(channel)
     }
+}
+
+/** Повертає вибір користувача, якщо діє автоматичний профіль. */
+suspend fun releaseAutoProfile(context: Context) = withContext(Dispatchers.IO) {
+    val auto = AutoProfiles.get(context)
+    auto.wanted = null
+    TweakTrial.default?.pending?.first { it == null }
+    if (auto.active.value != null) TweakApplier.switchAuto(TweakPrefs.open(context), auto, choice = null, tweaks = emptyMap())
 }

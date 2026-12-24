@@ -1,0 +1,108 @@
+package com.craftforge.app.util
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.Process
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+
+/** Стан, від якого залежать автоматичні профілі. Самі по собі ці спостереження пристрій не будять. */
+class DeviceStateWatcher(private val context: Context, private val rules: Flow<AutoRules>) {
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun states(): Flow<DeviceState> {
+        val power = powerStates()
+        val needsApp = combine(rules, power) { rules, state -> rules.enabled && rules.apps.isNotEmpty() && state.isScreenOn }
+        val app = needsApp.distinctUntilChanged()
+            // Порожній потік лишає останнє значення: після вмикання екрана профіль не блимає.
+            .flatMapLatest { if (it) ForegroundApp(context).watch() else emptyFlow() }
+            .onStart { emit(null) }
+        return combine(power, app.distinctUntilChanged()) { state, name -> state.copy(app = name) }.distinctUntilChanged()
+    }
+
+    private fun powerStates(): Flow<DeviceState> = callbackFlow {
+        val power = context.getSystemService(PowerManager::class.java)
+        var battery: Intent? = null
+        fun send() {
+            val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            trySend(
+                DeviceState(
+                    isScreenOn = power.isInteractive,
+                    isCharging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
+                    batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null
+                )
+            )
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_BATTERY_CHANGED) battery = intent
+                send()
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        battery = ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        send()
+        awaitClose { context.unregisterReceiver(receiver) }
+    }.conflate()
+}
+
+/** Застосунок на екрані за статистикою використання; доступ до неї користувач дає в налаштуваннях системи. */
+class ForegroundApp(private val context: Context) {
+
+    private val usage = context.getSystemService(UsageStatsManager::class.java)
+    private var last: String? = null
+    private var checkedAt = 0L
+
+    fun watch(): Flow<String?> = flow {
+        while (true) {
+            emit(current())
+            delay(POLL_MS)
+        }
+    }
+
+    internal fun current(now: Long = System.currentTimeMillis()): String? {
+        if (!hasAccess(context)) return null
+        // Годинник могли перевести назад; події ж система записує з невеликим запізненням.
+        val from = if (checkedAt in 1..now) checkedAt - OVERLAP_MS else now - FIRST_LOOK_MS
+        val events = runCatching { usage.queryEvents(from, now) }.getOrNull() ?: return last
+        val event = UsageEvents.Event()
+        while (events.getNextEvent(event)) {
+            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) last = event.packageName
+        }
+        checkedAt = now
+        return last
+    }
+
+    companion object {
+        private const val POLL_MS = 2_000L
+        private const val OVERLAP_MS = 5_000L
+        private const val FIRST_LOOK_MS = 3_600_000L
+
+        fun hasAccess(context: Context): Boolean =
+            context.getSystemService(AppOpsManager::class.java)
+                .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
+    }
+}

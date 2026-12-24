@@ -1,6 +1,5 @@
 package com.craftforge.app.ui.screens
 
-import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -8,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -37,6 +37,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.TweakTrial
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -53,7 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 enum class TweaksRoute(val needsRoot: Boolean = true) {
-    MAIN(needsRoot = false), PROFILES, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT, SUPPORT
+    MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT, SUPPORT
 }
 
 private val NO_REVERTS = MutableStateFlow(0)
@@ -80,6 +81,7 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
         when (route) {
             TweaksRoute.MAIN -> MainTweaksMenu(isRooted, onNavigate)
             TweaksRoute.PROFILES -> ProfilesScreen(isRooted, onBack)
+            TweaksRoute.AUTO -> AutoProfilesScreen(isRooted, onBack)
             TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted, onBack)
             TweaksRoute.GPU_CONFIG -> GpuConfigScreen(isRooted, onBack)
             TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted, onBack)
@@ -140,7 +142,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                 showResetDialog = false
                 val app = context.applicationContext
                 tweakScope.launch {
-                    val summary = withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, emptyMap()) }
+                    val summary = withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, emptyMap(), AutoProfiles.get(app)) }
                     Toast.makeText(app, if (summary.rebootNeeded) R.string.tweaks_reset_done else R.string.tweaks_reset_restored, Toast.LENGTH_LONG).show()
                 }
             }
@@ -168,7 +170,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                         title = stringResource(R.string.tweaks_run_background), subtitle = stringResource(R.string.tweaks_run_background_subtitle), checked = runInBg, styles = styles,
                         onCheckedChange = {
                             runInBg = it
-                            if (it) startTweakService(context) else context.stopService(Intent(context, TweaksService::class.java))
+                            if (it) TweaksService.start(context) else context.stopService(Intent(context, TweaksService::class.java))
                         }
                     )
                     SettingsDivider(styles)
@@ -198,6 +200,13 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                         icon = Icons.Default.Tune,
                         styles = styles
                     ) { onNavigate(TweaksRoute.PROFILES) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.auto_title),
+                        subtitle = stringResource(R.string.auto_subtitle),
+                        icon = Icons.Default.AutoMode,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.AUTO) }
                     SettingsDivider(styles)
                     SettingsNavigationRow(
                         title = stringResource(R.string.tweaks_cpu_config),
@@ -359,11 +368,4 @@ fun ConfigScreenLayout(title: String, styles: InfoCardStyles, onBack: () -> Unit
             content()
         }
     }
-}
-
-// ================= ROOT МЕНЕДЖЕР ТА СЕРВІСИ =================
-
-private fun startTweakService(context: Context) {
-    val intent = Intent(context, TweaksService::class.java)
-    context.startForegroundService(intent)
 }

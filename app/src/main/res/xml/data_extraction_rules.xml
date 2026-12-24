@@ -6,6 +6,7 @@
         <exclude domain="sharedpref" path="TweakProfiles.xml" />
         <exclude domain="sharedpref" path="StockValues.xml" />
         <exclude domain="sharedpref" path="TweakTrial.xml" />
+        <exclude domain="sharedpref" path="AutoProfiles.xml" />
         <exclude domain="file" path="tweak-trial" />
         <exclude domain="sharedpref" path="CrashLog.xml" />
         <exclude domain="file" path="crashes" />
@@ -15,6 +16,7 @@
         <exclude domain="sharedpref" path="TweakProfiles.xml" />
         <exclude domain="sharedpref" path="StockValues.xml" />
         <exclude domain="sharedpref" path="TweakTrial.xml" />
+        <exclude domain="sharedpref" path="AutoProfiles.xml" />
         <exclude domain="file" path="tweak-trial" />
         <exclude domain="sharedpref" path="CrashLog.xml" />
         <exclude domain="file" path="crashes" />

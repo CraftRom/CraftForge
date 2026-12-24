@@ -2,6 +2,8 @@ package com.craftforge.app.util
 
 import android.content.SharedPreferences
 import android.util.Log
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Застосовує всі збережені твіки: при старті, з профілю чи з плитки. */
@@ -13,10 +15,21 @@ object TweakApplier {
     data class Summary(val applied: Int, val failed: Int, val rebootNeeded: Boolean = false)
 
     private const val TAG = "TweakApplier"
+    private const val ZRAM_KEY = "saved_zram_comp"
     private const val GROUP_TIMEOUT_MS = 30_000L
+
+    /** Два набори, застосовані водночас, перемішалися б. */
+    private val switching = Mutex()
 
     suspend fun applySaved(
         prefs: SharedPreferences,
+        onStep: (Step) -> Unit = {},
+        onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
+    ): Summary = switching.withLock { apply(prefs, withZram = true, onStep, onZram) }
+
+    private suspend fun apply(
+        prefs: SharedPreferences,
+        withZram: Boolean,
         onStep: (Step) -> Unit = {},
         onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): Summary {
@@ -28,7 +41,7 @@ object TweakApplier {
         TweakQueue.run { withTimeoutOrNull(GROUP_TIMEOUT_MS) { KernelControlEngine.applySavedCpuTweaks(prefs) } }
             ?.forEach { count(it.ok) } ?: count(false)
 
-        val compression = prefs.getString("saved_zram_comp", null)?.trim().orEmpty()
+        val compression = if (withZram) prefs.getString(ZRAM_KEY, null)?.trim().orEmpty() else ""
         if (compression.isNotEmpty()) {
             onStep(Step.ZRAM)
             // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
@@ -47,22 +60,51 @@ object TweakApplier {
         return Summary(applied, failed)
     }
 
-    /** Замінює збережені твіки новим набором. Те, чого в наборі немає, повертається до початкового. */
-    suspend fun switchTo(prefs: SharedPreferences, tweaks: Map<String, String>): Summary {
+    /** Користувач вибрав набір. Те, чого в ньому немає, повертається до початкового. */
+    suspend fun switchTo(prefs: SharedPreferences, tweaks: Map<String, String>, auto: AutoProfiles? = null): Summary = switching.withLock {
         val hadTweaks = TweakPrefs.savedCount(prefs) > 0
         val restored = TweakQueue.run {
             TweakTrial.default?.drop()
             TweakPrefs.replaceSaved(prefs, tweaks)
-            StockValues.default?.restore(skipZram = "saved_zram_comp" in tweaks).also {
-                KernelControlEngine.invalidateGovernorTunables()
-            }
+            auto?.holdManual()
+            restoreStock(skipZram = ZRAM_KEY in tweaks)
         }
         if (tweaks.isEmpty()) {
             // Твіки могла застосувати старіша версія, яка початкових значень не запам'ятовувала.
             val isComplete = restored != null && restored.failed == 0 && (restored.restored > 0 || !hadTweaks)
-            return Summary(applied = 0, failed = 0, rebootNeeded = !isComplete)
+            return@withLock Summary(applied = 0, failed = 0, rebootNeeded = !isComplete)
         }
-        val summary = applySaved(prefs)
-        return summary.copy(failed = summary.failed + (restored?.failed ?: 0))
+        val summary = apply(prefs, withZram = true)
+        summary.copy(failed = summary.failed + (restored?.failed ?: 0))
     }
+
+    /**
+     * Перемикає профіль за умовою; з [choice] = null повертає вибір користувача. ZRAM не чіпає: його
+     * перебудова вивантажує всю пам'ять підкачки й триває надто довго, щоб робити це самочинно.
+     *
+     * @return null, якщо користувач саме вирішує, чи залишити ризиковану зміну.
+     */
+    suspend fun switchAuto(prefs: SharedPreferences, auto: AutoProfiles, choice: AutoChoice?, tweaks: Map<String, String>): Summary? = switching.withLock {
+        var isBusy = false
+        val restored = TweakQueue.run {
+            isBusy = TweakTrial.default?.isActive == true
+            if (isBusy) return@run null
+            val base = auto.base(prefs)
+            if (choice == null) {
+                TweakPrefs.replaceSaved(prefs, base)
+                auto.end()
+            } else {
+                val applied = tweaks - ZRAM_KEY + base.filterKeys { it == ZRAM_KEY }
+                auto.begin(prefs, choice, applied)
+                TweakPrefs.replaceSaved(prefs, applied)
+            }
+            restoreStock(skipZram = true)
+        }
+        if (isBusy) return@withLock null
+        val summary = apply(prefs, withZram = false)
+        summary.copy(failed = summary.failed + (restored?.failed ?: 0))
+    }
+
+    private suspend fun restoreStock(skipZram: Boolean) =
+        StockValues.default?.restore(skipZram).also { KernelControlEngine.invalidateGovernorTunables() }
 }
