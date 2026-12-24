@@ -5,14 +5,20 @@ import android.content.Context
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
+import com.craftforge.app.R
 import com.craftforge.app.ui.theme.*
+import com.craftforge.app.util.FrequencyLimits
 import com.craftforge.app.util.KernelControlEngine
+import com.craftforge.app.util.NodeValues
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -26,9 +32,14 @@ private val CPU_INIT_UTIL_LEVELS = listOf("0 (Max Battery)", "15 (Balanced)", "3
 private val CPU_CAPACITY_MARGIN_LEVELS = listOf("1024 (Balanced)", "1150 (Smooth)", "1280 (Performance)", "1536 (Gaming)")
 private val CPU_TIMING_RATES = listOf("500", "1000", "2000", "4000", "8000", "10000", "20000")
 
+private const val KHZ_PER_MHZ = 1_000L
+
+private fun khzLabel(khz: Long): String = FrequencyLimits.label(khz, KHZ_PER_MHZ)
+
 @Composable
 fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
     val styles = infoCardStyles()
     val scope = rememberCoroutineScope()
@@ -83,7 +94,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val clusterMin = remember { mutableStateMapOf<Int, String>() }
     val clusterMax = remember { mutableStateMapOf<Int, String>() }
     val clusterGovs = remember { mutableStateMapOf<Int, List<String>>() }
-    val clusterFreqs = remember { mutableStateMapOf<Int, List<String>>() }
+    val clusterFreqs = remember { mutableStateMapOf<Int, List<Long>>() }
 
     val coreOnline = remember { mutableStateMapOf<Int, Boolean>() }
 
@@ -110,24 +121,31 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     }
 
 
+    /** Набір тюнінгів governor-а змінюється разом із ним. */
+    suspend fun refreshGovernorTunables() {
+        val fresh = KernelControlEngine.getSupportSnapshot()
+        val rate = if (fresh.schedutilUpRate) KernelControlEngine.readSchedutilUpRateUs() else ""
+        val hispeed = if (fresh.interactiveHispeed) KernelControlEngine.readInteractiveHispeedFreqKHz() else ""
+        support = fresh
+        schedutilUpRate = rate
+        interactiveHispeedFreqKHz = hispeed
+    }
+
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
     fun displayFromRawBoost(raw: String): String =
-        schedBoostLevels.find { it.startsWith(raw) } ?: "$raw (Custom)"
+        NodeValues.findOption(raw, schedBoostLevels) ?: "$raw (Custom)"
 
     fun displayFromRawCapacity(raw: String): String =
-        capacityMarginLevels.find { it.startsWith(raw) } ?: "$raw (Custom)"
+        NodeValues.findOption(raw, capacityMarginLevels) ?: "$raw (Custom)"
 
     fun displayFromRawInit(raw: String): String =
-        initUtilLevels.find { it.startsWith(raw) } ?: "$raw (Custom)"
+        NodeValues.findOption(raw, initUtilLevels) ?: "$raw (Custom)"
 
     fun displayFromRawMigrate(up: String, down: String): String {
         val raw = "$up $down"
-        return migrateLevels.find { it.startsWith(raw) } ?: "$raw (Custom)"
+        return NodeValues.findOption(raw, migrateLevels) ?: "$raw (Custom)"
     }
-
-    fun mhzToKhz(selected: String): Long? =
-        selected.replace(" MHz", "").trim().toLongOrNull()?.let { it * 1000L }
 
     fun clusterTierLabel(clusterId: Int): String {
         val maxByCluster = clusters.associate { cluster ->
@@ -152,7 +170,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(isRooted) {
         if (!isRooted) {
             isLoading = false
-            toast("Root недоступний — режим LOCKED")
+            toast(resources.getString(R.string.common_root_locked_toast))
             return@LaunchedEffect
         }
 
@@ -164,7 +182,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 val minDisplay: String,
                 val maxDisplay: String,
                 val governorList: List<String>,
-                val freqList: List<String>,
+                val freqList: List<Long>,
                 val coreStates: List<Pair<Int, Boolean>>
             )
 
@@ -198,14 +216,13 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 detectedClusters.map { c ->
                     async {
                         val runtime = KernelControlEngine.readClusterRuntimeSnapshot(c)
-                        val freqsDisplay = runtime.availableFreqsKHz.map { "${it / 1000} MHz" }
                         ClusterSnapshot(
                             id = c.id,
                             governor = runtime.governor,
-                            minDisplay = "${runtime.minKHz / 1000} MHz",
-                            maxDisplay = "${runtime.maxKHz / 1000} MHz",
+                            minDisplay = khzLabel(runtime.minKHz),
+                            maxDisplay = khzLabel(runtime.maxKHz),
                             governorList = runtime.availableGovernors,
-                            freqList = freqsDisplay,
+                            freqList = runtime.availableFreqsKHz,
                             coreStates = runtime.coreStates
                         )
                     }
@@ -306,6 +323,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
 
@@ -352,6 +370,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 val editor = prefs.edit()
                                 clusters.forEach { editor.putString("cluster_${it.id}_gov", selected) }
                                 editor.apply()
+                                refreshGovernorTunables()
                             } else {
                                 oldGovByCluster.forEach { (id, value) -> clusterGov[id] = value }
                                 globalGovernorSelection = oldGovByCluster.values.distinct().singleOrNull() ?: "Mixed"
@@ -366,7 +385,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
             // =================================================
             // SECTION 1: Per-cluster + per-core
-            // =================================================
             // =================================================
             clusters.forEach { cluster ->
                 val cid = cluster.id
@@ -394,6 +412,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 if (r.ok) {
                                     prefs.edit().putString("cluster_${cid}_gov", selected).apply()
                                     globalGovernorSelection = clusters.map { clusterGov[it.id] ?: selected }.distinct().singleOrNull() ?: "Mixed"
+                                    refreshGovernorTunables()
                                 } else {
                                     clusterGov[cid] = old ?: govValue
                                     globalGovernorSelection = clusters.map { clusterGov[it.id] ?: "" }.distinct().singleOrNull() ?: "Mixed"
@@ -410,27 +429,26 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             title = "Max Frequency",
                             subtitle = "Максимальна межа частоти для цього кластера. Вище = більше FPS/швидкодії, але більше нагрів.",
                             currentValue = maxValue,
-                            availableValues = freqList,
+                            availableValues = freqList.map(::khzLabel).distinct(),
                             isRooted = true,
                             styles = styles,
                             onValueSelected = { selected ->
-                                val newMax = mhzToKhz(selected) ?: return@SettingsDropdownRow
-                                val oldMax = clusterMax[cid]
+                                val newMax = FrequencyLimits.fromLabel(selected, freqList, KHZ_PER_MHZ) ?: return@SettingsDropdownRow
                                 clusterMax[cid] = selected
 
                                 scope.launch(Dispatchers.IO) {
                                     val rs = KernelControlEngine.setClusterFreqSafe(cluster, newMaxKHz = newMax)
-                                    val anyOk = rs.any { it.ok }
+                                    val allOk = rs.isNotEmpty() && rs.all { it.ok }
                                     val newMinReal = KernelControlEngine.readClusterMinFreqKHz(cluster)
                                     val newMaxReal = KernelControlEngine.readClusterMaxFreqKHz(cluster)
 
-                                    if (anyOk) {
-                                        clusterMin[cid] = "${newMinReal / 1000} MHz"
-                                        clusterMax[cid] = "${newMaxReal / 1000} MHz"
+                                    // Завжди показуємо реальний стан: частина записів могла пройти.
+                                    clusterMin[cid] = khzLabel(newMinReal)
+                                    clusterMax[cid] = khzLabel(newMaxReal)
+                                    if (allOk) {
                                         prefs.edit().putString("cluster_${cid}_max_khz", newMax.toString()).apply()
                                     } else {
-                                        clusterMax[cid] = oldMax ?: maxValue
-                                        withContext(Dispatchers.Main) { toast("Cluster $cid max: ${rs.firstOrNull()?.short() ?: "FAIL"}") }
+                                        withContext(Dispatchers.Main) { toast("Cluster $cid max: ${rs.firstOrNull { !it.ok }?.short() ?: "FAIL"}") }
                                     }
                                 }
                             }
@@ -442,27 +460,26 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             title = "Min Frequency",
                             subtitle = "Мінімальна межа частоти. Вище = плавніше (менше просідань), але гірше для батареї.",
                             currentValue = minValue,
-                            availableValues = freqList,
+                            availableValues = freqList.map(::khzLabel).distinct(),
                             isRooted = true,
                             styles = styles,
                             onValueSelected = { selected ->
-                                val newMin = mhzToKhz(selected) ?: return@SettingsDropdownRow
-                                val oldMin = clusterMin[cid]
+                                val newMin = FrequencyLimits.fromLabel(selected, freqList, KHZ_PER_MHZ) ?: return@SettingsDropdownRow
                                 clusterMin[cid] = selected
 
                                 scope.launch(Dispatchers.IO) {
                                     val rs = KernelControlEngine.setClusterFreqSafe(cluster, newMinKHz = newMin)
-                                    val anyOk = rs.any { it.ok }
+                                    val allOk = rs.isNotEmpty() && rs.all { it.ok }
                                     val newMinReal = KernelControlEngine.readClusterMinFreqKHz(cluster)
                                     val newMaxReal = KernelControlEngine.readClusterMaxFreqKHz(cluster)
 
-                                    if (anyOk) {
-                                        clusterMin[cid] = "${newMinReal / 1000} MHz"
-                                        clusterMax[cid] = "${newMaxReal / 1000} MHz"
+                                    // Завжди показуємо реальний стан: частина записів могла пройти.
+                                    clusterMin[cid] = khzLabel(newMinReal)
+                                    clusterMax[cid] = khzLabel(newMaxReal)
+                                    if (allOk) {
                                         prefs.edit().putString("cluster_${cid}_min_khz", newMin.toString()).apply()
                                     } else {
-                                        clusterMin[cid] = oldMin ?: minValue
-                                        withContext(Dispatchers.Main) { toast("Cluster $cid min: ${rs.firstOrNull()?.short() ?: "FAIL"}") }
+                                        withContext(Dispatchers.Main) { toast("Cluster $cid min: ${rs.firstOrNull { !it.ok }?.short() ?: "FAIL"}") }
                                     }
                                 }
                             }
@@ -586,16 +603,15 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 currentMigrateDisplay = displayFromRawMigrate(up, down)
 
                                 scope.launch(Dispatchers.IO) {
-                                    val r1 = KernelControlEngine.setUpMigrate(up)
-                                    val r2 = KernelControlEngine.setDownMigrate(down)
+                                    val failed = KernelControlEngine.setMigrateThresholds(up, down).firstOrNull { !it.ok }
 
-                                    if (r1.ok && r2.ok) {
+                                    if (failed == null) {
                                         prefs.edit().putString("saved_up_migrate", up).putString("saved_down_migrate", down).apply()
                                     } else {
                                         currentUpMigrate = oldUp
                                         currentDownMigrate = oldDown
                                         currentMigrateDisplay = oldDisplay
-                                        withContext(Dispatchers.Main) { toast("migrate: ${if (!r1.ok) r1.short() else r2.short()}") }
+                                        withContext(Dispatchers.Main) { toast("migrate: ${failed.short()}") }
                                     }
                                 }
                             }
@@ -731,13 +747,12 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         SettingsDropdownRow(
                             title = "Interactive Hispeed Freq",
                             subtitle = "Частота, на яку governor стрибає при навантаженні. Вище = швидше, але гарячіше.",
-                            currentValue = interactiveHispeedFreqKHz.toLongOrNull()?.let { "${it / 1000} MHz" } ?: "—",
-                            availableValues = anyFreqList,
+                            currentValue = interactiveHispeedFreqKHz.toLongOrNull()?.let { khzLabel(it) } ?: "—",
+                            availableValues = anyFreqList.map(::khzLabel).distinct(),
                             isRooted = true,
                             styles = styles,
                             onValueSelected = { selected ->
-                                val mhz = selected.replace(" MHz", "").trim().toLongOrNull() ?: return@SettingsDropdownRow
-                                val khz = (mhz * 1000).toString()
+                                val khz = FrequencyLimits.fromLabel(selected, anyFreqList, KHZ_PER_MHZ)?.toString() ?: return@SettingsDropdownRow
                                 val old = interactiveHispeedFreqKHz
                                 interactiveHispeedFreqKHz = khz
 

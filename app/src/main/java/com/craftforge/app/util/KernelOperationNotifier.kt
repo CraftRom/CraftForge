@@ -13,6 +13,7 @@ import com.craftforge.app.R
 object KernelOperationNotifier {
     private const val CHANNEL_ID = "craftforge_kernel_ops"
     private const val NOTIFICATION_ID = 2002
+    private const val BOOT_GUARD_NOTIFICATION_ID = 2003
 
     private fun manager(context: Context): NotificationManager {
         return context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -65,5 +66,19 @@ object KernelOperationNotifier {
             .setProgress(0, 0, false)
             .build()
         manager(context).notify(NOTIFICATION_ID, notification)
+    }
+
+    fun showBootApplyDisabled(context: Context) {
+        if (!canNotify(context)) return
+        ensureChannel(context)
+        val text = context.getString(R.string.boot_guard_notification_text)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle(context.getString(R.string.boot_guard_notification_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build()
+        manager(context).notify(BOOT_GUARD_NOTIFICATION_ID, notification)
     }
 }

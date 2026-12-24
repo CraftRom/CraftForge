@@ -1,7 +1,5 @@
 package com.craftforge.app.ui.screens
 
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,25 +10,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.ui.theme.*
 import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
     val styles = infoCardStyles()
-    val scope = rememberCoroutineScope()
+    val writer = rememberTweakWriter()
 
     val scrollState = rememberScrollState()
 
     var tcpPath by remember { mutableStateOf<String?>(null) }
-    var tcpAvailablePath by remember { mutableStateOf<String?>(null) }
     var currentTcp by remember { mutableStateOf("Loading...") }
     var availableTcps by remember { mutableStateOf(listOf<String>()) }
 
@@ -50,7 +43,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(isRooted) {
         if (isRooted) {
             withContext(Dispatchers.IO) {
-                suspend fun probeReadableWritable(path: String): String? {
+                fun probeReadableWritable(path: String): String? {
                     val exists = RootManager.nodeExists(path)
                     val writable = RootManager.nodeWritable(path)
                     if (!exists || !writable) return null
@@ -62,7 +55,6 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 currentTcp = tcpRaw ?: "Unknown"
 
                 val tcpListRaw = RootManager.readNode("/proc/sys/net/ipv4/tcp_available_congestion_control")?.trim().orEmpty()
-                tcpAvailablePath = tcpPath?.let { "/proc/sys/net/ipv4/tcp_available_congestion_control" }
                 availableTcps = tcpListRaw.split(" ").filter { it.isNotBlank() }
 
                 val tfoRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_fastopen")
@@ -106,12 +98,9 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         isRooted = isRooted,
                         styles = styles,
                         onValueSelected = { selected ->
+                            val previous = currentTcp
                             currentTcp = selected
-                            scope.launch {
-                                RootManager.executeRootCommand("echo $selected > $tcpPath")
-                                prefs.edit().putString("saved_tcp", selected).apply()
-                                Toast.makeText(context, "TCP Algorithm applied!", Toast.LENGTH_SHORT).show()
-                            }
+                            writer.write("TCP Congestion", listOfNotNull(tcpPath), selected, "saved_tcp") { currentTcp = previous }
                         }
                     )
                 }
@@ -134,11 +123,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 if (!isRooted) return@SettingsSwitchRow
                                 isTcpFastOpenEnabled = isChecked
                                 val value = if (isChecked) "3" else "1"
-                                scope.launch {
-                                    RootManager.executeRootCommand("echo $value > $tcpFastOpenPath")
-                                    prefs.edit().putString("saved_tcp_fastopen", value).apply()
-                                    Toast.makeText(context, "TCP Fast Open updated!", Toast.LENGTH_SHORT).show()
-                                }
+                                writer.write("TCP Fast Open", listOfNotNull(tcpFastOpenPath), value, "saved_tcp_fastopen") { isTcpFastOpenEnabled = !isChecked }
                             }
                         )
                         rowShown = true
@@ -155,11 +140,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 if (!isRooted) return@SettingsSwitchRow
                                 isTcpEcnEnabled = isChecked
                                 val value = if (isChecked) "1" else "0"
-                                scope.launch {
-                                    RootManager.executeRootCommand("echo $value > $tcpEcnPath")
-                                    prefs.edit().putString("saved_tcp_ecn", value).apply()
-                                    Toast.makeText(context, "ECN updated!", Toast.LENGTH_SHORT).show()
-                                }
+                                writer.write("ECN", listOfNotNull(tcpEcnPath), value, "saved_tcp_ecn") { isTcpEcnEnabled = !isChecked }
                             }
                         )
                         rowShown = true
@@ -176,11 +157,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 if (!isRooted) return@SettingsSwitchRow
                                 isWindowScalingEnabled = isChecked
                                 val value = if (isChecked) "1" else "0"
-                                scope.launch {
-                                    RootManager.executeRootCommand("echo $value > $windowScalingPath")
-                                    prefs.edit().putString("saved_tcp_window", value).apply()
-                                    Toast.makeText(context, "Window Scaling updated!", Toast.LENGTH_SHORT).show()
-                                }
+                                writer.write("Window Scaling", listOfNotNull(windowScalingPath), value, "saved_tcp_window") { isWindowScalingEnabled = !isChecked }
                             }
                         )
                     }
@@ -201,12 +178,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             if (!isRooted) return@SettingsSwitchRow
                             isIpv6Disabled = isChecked
                             val value = if (isChecked) "1" else "0"
-                            scope.launch {
-                                ipv6AllPath?.let { RootManager.executeRootCommand("echo $value > $it") }
-                                ipv6DefaultPath?.let { RootManager.executeRootCommand("echo $value > $it") }
-                                prefs.edit().putString("saved_disable_ipv6", value).apply()
-                                Toast.makeText(context, "IPv6 settings updated!", Toast.LENGTH_SHORT).show()
-                            }
+                            writer.write("IPv6", listOfNotNull(ipv6AllPath, ipv6DefaultPath), value, "saved_disable_ipv6") { isIpv6Disabled = !isChecked }
                         }
                     )
                 }

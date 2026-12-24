@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
@@ -28,19 +29,23 @@ import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.KernelOperationNotifier
+import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.ZramManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
     val styles = infoCardStyles()
     val scope = rememberCoroutineScope()
+    val writer = rememberTweakWriter()
     val scrollState = rememberScrollState()
 
     val loadingText = stringResource(R.string.common_loading)
@@ -136,26 +141,22 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var dirtyBgRatioPath by remember { mutableStateOf<String?>(null) }
     var currentDirtyBgRatio by remember { mutableStateOf(loadingText) }
 
-    fun parseSchedulerValue(raw: String): String {
-        return raw.substringAfter("[", raw).substringBefore("]").trim()
-    }
-
     fun displayForRaw(raw: String?, options: List<String>): String {
         val clean = raw?.trim().orEmpty()
         if (clean.isBlank()) return unknownText
-        return options.firstOrNull { it.startsWith(clean) }
-            ?: context.getString(R.string.common_custom_format, clean)
+        return NodeValues.findOption(clean, options)
+            ?: resources.getString(R.string.common_custom_format, clean)
     }
 
     fun zramStageText(stage: ZramApplyStage): String = when (stage) {
-        ZramApplyStage.PREPARING -> context.getString(R.string.zram_progress_preparing)
-        ZramApplyStage.SWAPOFF -> context.getString(R.string.zram_progress_swapoff)
-        ZramApplyStage.RESETTING -> context.getString(R.string.zram_progress_reset)
-        ZramApplyStage.SETTING_ALGO -> context.getString(R.string.zram_progress_set_algo)
-        ZramApplyStage.RESTORING_SIZE -> context.getString(R.string.zram_progress_restore_size)
-        ZramApplyStage.REENABLING_SWAP -> context.getString(R.string.zram_progress_reenable_swap)
-        ZramApplyStage.VERIFYING -> context.getString(R.string.zram_progress_verify)
-        ZramApplyStage.DONE -> context.getString(R.string.zram_progress_done)
+        ZramApplyStage.PREPARING -> resources.getString(R.string.zram_progress_preparing)
+        ZramApplyStage.SWAPOFF -> resources.getString(R.string.zram_progress_swapoff)
+        ZramApplyStage.RESETTING -> resources.getString(R.string.zram_progress_reset)
+        ZramApplyStage.SETTING_ALGO -> resources.getString(R.string.zram_progress_set_algo)
+        ZramApplyStage.RESTORING_SIZE -> resources.getString(R.string.zram_progress_restore_size)
+        ZramApplyStage.REENABLING_SWAP -> resources.getString(R.string.zram_progress_reenable_swap)
+        ZramApplyStage.VERIFYING -> resources.getString(R.string.zram_progress_verify)
+        ZramApplyStage.DONE -> resources.getString(R.string.zram_progress_done)
     }
 
     LaunchedEffect(isRooted) {
@@ -175,18 +176,18 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 val mmcProbe = probeNode("/sys/block/mmcblk0/queue/scheduler")
                 when {
                     sdaProbe != null -> {
-                        blockDevice = context.getString(R.string.io_device_ufs)
+                        blockDevice = resources.getString(R.string.io_device_ufs)
                         blockPath = "/sys/block/sda/queue"
                         schedulerPath = sdaProbe.first
-                        currentIo = parseSchedulerValue(sdaProbe.second)
-                        availableIos = sdaProbe.second.replace("[", "").replace("]", "").split(" ").filter { it.isNotBlank() }
+                        currentIo = NodeValues.selected(sdaProbe.second)
+                        availableIos = NodeValues.options(sdaProbe.second)
                     }
                     mmcProbe != null -> {
-                        blockDevice = context.getString(R.string.io_device_emmc)
+                        blockDevice = resources.getString(R.string.io_device_emmc)
                         blockPath = "/sys/block/mmcblk0/queue"
                         schedulerPath = mmcProbe.first
-                        currentIo = parseSchedulerValue(mmcProbe.second)
-                        availableIos = mmcProbe.second.replace("[", "").replace("]", "").split(" ").filter { it.isNotBlank() }
+                        currentIo = NodeValues.selected(mmcProbe.second)
+                        availableIos = NodeValues.options(mmcProbe.second)
                     }
                     else -> {
                         blockDevice = virtualUnknownText
@@ -199,7 +200,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 if (blockPath != null) {
                     val readAheadProbe = probeNode("$blockPath/read_ahead_kb")
                     readAheadPath = readAheadProbe?.first
-                    currentReadAhead = readAheadProbe?.second?.let { context.getString(R.string.io_kb_format, it) } ?: unknownText
+                    currentReadAhead = readAheadProbe?.second?.let { resources.getString(R.string.io_kb_format, it) } ?: unknownText
 
                     val ioStatsProbe = probeNode("$blockPath/iostats")
                     ioStatsPath = ioStatsProbe?.first
@@ -219,7 +220,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 if (zramCompProbe != null) {
                     val raw = zramCompProbe.second
                     currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
-                    availableZramComps = raw.replace("[", "").replace("]", "").split(" ").filter { it.isNotBlank() }
+                    availableZramComps = NodeValues.options(raw)
                 }
 
                 val swappinessProbe = probeNode("/proc/sys/vm/swappiness")
@@ -236,7 +237,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                 val mglruProbe = probeNode("/sys/kernel/mm/lru_gen/enabled")
                 mglruPath = mglruProbe?.first
-                isMglruEnabled = mglruProbe?.second?.let { it.contains("y") || it.contains("0x0001") || it.contains("0x0003") || it.contains("0x0007") } == true
+                isMglruEnabled = NodeValues.toBooleanOrNull(mglruProbe?.second) == true
 
                 val wmProbe = probeNode("/proc/sys/vm/watermark_scale_factor")
                 watermarkPath = wmProbe?.first
@@ -261,14 +262,6 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             currentWatermark = lockedText
             currentDirtyRatio = lockedText
             currentDirtyBgRatio = lockedText
-        }
-    }
-
-    fun writeSimpleValue(path: String?, value: String, afterWrite: () -> Unit) {
-        if (path.isNullOrBlank()) return
-        scope.launch(Dispatchers.IO) {
-            val result = RootManager.writeNode(path, value, verify = true)
-            if (result.ok) afterWrite()
         }
     }
 
@@ -300,10 +293,9 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentIo
                             currentIo = selected
-                            writeSimpleValue(schedulerPath, selected) {
-                                prefs.edit().putString("saved_scheduler", selected).apply()
-                            }
+                            writer.write("I/O Scheduler", listOfNotNull(schedulerPath), selected, "saved_scheduler") { currentIo = previous }
                         }
                     }
 
@@ -317,11 +309,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentReadAhead
                             currentReadAhead = selected
                             val kb = selected.substringBefore(" ")
-                            writeSimpleValue(readAheadPath, kb) {
-                                prefs.edit().putString("saved_readahead", kb).apply()
-                            }
+                            writer.write("Read-Ahead", listOfNotNull(readAheadPath), kb, "saved_readahead") { currentReadAhead = previous }
                         }
                     }
 
@@ -335,11 +326,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentNrRequests
                             currentNrRequests = selected
                             val value = selected.substringBefore(" ")
-                            writeSimpleValue(nrRequestsPath, value) {
-                                prefs.edit().putString("saved_nr_requests", value).apply()
-                            }
+                            writer.write("Queue Depth", listOfNotNull(nrRequestsPath), value, "saved_nr_requests") { currentNrRequests = previous }
                         }
                     }
 
@@ -353,9 +343,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { checked ->
                             isAddRandomEnabled = checked
                             val value = if (checked) "1" else "0"
-                            writeSimpleValue(addRandomPath, value) {
-                                prefs.edit().putString("saved_add_random", value).apply()
-                            }
+                            writer.write("Add Random", listOfNotNull(addRandomPath), value, "saved_add_random") { isAddRandomEnabled = !checked }
                         }
                     }
 
@@ -369,9 +357,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { checked ->
                             isIoStatsEnabled = checked
                             val value = if (checked) "1" else "0"
-                            writeSimpleValue(ioStatsPath, value) {
-                                prefs.edit().putString("saved_iostats", value).apply()
-                            }
+                            writer.write("I/O Stats", listOfNotNull(ioStatsPath), value, "saved_iostats") { isIoStatsEnabled = !checked }
                         }
                     }
                 }
@@ -394,19 +380,20 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             progressText = zramProgressLabel
                         ) { selected ->
                             val previous = currentZramComp
-                            scope.launch(Dispatchers.IO) {
+                            // NonCancellable: результат треба зберегти, навіть якщо екран закрили посеред операції.
+                            scope.launch(Dispatchers.IO) { withContext(NonCancellable) {
                                 withContext(Dispatchers.Main) {
                                     isApplyingZram = true
                                     zramProgress = 0f
-                                    zramProgressLabel = context.getString(R.string.zram_row_progress_format, 0, context.getString(R.string.zram_progress_preparing))
+                                    zramProgressLabel = resources.getString(R.string.zram_row_progress_format, 0, resources.getString(R.string.zram_progress_preparing))
                                 }
-                                KernelOperationNotifier.showProgress(context, context.getString(R.string.zram_progress_preparing), 0)
+                                KernelOperationNotifier.showProgress(context, resources.getString(R.string.zram_progress_preparing), 0)
 
-                                val result = ZramManager.applyCompressionAlgorithm(selected) { stage, progressValue ->
+                                val result = ZramManager.default.applyCompressionAlgorithm(selected) { stage, progressValue ->
                                     val stageText = zramStageText(stage)
                                     withContext(Dispatchers.Main) {
                                         zramProgress = progressValue / 100f
-                                        zramProgressLabel = context.getString(R.string.zram_row_progress_format, progressValue, stageText)
+                                        zramProgressLabel = resources.getString(R.string.zram_row_progress_format, progressValue, stageText)
                                     }
                                     KernelOperationNotifier.showProgress(context, stageText, progressValue)
                                 }
@@ -418,7 +405,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     prefs.edit().putString("saved_zram_comp", selected).apply()
                                     zramCompPath?.let { path ->
                                         RootManager.readNode(path, forceRefresh = true)?.let { raw ->
-                                            refreshedAvailable = raw.replace("[", "").replace("]", "").split(" ").filter { it.isNotBlank() }
+                                            refreshedAvailable = NodeValues.options(raw)
                                             refreshedCurrent = ZramManager.parseCurrentAlgorithm(raw)
                                         }
                                     }
@@ -426,7 +413,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                                 KernelOperationNotifier.showFinished(
                                     context,
-                                    if (success) context.getString(R.string.zram_progress_done) else context.getString(R.string.zram_progress_failed),
+                                    if (success) resources.getString(R.string.zram_progress_done) else resources.getString(R.string.zram_progress_failed),
                                     success
                                 )
                                 withContext(Dispatchers.Main) {
@@ -438,14 +425,20 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     }
                                     Toast.makeText(
                                         context,
-                                        if (success) context.getString(R.string.zram_toast_success) else context.getString(R.string.zram_toast_failure),
+                                        resources.getString(
+                                            when {
+                                                success -> R.string.zram_toast_success
+                                                result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
+                                                else -> R.string.zram_toast_failure
+                                            }
+                                        ),
                                         Toast.LENGTH_SHORT
                                     ).show()
                                     zramProgress = null
                                     zramProgressLabel = null
                                     isApplyingZram = false
                                 }
-                            }
+                            } }
                         }
                     }
 
@@ -459,11 +452,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentSwappiness
                             currentSwappiness = selected
                             val value = selected.substringBefore(" ")
-                            writeSimpleValue(swappinessPath, value) {
-                                prefs.edit().putString("saved_swappiness", value).apply()
-                            }
+                            writer.write("Swappiness", listOfNotNull(swappinessPath), value, "saved_swappiness") { currentSwappiness = previous }
                         }
                     }
 
@@ -477,11 +469,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentPageCluster
                             currentPageCluster = selected
                             val value = selected.substringBefore(" ")
-                            writeSimpleValue(pageClusterPath, value) {
-                                prefs.edit().putString("saved_page_cluster", value).apply()
-                            }
+                            writer.write("Page Cluster", listOfNotNull(pageClusterPath), value, "saved_page_cluster") { currentPageCluster = previous }
                         }
                     }
 
@@ -495,11 +486,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentVfs
                             currentVfs = selected
                             val value = selected.substringBefore(" ")
-                            writeSimpleValue(vfsPath, value) {
-                                prefs.edit().putString("saved_vfs", value).apply()
-                            }
+                            writer.write("VFS Cache Pressure", listOfNotNull(vfsPath), value, "saved_vfs") { currentVfs = previous }
                         }
                     }
                 }
@@ -518,9 +508,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { checked ->
                             isMglruEnabled = checked
                             val value = if (checked) "y" else "n"
-                            writeSimpleValue(mglruPath, value) {
-                                prefs.edit().putString("saved_mglru", value).apply()
-                            }
+                            writer.write("MGLRU", listOfNotNull(mglruPath), value, "saved_mglru") { isMglruEnabled = !checked }
                         }
                     }
 
@@ -534,11 +522,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentWatermark
                             currentWatermark = selected
                             val value = selected.substringBefore(" ")
-                            writeSimpleValue(watermarkPath, value) {
-                                prefs.edit().putString("saved_watermark_scale", value).apply()
-                            }
+                            writer.write("Watermark Scale", listOfNotNull(watermarkPath), value, "saved_watermark_scale") { currentWatermark = previous }
                         }
                     }
                 }
@@ -557,11 +544,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentDirtyRatio
                             currentDirtyRatio = selected
                             val value = selected.substringBefore(" ")
-                            writeSimpleValue(dirtyRatioPath, value) {
-                                prefs.edit().putString("saved_dirty_ratio", value).apply()
-                            }
+                            writer.write("Dirty Ratio", listOfNotNull(dirtyRatioPath), value, "saved_dirty_ratio") { currentDirtyRatio = previous }
                         }
                     }
 
@@ -575,11 +561,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val previous = currentDirtyBgRatio
                             currentDirtyBgRatio = selected
                             val value = selected.substringBefore(" ")
-                            writeSimpleValue(dirtyBgRatioPath, value) {
-                                prefs.edit().putString("saved_dirty_bg_ratio", value).apply()
-                            }
+                            writer.write("Dirty Background Ratio", listOfNotNull(dirtyBgRatioPath), value, "saved_dirty_bg_ratio") { currentDirtyBgRatio = previous }
                         }
                     }
                 }

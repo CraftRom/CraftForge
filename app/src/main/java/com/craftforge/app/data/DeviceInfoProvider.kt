@@ -30,7 +30,6 @@ import android.telephony.TelephonyManager
 import android.view.Display
 import android.view.WindowManager
 import com.craftforge.app.data.models.BatteryData
-import androidx.annotation.RequiresPermission
 import java.io.File
 import java.lang.reflect.Method
 import java.net.Inet4Address
@@ -297,7 +296,6 @@ class DeviceInfoProvider(context: Context) {
         runCatching { getDisplayRefreshRateCached(maxAgeMs = 0L) }
     }
 
-    @RequiresPermission(Manifest.permission.READ_PHONE_STATE)
     fun getStaticDeviceInfo(): StaticDeviceInfo {
 
         val gpu = getGpuInfo()
@@ -386,7 +384,6 @@ class DeviceInfoProvider(context: Context) {
         )
     }
 
-    @RequiresPermission(Manifest.permission.READ_PHONE_STATE)
     fun getDynamicDeviceInfo(): DynamicDeviceInfo {
         val battery = getBatteryRealtimeSnapshot()
         val connectivity = getConnectivitySnapshot()

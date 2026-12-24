@@ -135,6 +135,11 @@
     <string name="zram_toast_success">ZRAM algorithm applied successfully.</string>
     <string name="zram_toast_failure">Failed to apply ZRAM algorithm.</string>
 
+    <string name="zram_toast_low_memory">Not enough free RAM to move swapped pages back. Close some apps and try again.</string>
+    <string name="tweak_apply_failed">%1$s was rejected by the kernel: %2$s</string>
+    <string name="boot_guard_notification_title">Apply on Boot was turned off</string>
+    <string name="boot_guard_notification_text">The device restarted repeatedly right after saved tweaks were applied. Review your settings, then enable Apply on Boot again.</string>
+
     <string name="service_channel_name">Core System Service</string>
     <string name="service_channel_desc">Critical service for hardware performance and kernel tuning.</string>
     <string name="service_notification_title">CraftForge Engine</string>
@@ -144,7 +149,7 @@
     <string name="service_notification_other">Applying storage, memory, and network tweaks…</string>
     <string name="service_notification_finalize">Finalizing runtime profile…</string>
     <string name="service_notification_subtext">Hardware tuned successfully.</string>
-    <string name="service_notification_active_ok">Optimizations active • CPU %1$d writes</string>
-    <string name="service_notification_active_mixed">Optimizations active • CPU %1$d OK / %2$d skipped</string>
+    <string name="service_notification_active_ok">Optimizations active • %1$d writes</string>
+    <string name="service_notification_active_mixed">Optimizations active • %1$d OK / %2$d skipped</string>
     <string name="service_notification_step_format">%1$s (%2$d/%3$d)</string>
 </resources>

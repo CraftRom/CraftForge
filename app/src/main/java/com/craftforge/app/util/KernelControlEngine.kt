@@ -128,34 +128,9 @@ object KernelControlEngine {
     private fun readLongCandidate(vararg candidates: String): Long? =
         candidates.firstNotNullOfOrNull { candidate -> read(candidate)?.trim()?.toLongOrNull() }
 
-    private fun norm(value: String): String = value.trim().replace(Regex("\\s+"), " ")
+    private fun norm(value: String): String = NodeValues.normalize(value)
 
-
-    private fun parseCpuList(raw: String): List<Int> {
-        return raw
-            .trim()
-            .split(Regex("[,\\s]+"))
-            .flatMap { token ->
-                val part = token.trim()
-                if (part.isBlank()) return@flatMap emptyList()
-                if ('-' in part) {
-                    val bounds = part.split('-', limit = 2)
-                    val start = bounds.getOrNull(0)?.toIntOrNull()
-                    val end = bounds.getOrNull(1)?.toIntOrNull()
-                    if (start != null && end != null) {
-                        val from = minOf(start, end)
-                        val to = maxOf(start, end)
-                        (from..to).toList()
-                    } else {
-                        emptyList()
-                    }
-                } else {
-                    part.toIntOrNull()?.let(::listOf).orEmpty()
-                }
-            }
-            .distinct()
-            .sorted()
-    }
+    private fun parseCpuList(raw: String): List<Int> = NodeValues.parseCpuList(raw)
 
     private fun listPolicyIds(): List<Int> {
         val command = "for d in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"${'$'}d\" ] && basename \"${'$'}d\"; done"
@@ -190,6 +165,19 @@ object KernelControlEngine {
         return listOf(fallbackPolicyId)
     }
 
+    /** cpu0 (і всі ядра без hotplug) не має вузла `online`, тож перемикач для нього не показуємо. */
+    private fun cpuCore(id: Int) = CpuCore(id, existingNodePath("/sys/devices/system/cpu/cpu$id/online"))
+
+    /** Тюнінги governor-а існують, лише поки він активний, тому після зміни шукаємо їх заново. */
+    private fun invalidateGovernorTunables() {
+        GOVERNOR_TUNABLE_KEYS.forEach { key ->
+            resolved.remove(key)
+            unsupported.remove(key)
+        }
+        RootManager.clearNodeCaches()
+        supportSnapshotCache = null
+    }
+
     private fun invalidateClusterCaches(cluster: CpuCluster) {
         cluster.govPath?.let {
             RootManager.invalidateNodeCache(it)
@@ -206,32 +194,25 @@ object KernelControlEngine {
     }
 
     private suspend fun writeRaw(path: String, value: String, key: String): WriteResult = withContext(Dispatchers.IO) {
-        if (!RootManager.nodeExists(path)) {
-            return@withContext WriteResult(false, key, path, value, null, null, null, "node_missing")
-        }
-
-        val before = read(path)
         val target = norm(value)
-        if (before != null && norm(before) == target) {
-            return@withContext WriteResult(true, key, path, target, before, before, "noop_same_value", null)
+        if (!RootManager.nodeExists(path)) {
+            return@withContext WriteResult(false, key, path, target, null, null, null, "node_missing")
         }
 
-        val lock = writeLocks.getOrPut(path) { Mutex() }
-        lock.withLock {
-            val latestBefore = read(path)
-            if (latestBefore != null && norm(latestBefore) == target) {
-                return@withLock WriteResult(true, key, path, target, latestBefore, latestBefore, "noop_same_value", null)
-            }
-
+        writeLocks.getOrPut(path) { Mutex() }.withLock {
+            val before = RootManager.readNode(path)
             val result = RootManager.writeNode(path, target, verify = true)
-            val after = read(path)
-            val ok = result.ok && after != null && norm(after) == target
-            RootManager.invalidateNodeCache(path)
-            return@withLock if (ok) {
-                WriteResult(true, key, path, target, latestBefore, after, "root_write", null)
-            } else {
-                WriteResult(false, key, path, target, latestBefore, after, "root_write", result.err.ifBlank { "readback_mismatch_or_rejected" })
-            }
+            val noop = result.ok && result.err == "noop_same_value"
+            WriteResult(
+                ok = result.ok,
+                key = key,
+                path = path,
+                value = target,
+                before = before,
+                after = result.out,
+                method = if (noop) "noop_same_value" else "root_write",
+                reason = if (result.ok) null else result.err.ifBlank { "readback_mismatch_or_rejected" }
+            )
         }
     }
 
@@ -245,7 +226,8 @@ object KernelControlEngine {
 
         val existing = candidates.distinct().filter { RootManager.nodeExists(it) }
         if (existing.isEmpty()) {
-            unsupported.add(key)
+            // Без root перевірка нічого не доводить — не запам'ятовуємо фічу як відсутню.
+            if (RootManager.hasRoot()) unsupported.add(key)
             Log.w(TAG, "resolve: no existing node for key=$key candidates=${candidates.size}")
             return@withContext null
         }
@@ -262,7 +244,7 @@ object KernelControlEngine {
             return@withContext pick
         }
 
-        unsupported.add(key)
+        if (RootManager.hasRoot()) unsupported.add(key)
         Log.w(TAG, "resolve: no working node for key=$key candidates=${existing.size}")
         null
     }
@@ -355,7 +337,7 @@ object KernelControlEngine {
             CpuCluster(
                 id = idx,
                 policyPath = base,
-                cores = parsedRelated.map { cpu -> CpuCore(cpu, "/sys/devices/system/cpu/cpu$cpu/online") },
+                cores = parsedRelated.map { cpu -> cpuCore(cpu) },
                 minFreqPath = existingNodePath("$base/scaling_min_freq", "$base/cpuinfo_min_freq"),
                 maxFreqPath = existingNodePath("$base/scaling_max_freq", "$base/cpuinfo_max_freq"),
                 govPath = existingNodePath("$base/scaling_governor"),
@@ -423,7 +405,7 @@ object KernelControlEngine {
             CpuCluster(
                 id = idx,
                 policyPath = cpufreqBase,
-                cores = orderedCpuIds.map { cpu -> CpuCore(cpu, "/sys/devices/system/cpu/cpu$cpu/online") },
+                cores = orderedCpuIds.map { cpu -> cpuCore(cpu) },
                 minFreqPath = existingNodePath("$cpufreqBase/scaling_min_freq", "$cpufreqBase/cpuinfo_min_freq"),
                 maxFreqPath = existingNodePath("$cpufreqBase/scaling_max_freq", "$cpufreqBase/cpuinfo_max_freq"),
                 govPath = existingNodePath("$cpufreqBase/scaling_governor"),
@@ -437,6 +419,7 @@ object KernelControlEngine {
         if (forceRefresh) {
             cpuClusterCache = null
             clusterRuntimeCache.clear()
+            RootManager.clearNodeCaches()
             governorListCache.clear()
             freqListCache.clear()
         }
@@ -456,7 +439,7 @@ object KernelControlEngine {
             if (!RootManager.nodeExists(policyPath)) return@forEach
 
             val coreIds = clusterCoreIdsForPolicy(policyPath, fallbackPolicyId = policyId)
-            val cores = coreIds.map { id -> CpuCore(id, "/sys/devices/system/cpu/cpu$id/online") }
+            val cores = coreIds.map { id -> cpuCore(id) }
 
             clusters += CpuCluster(
                 id = policyId,
@@ -494,7 +477,7 @@ object KernelControlEngine {
             }
             .sortedWith(compareBy<CpuCluster> { it.cores.firstOrNull()?.id ?: it.id }.thenBy { it.id })
 
-        cpuClusterCache = deduped
+        if (deduped.isNotEmpty()) cpuClusterCache = deduped
         val clusterSummary = deduped.joinToString { cluster ->
             val coreIds = cluster.cores.joinToString(prefix = "[", postfix = "]") { it.id.toString() }
             "id=${cluster.id} cores=$coreIds"
@@ -527,7 +510,7 @@ object KernelControlEngine {
             ?.map { it.trim() }
             ?.filter { it.isNotBlank() }
             .orEmpty()
-        governorListCache[path] = values
+        if (values.isNotEmpty()) governorListCache[path] = values
         values
     }
 
@@ -562,7 +545,6 @@ object KernelControlEngine {
         val min = readClusterMinFreqKHz(cluster)
         val max = readClusterMaxFreqKHz(cluster)
         val fallback = if (min > 0 && max >= min) listOf(min, max).distinct().sorted() else emptyList()
-        freqListCache[direct] = fallback
         fallback
     }
 
@@ -609,7 +591,12 @@ object KernelControlEngine {
     suspend fun setClusterGovernor(cluster: CpuCluster, gov: String): WriteResult = withContext(Dispatchers.IO) {
         val p = cluster.govPath
         if (p.isNullOrBlank()) return@withContext WriteResult(false, "cluster.gov", null, gov, null, null, null, "node_missing")
-        writeRaw(p, gov, "cluster.gov").also { if (it.ok) invalidateClusterCaches(cluster) }
+        writeRaw(p, gov, "cluster.gov").also {
+            if (it.ok) {
+                invalidateClusterCaches(cluster)
+                if (it.method != "noop_same_value") invalidateGovernorTunables()
+            }
+        }
     }
 
     suspend fun setAllClustersGovernor(clusters: List<CpuCluster>, gov: String): List<WriteResult> = coroutineScope {
@@ -617,30 +604,22 @@ object KernelControlEngine {
     }
 
     suspend fun setClusterFreqSafe(cluster: CpuCluster, newMinKHz: Long? = null, newMaxKHz: Long? = null): List<WriteResult> = withContext(Dispatchers.IO) {
-        val results = mutableListOf<WriteResult>()
-        val curMin = readClusterMinFreqKHz(cluster)
-        val curMax = readClusterMaxFreqKHz(cluster)
-        val targetMin = newMinKHz ?: curMin
-        val targetMax = newMaxKHz ?: curMax
-
-        if (targetMin > targetMax) {
-            results += setClusterMaxFreqKHz(cluster, targetMin.toString())
-            results += setClusterMinFreqKHz(cluster, targetMin.toString())
-            return@withContext results
+        cluster.minFreqPath?.let { RootManager.invalidateNodeCache(it) }
+        cluster.maxFreqPath?.let { RootManager.invalidateNodeCache(it) }
+        val writes = FrequencyLimits.plan(
+            currentMin = readClusterMinFreqKHz(cluster),
+            currentMax = readClusterMaxFreqKHz(cluster),
+            newMin = newMinKHz,
+            newMax = newMaxKHz
+        )
+        val results = writes.map { write ->
+            if (write.isMax) {
+                setClusterMaxFreqKHz(cluster, write.value.toString())
+            } else {
+                setClusterMinFreqKHz(cluster, write.value.toString())
+            }
         }
-        if (newMaxKHz != null && newMaxKHz < curMin) {
-            results += setClusterMinFreqKHz(cluster, newMaxKHz.toString())
-            results += setClusterMaxFreqKHz(cluster, newMaxKHz.toString())
-            return@withContext results
-        }
-        if (newMinKHz != null && newMinKHz > curMax) {
-            results += setClusterMaxFreqKHz(cluster, newMinKHz.toString())
-            results += setClusterMinFreqKHz(cluster, newMinKHz.toString())
-            return@withContext results
-        }
-        if (newMinKHz != null) results += setClusterMinFreqKHz(cluster, newMinKHz.toString())
-        if (newMaxKHz != null) results += setClusterMaxFreqKHz(cluster, newMaxKHz.toString())
-        if (results.any { it.ok }) invalidateClusterCaches(cluster)
+        invalidateClusterCaches(cluster)
         results
     }
 
@@ -693,7 +672,7 @@ object KernelControlEngine {
             val initTaskUtil = async { hasWorkingNode("sched.init_task_util", CAND_INIT_TASK_UTIL, verifyWriteNoop = false, forceRefresh = forceRefresh) }
             val autoGroup = async { hasWorkingNode("sched.autogroup", CAND_AUTOGROUP, verifyWriteNoop = false, forceRefresh = forceRefresh) }
             val capMarginUp = async { hasWorkingNode("sched.capacity_margin_up", CAND_CAP_MARGIN_UP, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val schedutilUpRate = async { hasWorkingNode("schedutil.up_rate_us", CAND_SCHEDUTIL_UPRATE, verifyWriteNoop = false, forceRefresh = forceRefresh) }
+            val schedutilUpRate = async { schedutilRateNodes().isNotEmpty() }
             val interactiveHispeed = async { hasWorkingNode("interactive.hispeed", CAND_INTERACTIVE_HISPEED, verifyWriteNoop = false, forceRefresh = forceRefresh) }
             val touchBoost = async { hasWorkingNode("touchboost", CAND_TOUCHBOOST, verifyWriteNoop = false, forceRefresh = forceRefresh) }
             val mcSaving = async { hasWorkingNode("power.mc", CAND_MC_SAVE, verifyWriteNoop = false, forceRefresh = forceRefresh) }
@@ -716,7 +695,7 @@ object KernelControlEngine {
             )
         }
 
-        supportSnapshotCache = snapshot
+        if (RootManager.hasRoot()) supportSnapshotCache = snapshot
         snapshot
     }
 
@@ -752,16 +731,17 @@ object KernelControlEngine {
         "/proc/sys/kernel/sched_capacity_margin_up"
     )
 
-    private val CAND_SCHEDUTIL_UPRATE = listOf(
-        "/sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us",
-        "/sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us",
-        "/sys/devices/system/cpu/cpufreq/policy0/schedutil/up_rate_limit_us",
-        "/sys/devices/system/cpu/cpufreq/policy4/schedutil/up_rate_limit_us",
-        "/sys/devices/system/cpu/cpufreq/policy6/schedutil/up_rate_limit_us",
-        "/sys/devices/system/cpu/cpu0/cpufreq/schedutil/up_rate_limit_us",
-        "/sys/devices/system/cpu/cpu4/cpufreq/schedutil/up_rate_limit_us",
-        "/sys/devices/system/cpu/cpu7/cpufreq/schedutil/up_rate_limit_us"
-    )
+    private val GOVERNOR_TUNABLE_KEYS = listOf("schedutil.up_rate_us", "interactive.hispeed")
+
+    /**
+     * Номери policy залежать від SoC (0/4/7, 0/2/5/7, ...), тому шляхи беруться зі знайдених
+     * кластерів. На основних ядрах замість up/down є один спільний rate_limit_us.
+     */
+    private suspend fun schedutilRateNodes(): List<String> {
+        val bases = detectCpuClusters().map { "${it.policyPath}/schedutil" } +
+            "/sys/devices/system/cpu/cpufreq/schedutil"
+        return bases.distinct().mapNotNull { existingNodePath("$it/up_rate_limit_us", "$it/rate_limit_us") }
+    }
 
     private val CAND_INTERACTIVE_HISPEED = listOf(
         "/sys/devices/system/cpu/cpufreq/interactive/hispeed_freq",
@@ -797,7 +777,7 @@ object KernelControlEngine {
 
     suspend fun readEasEnabled(): Boolean = withContext(Dispatchers.IO) {
         val p = resolveNode("eas.enabled", CAND_EAS, verifyWriteNoop = false) ?: return@withContext false
-        read(p) == "1"
+        NodeValues.toBooleanOrNull(read(p)) == true
     }
 
     suspend fun setEasEnabled(enabled: Boolean): WriteResult = withContext(Dispatchers.IO) {
@@ -828,6 +808,16 @@ object KernelControlEngine {
         writeRaw(p, v, "sched.upmigrate").also { Log.w(TAG, it.short()) }
     }
 
+    /**
+     * Ядро вимагає downmigrate <= upmigrate після кожного запису, тому порядок залежить від
+     * поточних значень.
+     */
+    suspend fun setMigrateThresholds(up: String, down: String): List<WriteResult> = withContext(Dispatchers.IO) {
+        val currentDown = norm(readDownMigrate()).substringBefore(' ').toIntOrNull()
+        val upFirst = currentDown == null || (up.toIntOrNull() ?: 0) >= currentDown
+        if (upFirst) listOf(setUpMigrate(up), setDownMigrate(down)) else listOf(setDownMigrate(down), setUpMigrate(up))
+    }
+
     suspend fun readDownMigrate(): String = withContext(Dispatchers.IO) {
         val p = resolveNode("sched.downmigrate", CAND_DOWNMIGRATE, verifyWriteNoop = false) ?: return@withContext ""
         read(p) ?: ""
@@ -852,7 +842,7 @@ object KernelControlEngine {
 
     suspend fun readAutoGroup(): Boolean = withContext(Dispatchers.IO) {
         val p = resolveNode("sched.autogroup", CAND_AUTOGROUP, verifyWriteNoop = false) ?: return@withContext false
-        read(p) == "1"
+        NodeValues.toBooleanOrNull(read(p)) == true
     }
 
     suspend fun setAutoGroup(enabled: Boolean): WriteResult = withContext(Dispatchers.IO) {
@@ -873,14 +863,15 @@ object KernelControlEngine {
     }
 
     suspend fun readSchedutilUpRateUs(): String = withContext(Dispatchers.IO) {
-        val p = resolveNode("schedutil.up_rate_us", CAND_SCHEDUTIL_UPRATE, verifyWriteNoop = false) ?: return@withContext ""
-        read(p) ?: ""
+        schedutilRateNodes().firstNotNullOfOrNull { read(it) }.orEmpty()
     }
 
+    /** Застосовує значення до всіх кластерів, а не лише до першого знайденого. */
     suspend fun setSchedutilUpRateUs(v: String): WriteResult = withContext(Dispatchers.IO) {
-        val p = resolveNode("schedutil.up_rate_us", CAND_SCHEDUTIL_UPRATE, verifyWriteNoop = true)
-            ?: return@withContext WriteResult(false, "schedutil.up_rate_us", null, v, null, null, null, "no_working_node")
-        writeRaw(p, v, "schedutil.up_rate_us").also { Log.w(TAG, it.short()) }
+        val results = schedutilRateNodes().map { writeRaw(it, v, "schedutil.up_rate_us") }
+        val result = results.firstOrNull { !it.ok } ?: results.firstOrNull()
+            ?: WriteResult(false, "schedutil.up_rate_us", null, v, null, null, null, "no_working_node")
+        result.also { Log.w(TAG, it.short()) }
     }
 
     suspend fun readInteractiveHispeedFreqKHz(): String = withContext(Dispatchers.IO) {
@@ -896,7 +887,7 @@ object KernelControlEngine {
 
     suspend fun readTouchBoost(): Boolean = withContext(Dispatchers.IO) {
         val p = resolveNode("touchboost", CAND_TOUCHBOOST, verifyWriteNoop = false) ?: return@withContext false
-        read(p) == "1"
+        NodeValues.toBooleanOrNull(read(p)) == true
     }
 
     suspend fun setTouchBoost(enabled: Boolean): WriteResult = withContext(Dispatchers.IO) {
@@ -907,7 +898,7 @@ object KernelControlEngine {
 
     suspend fun readMulticorePowerSaving(): Boolean = withContext(Dispatchers.IO) {
         val p = resolveNode("power.mc", CAND_MC_SAVE, verifyWriteNoop = false) ?: return@withContext false
-        read(p) == "1"
+        NodeValues.toBooleanOrNull(read(p)) == true
     }
 
     suspend fun setMulticorePowerSaving(enabled: Boolean): WriteResult = withContext(Dispatchers.IO) {
@@ -918,7 +909,7 @@ object KernelControlEngine {
 
     suspend fun readPowerCollapse(): Boolean = withContext(Dispatchers.IO) {
         val p = resolveNode("power.collapse", CAND_POWER_COLLAPSE, verifyWriteNoop = false) ?: return@withContext false
-        read(p) == "1"
+        NodeValues.toBooleanOrNull(read(p)) == true
     }
 
     suspend fun setPowerCollapse(enabled: Boolean): WriteResult = withContext(Dispatchers.IO) {
@@ -938,7 +929,7 @@ object KernelControlEngine {
 
     suspend fun readThermalEnabled(): Boolean = withContext(Dispatchers.IO) {
         val p = resolveNode("thermal.enabled", CAND_THERMAL, verifyWriteNoop = false) ?: return@withContext false
-        read(p) == "1"
+        NodeValues.toBooleanOrNull(read(p)) == true
     }
 
     suspend fun setThermalEnabled(enabled: Boolean): WriteResult = withContext(Dispatchers.IO) {
@@ -953,18 +944,23 @@ object KernelControlEngine {
             .firstOrNull()
     }
 
+    /** Старі версії зберігали частоту, округлену до МГц; повертаємо точне значення з таблиці ядра. */
+    private suspend fun exactFreq(cluster: CpuCluster, savedKHz: Long): Long {
+        val label = FrequencyLimits.label(savedKHz, 1_000L)
+        return FrequencyLimits.fromLabel(label, readClusterAvailableFreqsKHz(cluster), 1_000L) ?: savedKHz
+    }
+
     suspend fun applySavedCpuTweaks(prefs: SharedPreferences, includeCoreOnline: Boolean = false): List<WriteResult> = coroutineScope {
         val results = mutableListOf<WriteResult>()
         val clusters = detectCpuClusters()
-        val support = getSupportSnapshot()
 
         clusters.forEach { cluster ->
             prefs.getAnyString("cluster_${cluster.id}_gov", "saved_governor")?.let { gov ->
                 results += setClusterGovernor(cluster, gov)
             }
 
-            val savedMin = prefs.getAnyString("cluster_${cluster.id}_min_khz", "saved_min_freq")?.toLongOrNull()
-            val savedMax = prefs.getAnyString("cluster_${cluster.id}_max_khz", "saved_max_freq")?.toLongOrNull()
+            val savedMin = prefs.getAnyString("cluster_${cluster.id}_min_khz", "saved_min_freq")?.toLongOrNull()?.let { exactFreq(cluster, it) }
+            val savedMax = prefs.getAnyString("cluster_${cluster.id}_max_khz", "saved_max_freq")?.toLongOrNull()?.let { exactFreq(cluster, it) }
             if (savedMin != null || savedMax != null) {
                 results += setClusterFreqSafe(cluster, newMinKHz = savedMin, newMaxKHz = savedMax)
             }
@@ -978,6 +974,9 @@ object KernelControlEngine {
             }
         }
 
+        // Після governor-ів: від них залежить, які тюнінги взагалі існують.
+        val support = getSupportSnapshot()
+
         if (support.eas) {
             prefs.getAnyString("saved_eas_enable")?.let { results += setEasEnabled(it == "1") }
         }
@@ -985,8 +984,13 @@ object KernelControlEngine {
             prefs.getAnyString("saved_sched_boost")?.let { results += setSchedBoost(it) }
         }
         if (support.migrate) {
-            prefs.getAnyString("saved_up_migrate", "saved_sched_upmigrate")?.let { results += setUpMigrate(it) }
-            prefs.getAnyString("saved_down_migrate", "saved_sched_downmigrate")?.let { results += setDownMigrate(it) }
+            val up = prefs.getAnyString("saved_up_migrate", "saved_sched_upmigrate")
+            val down = prefs.getAnyString("saved_down_migrate", "saved_sched_downmigrate")
+            when {
+                up != null && down != null -> results += setMigrateThresholds(up, down)
+                up != null -> results += setUpMigrate(up)
+                down != null -> results += setDownMigrate(down)
+            }
         }
         if (support.initTaskUtil) {
             prefs.getAnyString("saved_init_task_util_raw", "saved_init_task_util")?.let { results += setInitTaskUtil(it) }

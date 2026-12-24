@@ -1,0 +1,71 @@
+package com.craftforge.app.util
+
+/**
+ * Чиста (без Android та root) логіка роботи зі значеннями sysfs/procfs.
+ *
+ * Ядро рідко повертає рівно те, що в нього записали: scheduler показує весь список з
+ * вибраним у дужках, bool-параметри модулів — `Y`/`N`, а MGLRU — hex-маску.
+ */
+object NodeValues {
+
+    private val WHITESPACE = Regex("\\s+")
+    private val BRACKETED = Regex("\\[([^\\]]+)]")
+    private val TRUE_VALUES = setOf("1", "y", "yes", "on", "true", "enabled")
+    private val FALSE_VALUES = setOf("0", "n", "no", "off", "false", "disabled")
+
+    fun normalize(value: String): String = value.trim().replace(WHITESPACE, " ")
+
+    /** `"mq-deadline [none] bfq"` -> `"none"`; рядок без дужок повертається як є. */
+    fun selected(raw: String): String =
+        BRACKETED.find(raw)?.groupValues?.get(1)?.trim() ?: normalize(raw)
+
+    /** `"mq-deadline [none] bfq"` -> `[mq-deadline, none, bfq]`. */
+    fun options(raw: String): List<String> =
+        raw.replace("[", " ").replace("]", " ").split(WHITESPACE).filter { it.isNotBlank() }
+
+    /** `null`, якщо значення не схоже на булеве. */
+    fun toBooleanOrNull(raw: String?): Boolean? {
+        val clean = raw?.trim()?.lowercase() ?: return null
+        parseHex(clean)?.let { return it != 0L }
+        return when (clean) {
+            in TRUE_VALUES -> true
+            in FALSE_VALUES -> false
+            else -> null
+        }
+    }
+
+    /** Чи означає прочитане з вузла [readBack], що запис [written] справді застосовано. */
+    fun matches(written: String, readBack: String?): Boolean {
+        if (readBack == null) return false
+        val target = normalize(written)
+        val actual = normalize(readBack)
+        if (target == actual) return true
+        if (BRACKETED.containsMatchIn(actual)) return selected(actual) == target
+        val targetBool = toBooleanOrNull(target) ?: return false
+        return targetBool == toBooleanOrNull(actual)
+    }
+
+    /**
+     * Знаходить підпис для сирого значення. Порівнюється ціле значення, а не префікс:
+     * інакше swappiness `6` показувався б як `60 (Balanced)`.
+     */
+    fun findOption(raw: String, options: List<String>): String? {
+        val clean = normalize(raw)
+        if (clean.isEmpty()) return null
+        return options.firstOrNull { it == clean || it.substringBefore(" (").trim() == clean }
+    }
+
+    fun parseCpuList(raw: String): List<Int> = raw.trim()
+        .split(Regex("[,\\s]+"))
+        .flatMap { part ->
+            val bounds = part.split('-', limit = 2).map { it.toIntOrNull() }
+            val start = bounds.firstOrNull() ?: return@flatMap emptyList()
+            val end = (if (bounds.size == 2) bounds[1] else start) ?: return@flatMap emptyList()
+            (minOf(start, end)..maxOf(start, end)).toList()
+        }
+        .distinct()
+        .sorted()
+
+    private fun parseHex(value: String): Long? =
+        if (value.startsWith("0x")) value.removePrefix("0x").toLongOrNull(16) else null
+}
