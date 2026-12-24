@@ -1,8 +1,5 @@
 package com.craftforge.app.ui.viewmodel
 
-import kotlinx.coroutines.launch
-import com.craftforge.app.util.RootManager
-import androidx.lifecycle.viewModelScope
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -10,23 +7,29 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import com.craftforge.app.R
+import com.craftforge.app.data.CameraLens
 import com.craftforge.app.data.DeviceInfoItem
 import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.data.DeviceInfoSection
 import com.craftforge.app.data.DynamicDeviceInfo
+import com.craftforge.app.data.MobileNetworkMonitor
 import com.craftforge.app.data.StaticDeviceInfo
+import com.craftforge.app.util.RootManager
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 
 class DeviceDetailViewModel(context: Context) : ViewModel() {
 
     private val appContext = context.applicationContext
-    private var provider = DeviceInfoProvider(appContext)
+    private val mobileNetwork = MobileNetworkMonitor(appContext)
+    private var provider = DeviceInfoProvider(appContext, mobileNetwork)
     private var loadedLanguages: String? = null
     private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 2_200L else 1_200L
 
@@ -55,16 +58,21 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         // Окремо від екрана: поки root-менеджер чекає на відповідь, решту даних уже видно.
         if (RootManager.rootState == null) viewModelScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
 
-        while (isActive) {
-            val loopStartedAt = SystemClock.elapsedRealtime()
-            refreshStaticInfoIfNeeded()
-            runCatching {
-                staticInfoCache?.let { staticInfo ->
-                    updateDynamicData(staticInfo, provider.getDynamicDeviceInfo())
-                }
-            }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
-            val spent = SystemClock.elapsedRealtime() - loopStartedAt
-            delay((refreshIntervalMs - spent).coerceAtLeast(400L))
+        mobileNetwork.start()
+        try {
+            while (isActive) {
+                val loopStartedAt = SystemClock.elapsedRealtime()
+                refreshStaticInfoIfNeeded()
+                runCatching {
+                    staticInfoCache?.let { staticInfo ->
+                        updateDynamicData(staticInfo, provider.getDynamicDeviceInfo())
+                    }
+                }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
+                val spent = SystemClock.elapsedRealtime() - loopStartedAt
+                delay((refreshIntervalMs - spent).coerceAtLeast(400L))
+            }
+        } finally {
+            mobileNetwork.stop()
         }
     }
 
@@ -73,8 +81,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         val languages = appContext.resources.configuration.locales.toLanguageTags()
         if (staticInfoCache == null || languages != loadedLanguages || provider.rootState != RootManager.rootState) {
             runCatching {
-                provider = DeviceInfoProvider(appContext)
-                provider.warmUpBackgroundCaches()
+                provider = DeviceInfoProvider(appContext, mobileNetwork)
                 val staticInfo = provider.getStaticDeviceInfo()
                 initializeStaticData(staticInfo)
                 staticInfoCache = staticInfo
@@ -84,8 +91,9 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     }
 
     private fun initializeStaticData(info: StaticDeviceInfo) {
-        headData.value = listOf(
+        headData.value = listOfNotNull(
             item(R.string.info_device, info.deviceName),
+            info.customName.takeIf { it.isNotEmpty() }?.let { item(R.string.info_custom_name, it) },
             item(R.string.info_model, info.model),
             item(R.string.info_manufacturer, info.manufacturer),
             item(R.string.info_brand, info.brand),
@@ -190,6 +198,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_hardware, static.hardware ?: str(R.string.common_unknown)),
                 item(R.string.info_cpu_arch, static.cpuArchitecture),
                 item(R.string.info_cpu_cores, static.cpuCoreCount.toString()),
+                item(R.string.info_core_models, static.cpuCores),
                 item(R.string.info_max_freqs, static.cpuMaxFrequencies.joinToString(", ") { "$it MHz" }.ifEmpty { str(R.string.common_unknown) })
             ),
             section(
@@ -204,13 +213,16 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_gpu_renderer, static.gpuRenderer),
                 item(R.string.info_gpu_vendor, static.gpuVendor),
                 item(R.string.info_opengl, static.gpuOpenGlVersion),
-                item(R.string.info_vulkan, static.gpuVulkanVersion ?: str(R.string.common_not_supported))
+                item(R.string.info_vulkan, static.gpuVulkanVersion ?: str(R.string.common_not_supported)),
+                item(R.string.info_gpu_clock, dynamic.gpuLoad?.mhz?.let { "$it MHz" } ?: str(R.string.common_unavailable)),
+                item(R.string.info_gpu_load, dynamic.gpuLoad?.percent?.let { "$it%" } ?: str(R.string.common_unavailable))
             )
         )
 
         memoryData.value = listOf(
             section(
                 R.string.info_sec_ram,
+                item(R.string.info_ram_installed, static.ramInstalled),
                 item(R.string.info_ram_total, formatMb(static.ramTotalMb)),
                 item(R.string.info_ram_used, formatMb(dynamic.ramUsedMb)),
                 item(R.string.info_ram_free, formatMb(dynamic.ramFreeMb)),
@@ -220,6 +232,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             ),
             section(
                 R.string.info_sec_storage,
+                item(R.string.info_storage_type, static.storageType),
                 item(R.string.info_storage_total, "${static.internalTotalGb} GB"),
                 item(R.string.info_storage_used, "$storageUsedGb GB"),
                 item(R.string.info_storage_free, "${dynamic.internalFreeGb} GB"),
@@ -227,7 +240,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             )
         )
 
-        displayCameraData.value = listOf(
+        displayCameraData.value = listOfNotNull(
             section(
                 R.string.info_sec_display,
                 item(R.string.info_resolution, static.displayResolution),
@@ -243,10 +256,11 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_front_camera, static.frontCameraMegapixels),
                 item(R.string.info_camera_level, static.cameraHardwareLevel),
                 item(R.string.info_concurrent_cameras, yesNo(static.isConcurrentCameraSupported, R.string.common_supported, R.string.common_not_supported))
-            )
+            ),
+            static.cameras.takeIf { it.isNotEmpty() }?.let { DeviceInfoSection(str(R.string.info_sec_lenses), it.map(::lensItem)) }
         )
 
-        connectivityData.value = listOf(
+        connectivityData.value = listOfNotNull(
             section(
                 R.string.info_sec_telephony,
                 item(R.string.info_sim, yesNo(static.simSupported)),
@@ -270,8 +284,11 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_nfc, yesNo(static.isNfcSupported)),
                 item(R.string.info_uwb, yesNo(static.isUwbSupported)),
                 item(R.string.info_fingerprint, yesNo(static.hasFingerprintSensor, R.string.value_present, R.string.value_absent)),
-                item(R.string.info_sensors, static.sensorCount.toString())
-            )
+                item(R.string.info_sensors, static.sensors.size.toString())
+            ),
+            static.sensors.takeIf { it.isNotEmpty() }?.let { sensors ->
+                DeviceInfoSection(str(R.string.info_sec_sensors), sensors.map { DeviceInfoItem(it.type, it.name.ifBlank { "—" }) })
+            }
         )
 
         batteryDetailsData.value = listOf(
@@ -291,7 +308,9 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_voltage, if (dynamic.batteryVoltageMv > 0) "${dynamic.batteryVoltageMv} mV" else str(R.string.common_unknown)),
                 item(R.string.info_current, if (dynamic.batteryCurrentMa > 0) "${dynamic.batteryCurrentMa} mA" else str(R.string.common_unknown)),
                 item(R.string.info_charging_power, chargePowerText),
-                item(R.string.info_cycles, cycleText)
+                item(R.string.info_cycles, cycleText),
+                item(R.string.info_battery_design, static.batteryDesignMah?.let { "$it mAh" } ?: str(R.string.common_unknown)),
+                item(R.string.info_battery_full, fullCapacityText(dynamic.batteryFullMah, static.batteryDesignMah))
             ),
             section(
                 R.string.info_sec_runtime,
@@ -310,6 +329,21 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
 
     private fun yesNo(value: Boolean, @StringRes yes: Int = R.string.common_yes, @StringRes no: Int = R.string.common_no) =
         str(if (value) yes else no)
+
+    private fun lensItem(lens: CameraLens) = DeviceInfoItem(
+        str(if (lens.isFront) R.string.info_front_camera else R.string.info_rear_camera),
+        listOfNotNull(
+            lens.megapixels.takeIf { it > 0 }?.let { "$it MP" },
+            lens.aperture?.let { "f/$it" },
+            lens.equivalentFocalMm?.let { "$it mm" }
+        ).joinToString(" · ").ifEmpty { str(R.string.common_unknown) }
+    )
+
+    private fun fullCapacityText(fullMah: Int?, designMah: Int?): String = when {
+        fullMah == null -> str(R.string.common_unknown)
+        designMah == null -> "≈ $fullMah mAh"
+        else -> "≈ $fullMah mAh (${percent(fullMah.toLong(), designMah.toLong())}%)"
+    }
 
     private fun formatMb(value: Long): String = "${value} MB"
 
