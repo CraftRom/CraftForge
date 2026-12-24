@@ -17,6 +17,7 @@ import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.SavedNodeTweaks
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.ZramManager
@@ -33,35 +34,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class TweaksService : Service() {
 
-    private fun shellWrite(path: String, value: String): String =
-        "[ -w ${RootManager.shellQuote(path)} ] && printf %s ${RootManager.shellQuote(value)} > ${RootManager.shellQuote(path)}"
-
-    private fun addWrites(commands: MutableSet<String>, value: String?, vararg paths: String) {
-        val clean = value?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        paths.forEach { path -> commands += shellWrite(path, clean) }
-    }
-
-    private fun addLoopWrites(commands: MutableSet<String>, value: String?, glob: String, leaf: String) {
-        val clean = value?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        val quoted = RootManager.shellQuote(clean)
-        commands += buildString {
-            append("for base in ")
-            append(glob)
-            append("; do [ -d \"\$base\" ] || continue; ")
-            append("p=\"\$base/")
-            append(leaf)
-            append("\"; [ -w \"\$p\" ] && printf %s ")
-            append(quoted)
-            append(" > \"\$p\"; done")
-        }
-    }
-
-
     companion object {
         private const val TAG = "TweaksService"
         private const val CHANNEL_ID = "craftforge_core_service_v3"
         private const val NOTIFICATION_ID = 1001
         private const val EXECUTION_TIMEOUT = 30_000L
+
+        /** Після завантаження root-менеджер може підніматися довше за сам BOOT_COMPLETED. */
+        private const val ROOT_ATTEMPTS = 6
+        private const val ROOT_RETRY_MS = 10_000L
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -115,17 +96,27 @@ class TweaksService : Service() {
 
     private suspend fun applySystemTweaksWithProgress() {
         val prefs = TweakPrefs.open(this)
+        if (!awaitRoot()) {
+            Log.w(TAG, "No root access, saved tweaks are not applied")
+            showFinal(getString(R.string.service_notification_no_root))
+            return
+        }
         updateNotificationProgress(getString(R.string.service_notification_cpu_scan), 1, 4)
+
+        var applied = 0
+        var failed = 0
+        fun count(ok: Boolean) { if (ok) applied++ else failed++ }
 
         val cpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) {
             KernelControlEngine.applySavedCpuTweaks(prefs)
-        }.orEmpty()
+        }
+        cpuResults?.forEach { count(it.ok) } ?: count(false)
 
         val savedZramComp = prefs.getString("saved_zram_comp", null)?.trim().orEmpty()
         if (savedZramComp.isNotEmpty()) {
             updateNotificationProgress(getString(R.string.service_notification_zram), 2, 4)
             // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
-            ZramManager.default.applyCompressionAlgorithm(savedZramComp) { stage, progress ->
+            val zramResult = ZramManager.default.applyCompressionAlgorithm(savedZramComp) { stage, progress ->
                 val text = when (stage) {
                     ZramApplyStage.PREPARING -> getString(R.string.zram_progress_preparing)
                     ZramApplyStage.SWAPOFF -> getString(R.string.zram_progress_swapoff)
@@ -139,62 +130,34 @@ class TweaksService : Service() {
                 notificationBuilder.setContentText(text).setProgress(100, progress, false)
                 notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
             }
+            count(zramResult.ok)
         }
 
         updateNotificationProgress(getString(R.string.service_notification_other), 3, 4)
-        val commands = buildNonCpuCommands(prefs)
-
-        if (commands.isNotEmpty()) {
-            withTimeoutOrNull(EXECUTION_TIMEOUT) {
-                RootManager.execRootScript(commands, timeoutSec = 20)
-            }
+        SavedNodeTweaks.default.apply(prefs).forEach { result ->
+            if (!result.ok) Log.w(TAG, "Saved tweak rejected: ${result.used} ${result.err}")
+            count(result.ok)
         }
 
-        val gpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) { GpuController.applySaved(prefs) }.orEmpty()
-
-        val failedWrites = cpuResults.count { !it.ok } + gpuResults.count { !it.ok }
-        val appliedWrites = cpuResults.count { it.ok } + gpuResults.count { it.ok }
+        val gpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) { GpuController.applySaved(prefs) }
+        gpuResults?.forEach { count(it.ok) } ?: count(false)
 
         updateNotificationProgress(getString(R.string.service_notification_finalize), 4, 4)
-        updateNotificationFinal(
-            if (failedWrites == 0) {
-                getString(R.string.service_notification_active_ok, appliedWrites)
-            } else {
-                getString(R.string.service_notification_active_mixed, appliedWrites, failedWrites)
+        showFinal(
+            when {
+                applied + failed == 0 -> getString(R.string.service_notification_nothing_saved)
+                failed == 0 -> getString(R.string.service_notification_active_ok, applied)
+                else -> getString(R.string.service_notification_active_mixed, applied, failed)
             }
         )
     }
 
-    private fun buildNonCpuCommands(prefs: android.content.SharedPreferences): List<String> {
-        val commands = linkedSetOf<String>()
-
-        // I/O - generic loop across block devices
-        addLoopWrites(commands, prefs.getString("saved_scheduler", null), "/sys/block/*/queue", "scheduler")
-        addLoopWrites(commands, prefs.getString("saved_readahead", null), "/sys/block/*/queue", "read_ahead_kb")
-        addLoopWrites(commands, prefs.getString("saved_nr_requests", null), "/sys/block/*/queue", "nr_requests")
-        addLoopWrites(commands, prefs.getString("saved_add_random", null), "/sys/block/*/queue", "add_random")
-        addLoopWrites(commands, prefs.getString("saved_iostats", null), "/sys/block/*/queue", "iostats")
-
-        // Memory / VM
-        addWrites(commands, prefs.getString("saved_swappiness", null), "/proc/sys/vm/swappiness")
-        addWrites(commands, prefs.getString("saved_page_cluster", null), "/proc/sys/vm/page-cluster")
-        addWrites(commands, prefs.getString("saved_vfs", null), "/proc/sys/vm/vfs_cache_pressure")
-        addWrites(commands, prefs.getString("saved_mglru", null), "/sys/kernel/mm/lru_gen/enabled")
-        addWrites(commands, prefs.getString("saved_watermark_scale", null), "/proc/sys/vm/watermark_scale_factor")
-        addWrites(commands, prefs.getString("saved_dirty_ratio", null), "/proc/sys/vm/dirty_ratio")
-        addWrites(commands, prefs.getString("saved_dirty_bg_ratio", null), "/proc/sys/vm/dirty_background_ratio")
-
-        // Network
-        addWrites(commands, prefs.getString("saved_tcp", null), "/proc/sys/net/ipv4/tcp_congestion_control")
-        addWrites(commands, prefs.getString("saved_tcp_fastopen", null), "/proc/sys/net/ipv4/tcp_fastopen")
-        addWrites(commands, prefs.getString("saved_tcp_ecn", null), "/proc/sys/net/ipv4/tcp_ecn")
-        addWrites(commands, prefs.getString("saved_tcp_window", null), "/proc/sys/net/ipv4/tcp_window_scaling")
-        addWrites(commands, prefs.getString("saved_disable_ipv6", null),
-            "/proc/sys/net/ipv6/conf/all/disable_ipv6",
-            "/proc/sys/net/ipv6/conf/default/disable_ipv6"
-        )
-
-        return commands.toList()
+    private suspend fun awaitRoot(): Boolean {
+        repeat(ROOT_ATTEMPTS) { attempt ->
+            if (RootManager.hasRoot()) return true
+            if (attempt < ROOT_ATTEMPTS - 1) delay(ROOT_RETRY_MS)
+        }
+        return false
     }
 
     private fun updateNotificationProgress(taskText: String, step: Int, totalSteps: Int) {
@@ -204,9 +167,8 @@ class TweaksService : Service() {
         notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
     }
 
-    private fun updateNotificationFinal(finalText: String) {
+    private fun showFinal(finalText: String) {
         notificationBuilder.setContentText(finalText)
-            .setSubText(getString(R.string.service_notification_subtext))
             .setProgress(0, 0, false)
         notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
     }
