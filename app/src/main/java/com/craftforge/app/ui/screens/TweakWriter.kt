@@ -11,6 +11,7 @@ import com.craftforge.app.R
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakQueue
+import com.craftforge.app.util.TweakTrial
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +25,7 @@ internal val tweakScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.imme
 
 /** Викликати з головного потоку: саме тоді місце в черзі займається в порядку натискань. */
 internal fun launchTweak(action: suspend () -> Unit) {
-    tweakScope.launch { TweakQueue.run(action) }
+    tweakScope.launch { TweakQueue.run { TweakTrial.guarded(action) } }
 }
 
 /**
@@ -64,7 +65,7 @@ class TweakWriter(
     ) {
         scope.launch {
             val results = TweakQueue.run {
-                action().also { results -> if (results.isNotEmpty() && results.all { it.ok }) save() }
+                TweakTrial.guarded { action().also { results -> if (results.isNotEmpty() && results.all { it.ok }) save() } }
             }
             val failed = results.firstOrNull { !it.ok }
             if (failed == null && results.isNotEmpty()) {

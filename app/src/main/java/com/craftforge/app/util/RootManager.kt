@@ -64,6 +64,13 @@ object RootManager {
     @Volatile
     var beforeWrite: ((path: String, current: String) -> Unit)? = null
 
+    /**
+     * Отримує значення вузла перед кожною зміною. У межі частоти є ще й край таблиці ядра: саму межу
+     * могло тимчасово змінити щось інше.
+     */
+    @Volatile
+    var onChange: ((path: String, current: String, edge: String?) -> Unit)? = null
+
     private val defaultSuCandidates = listOf(
         "su",
         "/system/bin/su",
@@ -314,7 +321,10 @@ object RootManager {
             if (skipIfSame && NodeValues.matches(target, before)) {
                 return CmdResult(0, before.orEmpty(), "noop_same_value", used = path)
             }
-            if (before != null) beforeWrite?.invoke(path, before)
+            if (before != null) {
+                beforeWrite?.invoke(path, before)
+                onChange?.invoke(path, before, null)
+            }
         }
 
         val write = execRoot("printf %s ${shQuote(target)} > ${shQuote(path)}", timeoutSec)
@@ -345,7 +355,10 @@ object RootManager {
     fun writeFrequency(write: FreqWrite, minPath: String, maxPath: String, available: List<Long>): CmdResult {
         val path = if (write.isMax) maxPath else minPath
         val stock = if (write.isMax) available.maxOrNull() else available.minOrNull()
-        if (stock != null && nodeExists(path)) beforeWrite?.invoke(path, stock.toString())
+        if (stock != null && nodeExists(path)) {
+            beforeWrite?.invoke(path, stock.toString())
+            onChange?.let { it(path, readNode(path, forceRefresh = true) ?: stock.toString(), stock.toString()) }
+        }
         val result = writeNode(path, write.value.toString(), skipIfSame = false)
         if (result.err != ERR_READBACK_MISMATCH) return result
         val actual = result.out.toLongOrNull() ?: return result

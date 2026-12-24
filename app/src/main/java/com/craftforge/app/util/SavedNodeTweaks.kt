@@ -45,6 +45,10 @@ class SavedNodeTweaks internal constructor(private val root: String) {
     companion object {
         val default = SavedNodeTweaks(root = "")
 
+        internal val nodeKeys: Set<String> get() = NODE_TWEAKS.map { it.first }.toSet()
+
+        fun nodesOf(key: String): List<String> = NODE_TWEAKS.firstOrNull { it.first == key }?.second.orEmpty()
+
         private val QUEUE_TWEAKS = listOf(
             "saved_scheduler" to "scheduler",
             "saved_readahead" to DataDisk.READ_AHEAD,

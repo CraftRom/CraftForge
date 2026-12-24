@@ -8,7 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.compose.*
 import androidx.navigation.compose.NavHost
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.craftforge.app.ui.components.TrialBanner
 import com.craftforge.app.ui.screens.*
+import com.craftforge.app.util.TweakTrial
 
 @Composable
 fun CraftForgeApp() {
@@ -37,7 +40,12 @@ fun CraftForgeApp() {
             }
         }
     ) {
-        Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+        val trial = TweakTrial.default
+        val pending = trial?.pending?.collectAsStateWithLifecycle()?.value
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            bottomBar = { TrialBanner(pending, onKeep = { trial?.keep() }, onRevert = { trial?.revert() }) }
+        ) { innerPadding ->
             NavHost(
                 navController = navController,
                 startDestination = AppDestinations.HOME.route,

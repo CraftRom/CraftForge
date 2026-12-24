@@ -12,6 +12,7 @@ import com.craftforge.app.data.HiddenSettingsResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.Instant
 
 /**
  * Текстовий звіт про вузли ядра цього пристрою. Назви вузлів у виробників різні, і без такого звіту
@@ -42,6 +43,9 @@ class DiagnosticsReport internal constructor(private val root: String) {
         val disk = DataDisk.detect(root)
         appendLine("data disk: ${disk?.let { "${it.name}, layers ${it.layers}" } ?: "-"}")
         appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
+
+        section("Crashes")
+        CrashLog.open(context).list().forEach { appendLine("${Instant.ofEpochMilli(it.timeMs)} ${it.text}") }
 
         section("Hidden settings")
         HiddenSettingsResolver(context).resolve().forEach {

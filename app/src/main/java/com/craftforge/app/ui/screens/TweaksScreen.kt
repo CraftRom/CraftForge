@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -36,14 +38,26 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.CrashLog
+import com.craftforge.app.util.TweakTrial
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.text.DateFormat
+import java.util.Date
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 enum class TweaksRoute(val needsRoot: Boolean = true) {
-    MAIN(needsRoot = false), PROFILES, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT
+    MAIN(needsRoot = false), PROFILES, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT, SUPPORT
 }
+
+private val NO_REVERTS = MutableStateFlow(0)
 
 @Composable
 fun TweaksScreen() {
@@ -68,16 +82,22 @@ fun TweaksScreen() {
         return
     }
 
+    // Після скасування екран має перечитати значення, які повернулися.
+    val reverts by (TweakTrial.default?.reverts ?: NO_REVERTS).collectAsStateWithLifecycle()
+
     // Маршрутизатор
-    when (currentRoute) {
-        TweaksRoute.MAIN -> MainTweaksMenu(isRooted = isRooted, onNavigate = { currentRoute = it })
-        TweaksRoute.PROFILES -> ProfilesScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-        TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-        TweaksRoute.GPU_CONFIG -> GpuConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-        TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-        TweaksRoute.NET_CONFIG -> NetConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-        TweaksRoute.HIDDEN -> HiddenSettingsScreen { currentRoute = TweaksRoute.MAIN }
-        TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+    key(reverts) {
+        when (currentRoute) {
+            TweaksRoute.MAIN -> MainTweaksMenu(isRooted = isRooted, onNavigate = { currentRoute = it })
+            TweaksRoute.PROFILES -> ProfilesScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+            TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+            TweaksRoute.GPU_CONFIG -> GpuConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+            TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+            TweaksRoute.NET_CONFIG -> NetConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+            TweaksRoute.HIDDEN -> HiddenSettingsScreen { currentRoute = TweaksRoute.MAIN }
+            TweaksRoute.SUPPORT -> SupportScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+            TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+        }
     }
 }
 
@@ -108,6 +128,19 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
     var isExporting by remember { mutableStateOf(false) }
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var runOnBoot by remember { mutableStateOf(prefs.getBoolean("run_on_boot", false)) }
+
+    var isTrialEnabled by remember { mutableStateOf(TweakTrial.default?.isEnabled != false) }
+    var crashes by remember { mutableStateOf<List<CrashLog.Crash>>(emptyList()) }
+    var showCrashes by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { crashes = withContext(Dispatchers.IO) { CrashLog.open(context).list() } }
+
+    if (showCrashes && crashes.isNotEmpty()) {
+        CrashDialog(crashes, onDismiss = { showCrashes = false }) {
+            showCrashes = false
+            crashes = emptyList()
+            scope.launch(Dispatchers.IO) { CrashLog.clear(context) }
+        }
+    }
 
     if (showResetDialog) {
         ResetTweaksDialog(
@@ -154,6 +187,14 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                         onCheckedChange = {
                             runOnBoot = it
                             prefs.edit().putBoolean("run_on_boot", it).apply()
+                        }
+                    )
+                    SettingsDivider(styles)
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.trial_setting), subtitle = stringResource(R.string.trial_setting_subtitle), checked = isTrialEnabled, styles = styles,
+                        onCheckedChange = {
+                            isTrialEnabled = it
+                            TweakTrial.default?.isEnabled = it
                         }
                     )
                 }
@@ -231,6 +272,22 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
             item {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.diagnostics_section)) {
                     SettingsNavigationRow(
+                        title = stringResource(R.string.support_title),
+                        subtitle = stringResource(R.string.support_subtitle),
+                        icon = Icons.Default.Checklist,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.SUPPORT) }
+                    SettingsDivider(styles)
+                    if (crashes.isNotEmpty()) {
+                        SettingsNavigationRow(
+                            title = stringResource(R.string.crash_title),
+                            subtitle = stringResource(R.string.crash_subtitle, crashes.size, crashTime(crashes.first())),
+                            icon = Icons.Default.BugReport,
+                            styles = styles
+                        ) { showCrashes = true }
+                        SettingsDivider(styles)
+                    }
+                    SettingsNavigationRow(
                         title = stringResource(R.string.diagnostics_export),
                         subtitle = stringResource(if (isExporting) R.string.diagnostics_collecting else R.string.diagnostics_export_subtitle),
                         icon = Icons.Default.Share,
@@ -251,6 +308,30 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
             }
         }
     }
+}
+
+private fun crashTime(crash: CrashLog.Crash): String =
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(crash.timeMs))
+
+@Composable
+private fun CrashDialog(crashes: List<CrashLog.Crash>, onDismiss: () -> Unit, onClear: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.crash_title)) },
+        text = {
+            SelectionContainer {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.crash_note))
+                    crashes.forEach { crash ->
+                        Text(crashTime(crash), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
+                        Text(crash.text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
+        dismissButton = { TextButton(onClick = onClear) { Text(stringResource(R.string.crash_clear)) } }
+    )
 }
 
 @Composable
