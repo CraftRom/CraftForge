@@ -15,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,7 +44,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val resources = LocalResources.current
     val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
-    val scope = rememberCoroutineScope()
+    val scope = tweakScope
     val writer = rememberTweakWriter()
     val scrollState = rememberScrollState()
 
