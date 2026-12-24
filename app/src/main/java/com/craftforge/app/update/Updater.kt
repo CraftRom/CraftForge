@@ -10,23 +10,27 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.content.edit
 import com.craftforge.app.BuildConfig
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
+import kotlinx.coroutines.withContext
 
 enum class UpdateProblem { NETWORK, LIMIT, SERVER, DAMAGED, OTHER_KEY, WRONG_APP, INSTALL }
 
@@ -63,6 +67,13 @@ class Updater internal constructor(
     private val saved = File(folder, "releases.json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var work: Job? = null
+
+    @Volatile
+    private var connection: HttpURLConnection? = null
+
+    /** Сеанс, чиєї відповіді чекаємо; null — невідомо (процес щойно почався), [NO_SESSION] — жодного. */
+    @Volatile
+    private var session: Int? = null
 
     private val _state = MutableStateFlow(UpdateState(checkedAt = prefs.getLong(KEY_CHECKED, 0L)))
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -130,31 +141,49 @@ class Updater internal constructor(
     fun downloadAndInstall(release: Release) {
         if (_state.value.step != UpdateStep.NONE) return
         _state.update { it.copy(step = UpdateStep.DOWNLOADING, progress = 0f, problem = null, details = null) }
+        session = NO_SESSION
+        val previous = work
         work = scope.launch {
+            // Скасована спроба ще може писати в той самий файл. Дочекатися треба навіть скасованим: на нас чекає наступна.
+            withContext(NonCancellable) { previous?.join() }
             try {
                 val apk = download(release)
                 verify(apk, release)
-                _state.update { it.copy(step = UpdateStep.INSTALLING) }
+                report { it.copy(step = UpdateStep.INSTALLING) }
                 install(apk)
             } catch (e: CancellationException) {
-                _state.update { it.copy(step = UpdateStep.NONE) }
                 throw e
             } catch (e: Exception) {
                 // Після скасування запис у закритий сеанс теж завершується помилкою, але користувачеві вона не потрібна.
-                ensureActive()
+                report { it.withProblem(e, UpdateProblem.INSTALL).copy(step = UpdateStep.NONE) }
                 Log.w(TAG, "Unable to update", e)
-                _state.update { it.withProblem(e, UpdateProblem.INSTALL).copy(step = UpdateStep.NONE) }
             }
         }
     }
 
+    /** Скасована спроба стану вже не змінює: його задав [cancel], а може, і нова спроба. */
+    private suspend fun report(change: (UpdateState) -> UpdateState) {
+        val job = currentCoroutineContext().job
+        synchronized(this) {
+            job.ensureActive()
+            _state.update(change)
+        }
+    }
+
     fun cancel() {
-        if (_state.value.step == UpdateStep.DOWNLOADING) work?.cancel()
-        // Деякі прошивки закривають вікно встановлення без жодної відповіді.
-        if (_state.value.step == UpdateStep.INSTALLING) {
-            work?.cancel()
-            scope.launch { abandonSessions() }
-            onInstallEnded(null, isCancelled = true)
+        val cancelled = work
+        // Стан змінюємо одразу: читання з мережі, яка зависла, триває до тайм-ауту, а деякі прошивки
+        // закривають вікно встановлення без жодної відповіді.
+        val step = synchronized(this) {
+            cancelled?.cancel()
+            session = NO_SESSION
+            _state.getAndUpdate { it.copy(step = UpdateStep.NONE, problem = null, details = null) }.step
+        }
+        if (step == UpdateStep.NONE) return
+        work = scope.launch {
+            runCatching { connection?.disconnect() }
+            cancelled?.join()
+            if (step == UpdateStep.INSTALLING) abandonSessions()
         }
     }
 
@@ -175,6 +204,7 @@ class Updater internal constructor(
 
         val part = File(folder, "${target.name}.part")
         val connection = open(release.apkUrl)
+        this.connection = connection
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) throw UpdateException(UpdateProblem.SERVER, "HTTP ${connection.responseCode}")
             var done = 0L
@@ -188,7 +218,7 @@ class Updater internal constructor(
                         done += count
                         if (done > release.size) throw UpdateException(UpdateProblem.DAMAGED)
                         output.write(buffer, 0, count)
-                        _state.update { it.copy(progress = done.toFloat() / release.size) }
+                        report { it.copy(progress = done.toFloat() / release.size) }
                     }
                 }
             }
@@ -197,6 +227,7 @@ class Updater internal constructor(
             if (!part.renameTo(target)) throw UpdateException(UpdateProblem.INSTALL, "rename failed")
             return target
         } finally {
+            this.connection = null
             connection.disconnect()
             part.delete()
         }
@@ -225,7 +256,7 @@ class Updater internal constructor(
         }
     }
 
-    private fun install(apk: File) {
+    private suspend fun install(apk: File) {
         val installer = app.packageManager.packageInstaller
         // Попередня спроба могла обірватися й тримати місце.
         abandonSessions()
@@ -236,6 +267,7 @@ class Updater internal constructor(
             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
+        val job = currentCoroutineContext().job
         try {
             installer.openSession(id).use { session ->
                 session.openWrite("base.apk", 0, apk.length()).use { output ->
@@ -247,13 +279,20 @@ class Updater internal constructor(
                     // Систему просимо дописати до наміру результат.
                     PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
-                session.commit(result.intentSender)
+                synchronized(this) {
+                    job.ensureActive()
+                    this.session = id
+                    session.commit(result.intentSender)
+                }
             }
         } catch (e: Exception) {
             runCatching { installer.abandonSession(id) }
             throw e
         }
     }
+
+    /** Система може відповісти про скасований сеанс, коли вже триває нова спроба. */
+    internal fun isExpected(id: Int): Boolean = session.let { it == null || it == id }
 
     /** @param reason null, якщо користувач сам скасував встановлення. */
     internal fun onInstallEnded(reason: String?, isCancelled: Boolean) = _state.update {
@@ -270,6 +309,7 @@ class Updater internal constructor(
         private const val CHECK_INTERVAL_MS = 24 * 3_600_000L
         private const val TIMEOUT_MS = 15_000
         private const val BUFFER = 64 * 1024
+        private const val NO_SESSION = -1
 
         /** Випуски мають власну назву пакета, тож збірка для розробки оновитися з них не може. */
         val isSupported: Boolean = BuildConfig.APPLICATION_ID.endsWith(".release")

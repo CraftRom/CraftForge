@@ -208,22 +208,36 @@ object RootManager {
         shell = null
         val fresh = runCatching { RootShell(listOf(su)) }.getOrNull() ?: return null
         val probe = fresh.exec("id -u", timeoutSec = 12)
-        if (probe.ok && probe.out == "0") {
-            shell = fresh
-            fresh
-        } else {
+        if (probe.ok && probe.out == "0") return fresh.also { shell = it }
+        fresh.close()
+        // Або менеджер не вміє тримати сесію, або доступ уже відкликано.
+        val single = testSu(su)
+        if (single.ok) {
             Log.w(TAG, "obtainShell: persistent shell unavailable (${probe.err}), using one-shot su")
-            fresh.close()
             persistentShellUnsupported = true
-            null
+        } else {
+            loseRoot("$su: ${describe(single)}")
         }
+        null
+    }
+
+    /** Доступ відкликали, поки застосунок працював: інакше він вважав би, що root досі є. */
+    private fun loseRoot(reason: String) {
+        Log.w(TAG, "Root access is lost: $reason")
+        suFailures = listOf(reason)
+        lastSuFailureNanos = System.nanoTime()
+        cachedSu = null
+        clearNodeCaches()
     }
 
     fun execRoot(cmd: String, timeoutSec: Long = 12): CmdResult {
         val su = resolveSu()
             ?: return CmdResult(-1, "", "no_su", used = null)
 
-        val r = obtainShell(su)?.exec(cmd, timeoutSec) ?: runProcess(listOf(su, "-c", cmd), timeoutSec)
+        val r = obtainShell(su)?.exec(cmd, timeoutSec) ?: run {
+            if (cachedSu == null) return CmdResult(-1, "", "no_su", used = null)
+            runProcess(listOf(su, "-c", cmd), timeoutSec).also { if (it.isNotStarted) loseRoot("$su: ${describe(it)}") }
+        }
         if (!r.ok) {
             Log.w(TAG, "execRoot FAIL code=${r.code} used=${r.used} cmd=$cmd err=${r.err}")
         } else {
@@ -238,8 +252,11 @@ object RootManager {
     /** Окремий процес для довгих операцій (swapoff, mkswap), щоб вони не блокували спільну сесію. */
     fun execRootIsolated(cmd: String, timeoutSec: Long): CmdResult {
         val su = resolveSu() ?: return CmdResult(-1, "", "no_su", used = null)
-        return runProcess(listOf(su, "-c", cmd), timeoutSec)
+        return runProcess(listOf(su, "-c", cmd), timeoutSec).also { if (it.isNotStarted) loseRoot("$su: ${describe(it)}") }
     }
+
+    /** Самого `su` більше немає чи його заборонено запускати: KernelSU так ховає його після відкликання. */
+    private val CmdResult.isNotStarted: Boolean get() = code == -1 && Regex("error[=:] ?(2|13)\\b").containsMatchIn(err)
 
     /**
      * Запускає скрипт, що переживе застосунок. Android заморожує й завершує всю групу процесів

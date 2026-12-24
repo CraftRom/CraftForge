@@ -84,7 +84,7 @@ object ShizukuAccess {
         testShell?.let { return it(command) }
         if (_state.value != ShizukuState.READY) return failure("no_shizuku")
         return runCatching {
-            val reply = (connect() ?: return failure("shizuku_no_answer")).exec(command, timeoutSec)
+            val reply = (connect() ?: throw IllegalStateException("shizuku_no_answer")).exec(command, timeoutSec)
             RootManager.CmdResult(
                 reply.getInt(ShellService.CODE, -1),
                 reply.getString(ShellService.OUT).orEmpty(),
@@ -94,6 +94,8 @@ object ShizukuAccess {
         }.getOrElse {
             Log.w(TAG, "Command failed", it)
             service = null
+            // Дозвіл могли відкликати в самій Shizuku, а вона про це не повідомляє.
+            refresh()
             failure(it.message ?: it.javaClass.simpleName)
         }
     }

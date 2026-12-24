@@ -97,7 +97,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                         icon = AppIcons.Play,
                         styles = styles
                     ) {
-                        TweaksService.start(app)
+                        startTweaksService(app)
                     }
                 }
             }

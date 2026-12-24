@@ -136,7 +136,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
     val styles = infoCardStyles()
 
     val runInBg by TweaksService.running.collectAsStateWithLifecycle()
-    var savedCount by remember { mutableIntStateOf(TweakPrefs.savedCount(prefs)) }
+    val savedCount by rememberFromPrefs(prefs) { TweakPrefs.savedCount(prefs) }
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var runOnBoot by remember { mutableStateOf(prefs.getBoolean("run_on_boot", false)) }
 
@@ -146,7 +146,6 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
         ResetTweaksDialog(
             onDismiss = { showResetDialog = false },
             onConfirm = {
-                savedCount = 0
                 showResetDialog = false
                 val app = context.applicationContext
                 tweakScope.launch {
@@ -221,7 +220,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                     SettingsSwitchRow(
                         title = stringResource(R.string.tweaks_run_background), subtitle = stringResource(R.string.tweaks_run_background_subtitle), checked = runInBg, styles = styles,
                         onCheckedChange = {
-                            if (it) TweaksService.start(context) else TweaksService.stop(context)
+                            if (it) startTweaksService(context) else TweaksService.stop(context)
                         }
                     )
                     SettingsDivider(styles)

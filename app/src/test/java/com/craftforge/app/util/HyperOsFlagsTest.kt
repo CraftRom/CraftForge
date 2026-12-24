@@ -3,6 +3,7 @@ package com.craftforge.app.util
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.craftforge.app.data.RomMatch
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,7 +15,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -161,5 +161,16 @@ class HyperOsFlagsTest {
         assertEquals(emptyList<HyperOsFlag>(), flags("MIUI", "14.0.6.0"))
         assertEquals(listOf(HyperOsFlag.GESTURE_LINE), flags("HyperOS", "1.0.5.0"))
         assertEquals(HyperOsFlag.entries, flags("HyperOS", "4.0.1.0"))
+    }
+
+    @Test
+    fun `properties are not changed when the boot protection cannot be installed`() {
+        val unprotected = HyperOsFlagController(
+            TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()), BootRescue(File(folder.root, "missing").path)
+        )
+        assertFalse(unprotected.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertEquals(null, value("persist.sys.computility.cpulevel"))
+        assertEquals(FlagState.OFF, unprotected.state(HyperOsFlag.FLAGSHIP_LEVEL))
+        assertTrue(unprotected.enable(HyperOsFlag.GESTURE_LINE).ok)
     }
 }

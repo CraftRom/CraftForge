@@ -2,6 +2,7 @@ package com.craftforge.app.util
 
 import android.content.Context
 import androidx.core.content.edit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -51,7 +52,7 @@ class BootGuardTest {
             assertTrue(guard.onBoot())
             assertTrue(guard.isPending)
             guard.disarm()
-            assertFalse(guard.isPending)
+            assertEquals(0, prefs.getInt(BootGuard.KEY_UNSTABLE_BOOTS, -1))
         }
         repeat(2) {
             assertTrue(guard.onBoot())
@@ -66,5 +67,22 @@ class BootGuardTest {
         repeat(3) { guard.onBoot() }
         prefs.edit(commit = true) { putBoolean(BootGuard.KEY_RUN_ON_BOOT, true) }
         assertTrue(guard.onBoot())
+    }
+
+    @Test
+    fun `restart of the service while waiting for root keeps the protection`() {
+        repeat(2) {
+            assertTrue(guard.onBoot())
+            guard.disarm()
+            // Нова служба читає той самий стан і знову може не дочекатися root.
+            val restarted = BootGuard(prefs)
+            assertTrue(restarted.isPending)
+            restarted.disarm()
+            restarted.arm()
+            restarted.arm()
+        }
+        assertFalse(guard.onBoot())
+        guard.markStable()
+        assertFalse(guard.isPending)
     }
 }

@@ -271,4 +271,29 @@ class AutoProfilesTest {
         assertEquals("x.home", foreground.current(now + 2_000))
         assertEquals("x.home", foreground.current(now + 60_000))
     }
+
+    @Test
+    fun `profile chosen while the automatic one waited in the queue stays`() = runBlocking {
+        val choice = AutoChoice(AutoTrigger.CHARGING, game)
+        auto.wanted = choice
+        val chosen = mapOf("saved_test_a" to "3")
+        TweakApplier.switchTo(tweaks, chosen, auto)
+        assertNull(TweakApplier.switchAuto(tweaks, auto, choice, mapOf("saved_test_a" to "9")))
+        assertEquals(chosen, saved())
+        assertNull(auto.active.value)
+    }
+
+    @Test
+    fun `without root the manager is not asked again and again`() {
+        val asked = tmp.newFile("asked")
+        val su = java.io.File(tmp.newFolder(), "su").apply { writeText("#!/bin/bash\necho x >> '${asked.path}'\nexit 1\n"); setExecutable(true) }
+        RootManager.resetForTests(listOf(su.path))
+        RootManager.hasRoot()
+        auto.setRules(AutoRules(true, charging = game))
+        states.value = idle.copy(isCharging = true)
+        scope.launch { AutoEngine(tweaks, auto, profiles, states, trial, settleMs = 20, retryMs = 50).run() }
+        // Довше за паузу після відмови, яку витримує сам RootManager.
+        Thread.sleep(6_500)
+        assertEquals(1, asked.readLines().size)
+    }
 }

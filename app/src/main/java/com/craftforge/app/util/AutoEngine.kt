@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Перемикає профілі за умовами. Працює, доки активна корутина [run]. */
 class AutoEngine(
@@ -23,7 +24,8 @@ class AutoEngine(
     /** Не давати процесору заснути: з вимкненим екраном очікування й запис інакше обірвалися б на півдорозі. */
     private val keepAwake: (Boolean) -> Unit = {},
     private val settleMs: Long = SETTLE_MS,
-    private val retryMs: Long = RETRY_MS
+    private val retryMs: Long = RETRY_MS,
+    private val noRootRetryMs: Long = NO_ROOT_RETRY_MS
 ) {
     suspend fun run() {
         val choices = combine(states, auto.rules) { state, rules -> rules.choose(state) { profiles.resolve(it) != null } }
@@ -31,12 +33,18 @@ class AutoEngine(
             .collectLatest { (choice, busy) ->
                 auto.wanted = choice
                 if (busy) return@collectLatest
-                while (!settleAndSwitch(choice)) delay(retryMs)
+                while (!settleAndSwitch(choice)) pause()
                 if (choice != null && choice == auto.active.value?.choice) {
                     delay(BootGuard.STABILITY_WINDOW_MS)
                     auto.markStable()
                 }
             }
+    }
+
+    /** Без root чекаємо довше: кожна перевірка може показати запит root-менеджера. */
+    private suspend fun pause() {
+        delay(retryMs)
+        withTimeoutOrNull(noRootRetryMs) { while (RootManager.rootState == false) delay(retryMs) }
     }
 
     private suspend fun settleAndSwitch(choice: AutoChoice?): Boolean {
@@ -73,5 +81,6 @@ class AutoEngine(
     private companion object {
         const val SETTLE_MS = 2_000L
         const val RETRY_MS = 30_000L
+        const val NO_ROOT_RETRY_MS = 300_000L
     }
 }
