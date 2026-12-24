@@ -22,26 +22,3 @@
 
 # Зберігаємо номери рядків для стектрейсів
 -keepattributes SourceFile,LineNumberTable
-
-# Retrofit & Gson
--keep class retrofit2.** { *; }
--keep class com.google.gson.** { *; }
--keepattributes Signature
--keepattributes *Annotation*
-
-# Glide
--keep class com.bumptech.glide.** { *; }
--keep interface com.bumptech.glide.** { *; }
--keep enum com.bumptech.glide.** { *; }
-
-# Lifecycle & ViewModel
--keep class androidx.lifecycle.** { *; }
-
-# Navigation
--keep class androidx.navigation.** { *; }
-
-# DataBinding
--keep class androidx.databinding.** { *; }
--keepclassmembers class * {
-    @androidx.databinding.* <fields>;
-}
