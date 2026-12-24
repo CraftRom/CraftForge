@@ -86,9 +86,6 @@ class BatteryHistoryServiceTest {
 
     @Test
     fun `records and shows the level in its own notification`() {
-        app.sendStickyBroadcast(
-            Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, 73).putExtra(BatteryManager.EXTRA_SCALE, 100)
-        )
         BatteryHistoryService.enable(app)
         val shadow = shadowOf(run().get())
         assertTrue(BatteryHistoryService.isRunning)
@@ -96,7 +93,14 @@ class BatteryHistoryServiceTest {
         fun text() = shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).getNotification(shadow.lastForegroundNotificationId)
             ?.extras?.getString(Notification.EXTRA_TEXT).orEmpty()
         val deadline = System.nanoTime() + 10_000_000_000
-        while ("73%" !in text() && System.nanoTime() < deadline) Thread.sleep(20)
+        // Приймач служба реєструє у фоні, тож повторюємо, доки він почує.
+        while ("73%" !in text() && System.nanoTime() < deadline) {
+            app.sendBroadcast(
+                Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, 73).putExtra(BatteryManager.EXTRA_SCALE, 100)
+            )
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
         assertTrue(text(), "73%" in text())
         val sample = history.list(0).single()
         assertEquals(73, sample.percent)
