@@ -68,5 +68,6 @@ class TweakProfilesTest {
         assertTrue(TweakProfiles.economyLimits(mapOf(0 to emptyList())).isEmpty())
         assertEquals(900L, TweakProfiles.economyCap(listOf(900L, 1000L)))
         assertNull(TweakProfiles.economyCap(listOf(1000L)))
+        assertNull("incomplete table", TweakProfiles.economyCap(listOf(300L, 2800L)))
     }
 }

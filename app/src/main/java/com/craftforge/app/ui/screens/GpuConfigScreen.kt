@@ -126,7 +126,9 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
             val results = GpuController.default.setFrequencies(
                 gpu.device,
                 newMin = exact.takeIf { !isMax },
-                newMax = exact.takeIf { isMax }
+                newMax = exact.takeIf { isMax },
+                ownMin = prefs.getString(GpuController.KEY_MIN, null)?.toLongOrNull(),
+                ownMax = prefs.getString(GpuController.KEY_MAX, null)?.toLongOrNull()
             )
             // Інша межа могла зміститися, тому показуємо те, що насправді в ядрі.
             GpuController.default.read()?.let { applied = it }

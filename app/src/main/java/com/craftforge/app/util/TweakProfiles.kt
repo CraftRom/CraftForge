@@ -101,6 +101,7 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, p
         private const val NAME_PREFIX = "profile:"
         private const val KEY_ECONOMY = ECONOMY
         private const val ECONOMY_PERCENT = 70
+        private const val LOWEST_ECONOMY_PERCENT = 40
 
         private val SAFE_VALUE = Regex("[A-Za-z0-9_.,:\\- ]{1,64}")
 
@@ -124,10 +125,13 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, p
             }.toMap()
         }
 
-        /** Найвища частота з таблиці, що не перевищує частки від максимуму. */
+        /**
+         * Найвища частота з таблиці, що не перевищує частки від максимуму. Якщо таблиця неповна, такою
+         * може виявитися найнижча, і телефон ледве працював би: тоді межі не ставимо.
+         */
         fun economyCap(frequencies: List<Long>): Long? {
             val top = frequencies.maxOrNull() ?: return null
-            return (frequencies.filter { it * 100 <= top * ECONOMY_PERCENT }.maxOrNull() ?: frequencies.min()).takeIf { it < top }
+            return (frequencies.filter { it * 100 <= top * ECONOMY_PERCENT }.maxOrNull() ?: frequencies.min()).takeIf { it < top && it * 100 >= top * LOWEST_ECONOMY_PERCENT }
         }
     }
 }

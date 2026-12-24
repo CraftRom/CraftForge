@@ -696,7 +696,7 @@
     <string name="hidden_flag_flagship">Flagship visual level</string>
     <string name="hidden_flag_flagship_desc">Raises CPU and GPU class to 6. Weak phones may heat up and lag. Restart required.</string>
     <string name="hidden_flag_confirm_title">Change a system flag?</string>
-    <string name="hidden_flag_confirm_text">Xiaomi does not officially support this on your device. CraftForge remembers the current value, and turning the switch off restores it.</string>
+    <string name="hidden_flag_confirm_text">Xiaomi does not officially support this on your device. CraftForge remembers the current value, and turning the switch off restores it. If the phone cannot start after a restart, a boot script (Magisk, KernelSU or APatch) puts the value back by itself.</string>
     <string name="hidden_flag_confirm">Change</string>
     <string name="hidden_flag_native">Already enabled by the firmware.</string>
     <string name="hidden_cat_display">Display</string>

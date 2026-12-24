@@ -59,4 +59,20 @@ class FrequencyLimitsTest {
         assertEquals(1_000_000L, FrequencyLimits.devfreqUnitsPerMhz(listOf(180_000_000, 840_000_000)))
         assertEquals(1_000L, FrequencyLimits.devfreqUnitsPerMhz(listOf(151_000, 848_000)))
     }
+
+    @Test
+    fun `momentary boost or throttling does not become permanent`() {
+        // Дотик підняв min до 1800, користувач вибирає max 1500.
+        assertEquals(300L to 1500L, applyLikeKernel(1800, 2800, FrequencyLimits.plan(1800, 2800, null, 1500, ownMin = 300, ownMax = 2800)))
+        // Нагрів знизив max до 1200, користувач вибирає min 1500.
+        assertEquals(1500L to 2800L, applyLikeKernel(300, 1200, FrequencyLimits.plan(300, 1200, 1500, null, ownMin = 300, ownMax = 2800)))
+        // Власна межа теж нижча: тоді її справді треба посунути.
+        assertEquals(1500L to 1500L, applyLikeKernel(300, 1200, FrequencyLimits.plan(300, 1200, 1500, null, ownMin = 300, ownMax = 1200)))
+    }
+
+    @Test
+    fun `offline cores stay in the list`() {
+        assertEquals(listOf(listOf(4, 5, 6), listOf(7)), CpuTopology.missingClusters((4..7).toList(), setOf(0, 1, 2, 3), listOf(0, 4, 7)))
+        assertEquals(listOf(listOf(3), listOf(7)), CpuTopology.missingClusters(listOf(7, 3), setOf(0, 1, 2, 4, 5, 6), listOf(0, 4)))
+    }
 }

@@ -43,7 +43,7 @@ class HyperOsFlagsTest {
             export -f getprop setprop settings
         """.trimIndent()
         RootManager.resetForTests(listOf(createFakeSu(folder.root, prelude)))
-        controller = HyperOsFlagController(TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()))
+        controller = HyperOsFlagController(TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()), BootRescue(folder.newFolder("adb").path))
     }
 
     @After
@@ -85,6 +85,55 @@ class HyperOsFlagsTest {
     fun `a flag enabled by the firmware is left alone`() {
         File(store, "hide_gesture_line").writeText("1")
         assertEquals(FlagState.NATIVE, controller.state(HyperOsFlag.GESTURE_LINE))
+    }
+
+    /** Запускає скрипт завантаження з підставними командами; повертає, чи просив він перезавантажити. */
+    private fun boot(completed: Boolean, crashing: Boolean = false): Boolean {
+        val script = File(folder.root, "adb/service.d/craftforge-rescue.sh")
+        val rebooted = File(folder.root, "rebooted").apply { delete() }
+        val stubs = """
+            getprop() { if [ "${'$'}1" = sys.boot_completed ]; then echo ${if (completed) 1 else 0}; else cat "${store.path}/${'$'}1" 2>/dev/null; fi; }
+            setprop() { printf %s "${'$'}2" > "${store.path}/${'$'}1"; }
+            pidof() { ${if (crashing) "date +%N" else "echo 1"}; }
+            sleep() { :; }
+            sync() { :; }
+            reboot() { touch ${rebooted.path}; }
+        """.trimIndent()
+        assertEquals(0, ProcessBuilder("bash", "-c", stubs + "\n" + script.readText()).start().waitFor())
+        return rebooted.exists()
+    }
+
+    private fun rescueInstalled() = File(folder.root, "adb/service.d/craftforge-rescue.sh").exists()
+
+    @Test
+    fun `phone that does not start gets its values back`() {
+        for (crashing in listOf(false, true)) {
+            File(store, "persist.sys.computility.cpulevel").writeText("3")
+            assertTrue(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+            assertTrue(boot(completed = crashing, crashing = crashing))
+            assertEquals("3", value("persist.sys.computility.cpulevel"))
+            assertFalse(rescueInstalled())
+            assertEquals(FlagState.OFF, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+        }
+    }
+
+    @Test
+    fun `repeated restarts before the end of boot restore the values`() {
+        assertTrue(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        File(folder.root, "adb/craftforge-boots").writeText("2")
+        assertTrue(boot(completed = true))
+        assertEquals("", value("persist.sys.computility.cpulevel"))
+    }
+
+    @Test
+    fun `successful boot keeps the flag and removes the script`() {
+        assertTrue(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertTrue(rescueInstalled())
+        assertFalse(boot(completed = true))
+        assertFalse(rescueInstalled())
+        assertEquals(FlagState.ON, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+        assertTrue(controller.disable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertFalse(rescueInstalled())
     }
 
     @Test

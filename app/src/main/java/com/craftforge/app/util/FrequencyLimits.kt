@@ -10,11 +10,17 @@ object FrequencyLimits {
      * Порядок записів, за якого ядро на жодному кроці не бачить min > max (такий запис воно
      * відхиляє). Якщо запитана лише одна межа й вона перетинає іншу, інша підтягується.
      * Якщо запитані обидві й вони суперечать одна одній, перемагає max: це безпечніше для нагріву.
+     *
+     * @param ownMin межа, яку вибрав користувач, або край таблиці. Прочитану межу міг на мить підняти
+     * дотик чи знизити нагрів: якби ми записали її, тимчасове значення лишилося б назавжди.
      */
-    fun plan(currentMin: Long, currentMax: Long, newMin: Long?, newMax: Long?): List<FreqWrite> {
+    fun plan(
+        currentMin: Long, currentMax: Long, newMin: Long?, newMax: Long?,
+        ownMin: Long = currentMin, ownMax: Long = currentMax
+    ): List<FreqWrite> {
         if (newMin == null && newMax == null) return emptyList()
-        val targetMax = newMax ?: maxOf(currentMax, newMin ?: currentMax)
-        val targetMin = minOf(newMin ?: currentMin, targetMax)
+        val targetMax = newMax ?: if (newMin != null && newMin > currentMax) maxOf(ownMax, newMin) else currentMax
+        val targetMin = minOf(newMin ?: if (currentMin > targetMax) ownMin else currentMin, targetMax)
 
         val writeMax = FreqWrite(isMax = true, value = targetMax)
             // currentMax == 0 означає «не вдалося прочитати»: не обмежуємо max наосліп.
