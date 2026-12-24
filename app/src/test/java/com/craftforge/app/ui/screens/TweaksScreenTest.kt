@@ -48,7 +48,7 @@ class TweaksScreenTest {
     fun `saved tweaks are cleared only after confirmation`() {
         val prefs = TweakPrefs.open(compose.activity)
         prefs.edit { putString("saved_swappiness", "60") }
-        compose.setContent { DeviceTheme { MainTweaksMenu(isRooted = true, onNavigate = {}) } }
+        compose.setContent { DeviceTheme { MainTweaksMenu(isRooted = true, onNavigate = {}, onBack = {}) } }
 
         compose.onNode(hasScrollAction()).performScrollToNode(hasText(text(R.string.tweaks_reset)))
         compose.onNodeWithText("Скинути збережені твіки").performClick()

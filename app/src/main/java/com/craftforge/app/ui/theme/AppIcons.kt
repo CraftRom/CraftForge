@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 object AppIcons {
 
     // Нижня панель і розділи
-    val Home = icon("Home", "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-14a1 1 0 0 1-1-1z M10 20v-6h4v6")
     val Tweaks = icon("Tweaks", "M6 4v4 M6 12v8 M12 4v8 M12 16v4 M18 4v1 M18 9v11 M4 10a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM10 14a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM16 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z")
     val System = icon("System", "M12 4l8 4-8 4-8-4z M4 12l8 4 8-4 M4 16l8 4 8-4")
     val Device = icon("Device", "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2zM11 18h2")
