@@ -62,7 +62,7 @@ class AutoProfiles internal constructor(private val store: SharedPreferences, pr
 
     fun setRules(rules: AutoRules) {
         _rules.value = rules
-        store.edit {
+        store.edit(commit = true) {
             putString(
                 KEY_RULES,
                 JSONObject()
@@ -104,18 +104,33 @@ class AutoProfiles internal constructor(private val store: SharedPreferences, pr
     /**
      * Після перезавантаження ядро має типові значення, а умови могли змінитися, тож починаємо з вибору
      * користувача. Викликати до того, як хтось прочитає збережені твіки.
+     *
+     * @return true, якщо телефон знову перезавантажився невдовзі після перемикання: імовірно, через сам
+     * профіль, тому автоматику вимкнено.
      */
-    fun recover(prefs: SharedPreferences) {
-        val now = _active.value ?: return
-        if (now.boot == bootCount()) return
+    fun recover(prefs: SharedPreferences): Boolean {
+        val now = _active.value ?: return false
+        if (now.boot == bootCount()) return false
         TweakPrefs.replaceSaved(prefs, base(prefs))
+        val failures = if (store.getBoolean(KEY_UNPROVEN, false)) store.getInt(KEY_FAILURES, 0) + 1 else 0
+        val isDangerous = failures >= MAX_FAILURES
+        store.edit(commit = true) { putInt(KEY_FAILURES, if (isDangerous) 0 else failures) }
         end()
+        if (isDangerous) setRules(_rules.value.copy(enabled = false))
+        return isDangerous
+    }
+
+    /** Телефон пропрацював із профілем досить довго. */
+    internal fun markStable() = store.edit(commit = true) {
+        putBoolean(KEY_UNPROVEN, false)
+        putInt(KEY_FAILURES, 0)
     }
 
     private fun setActive(value: Active?) {
         _active.value = value
         // commit: власний вибір користувача має бути на диску раніше, ніж його замінить профіль.
         store.edit(commit = true) {
+            putBoolean(KEY_UNPROVEN, value != null)
             if (value == null) {
                 remove(KEY_ACTIVE)
             } else {
@@ -152,6 +167,9 @@ class AutoProfiles internal constructor(private val store: SharedPreferences, pr
     companion object {
         private const val KEY_RULES = "rules"
         private const val KEY_ACTIVE = "active"
+        private const val KEY_UNPROVEN = "unproven"
+        private const val KEY_FAILURES = "failures"
+        private const val MAX_FAILURES = 2
 
         @Volatile
         private var instance: AutoProfiles? = null

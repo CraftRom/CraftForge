@@ -165,4 +165,34 @@ class ZramManagerTest {
         assertEquals("swapoff_timeout", apply(kernel, "zstd").err)
         kernel.assertIntact("lz4")
     }
+
+    /** Виконує сторожа справжньою оболонкою; повертає, чи дійшло до відновлення. */
+    private fun runGuard(swapOn: Boolean, tokenId: String, pid: Int): Boolean {
+        val dir = java.nio.file.Files.createTempDirectory("zram").toFile()
+        val token = java.io.File(dir, "token").apply { writeText(tokenId) }
+        val swaps = java.io.File(dir, "swaps").apply { writeText(if (swapOn) "/dev/block/zram0 partition" else "") }
+        val done = java.io.File(dir, "done")
+        val script = ZramManager.guardScript(token.path, "7", pid, "touch ${done.path}", swaps.path, pollSec = 0, polls = 3)
+        assertEquals(0, ProcessBuilder("sh", "-c", script).start().waitFor())
+        return done.exists().also { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun `guard enables swap only when the app left it off`() {
+        val dead = 99_999_999
+        assertTrue(runGuard(swapOn = false, tokenId = "7", pid = dead))
+        assertTrue("frozen app", runGuard(swapOn = false, tokenId = "7", pid = 1))
+        assertFalse(runGuard(swapOn = true, tokenId = "7", pid = dead))
+        assertFalse("operation finished", runGuard(swapOn = false, tokenId = "", pid = dead))
+        assertFalse("another operation", runGuard(swapOn = false, tokenId = "8", pid = dead))
+    }
+
+    @Test
+    fun `recovery rebuilds the previous swap in order`() {
+        assertEquals(
+            listOf("reset", "backing_dev", "comp_algorithm", "disksize", "mkswap", "swapon -p 5"),
+            ZramManager.recovery("'/dev/block/zram0'", "lz4", 1024, "/dev/block/loop5", 5).lines()
+                .map { line -> if (" > " in line) line.substringAfterLast('/') else line.substringBefore(" '") }
+        )
+    }
 }

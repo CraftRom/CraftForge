@@ -210,6 +210,26 @@ class AutoProfilesTest {
     }
 
     @Test
+    fun `repeated reboots right after a switch turn automation off`() {
+        auto.setRules(AutoRules(true, charging = night))
+        val choice = AutoChoice(AutoTrigger.CHARGING, night)
+        fun switchAndReboot(isStable: Boolean): Boolean {
+            val current = AutoProfiles(file("auto")) { boot }
+            runBlocking { TweakApplier.switchAuto(tweaks, current, choice, profiles.resolve(night)!!) }
+            if (isStable) current.markStable()
+            boot++
+            return AutoProfiles(file("auto")) { boot }.recover(tweaks)
+        }
+        assertEquals(false, switchAndReboot(isStable = false))
+        assertEquals(false, switchAndReboot(isStable = true))
+        assertEquals(false, switchAndReboot(isStable = false))
+        assertTrue(AutoProfiles(file("auto")) { boot }.rules.value.enabled)
+        assertTrue(switchAndReboot(isStable = false))
+        assertEquals(AutoRules(false, charging = night), AutoProfiles(file("auto")) { boot }.rules.value)
+        assertEquals(own, saved())
+    }
+
+    @Test
     fun `battery, charger and screen are watched`() = runBlocking {
         fun battery(level: Int, plugged: Int) = app.sendStickyBroadcast(
             Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, level).putExtra(BatteryManager.EXTRA_SCALE, 200).putExtra(BatteryManager.EXTRA_PLUGGED, plugged)

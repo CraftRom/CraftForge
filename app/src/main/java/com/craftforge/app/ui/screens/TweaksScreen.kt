@@ -175,7 +175,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                         title = stringResource(R.string.tweaks_run_background), subtitle = stringResource(R.string.tweaks_run_background_subtitle), checked = runInBg, styles = styles,
                         onCheckedChange = {
                             runInBg = it
-                            if (it) TweaksService.start(context) else context.stopService(Intent(context, TweaksService::class.java))
+                            if (it) TweaksService.start(context) else TweaksService.stop(context)
                         }
                     )
                     SettingsDivider(styles)

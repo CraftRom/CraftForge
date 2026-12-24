@@ -16,6 +16,7 @@ object KernelOperationNotifier {
     private const val NOTIFICATION_ID = 2002
     private const val BOOT_GUARD_NOTIFICATION_ID = 2003
     private const val TRIAL_NOTIFICATION_ID = 2004
+    private const val AUTO_NOTIFICATION_ID = 2005
 
     private fun manager(context: Context): NotificationManager {
         return context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -73,6 +74,9 @@ object KernelOperationNotifier {
 
     fun showTrialReverted(context: Context) =
         showWarning(context, TRIAL_NOTIFICATION_ID, R.string.trial_notification_title, R.string.trial_notification_text)
+
+    fun showAutoDisabled(context: Context) =
+        showWarning(context, AUTO_NOTIFICATION_ID, R.string.auto_disabled_title, R.string.auto_disabled_text)
 
     private fun showWarning(context: Context, id: Int, @StringRes title: Int, @StringRes message: Int) {
         if (!canNotify(context)) return

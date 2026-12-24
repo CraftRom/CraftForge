@@ -1,6 +1,8 @@
 package com.craftforge.app.util
 
 import android.content.SharedPreferences
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +32,10 @@ class AutoEngine(
                 auto.wanted = choice
                 if (busy) return@collectLatest
                 while (!settleAndSwitch(choice)) delay(retryMs)
+                if (choice != null && choice == auto.active.value?.choice) {
+                    delay(BootGuard.STABILITY_WINDOW_MS)
+                    auto.markStable()
+                }
             }
     }
 
@@ -40,6 +46,11 @@ class AutoEngine(
             // Екран чи застосунок часто змінюються на мить, а кожне перемикання — це десятки записів.
             delay(settleMs)
             return withContext(NonCancellable) { switchTo(choice) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("AutoEngine", "Unable to switch profile", e)
+            return false
         } finally {
             if (isNeeded) keepAwake(false)
         }

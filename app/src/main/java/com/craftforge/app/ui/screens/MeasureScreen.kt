@@ -119,6 +119,8 @@ fun MeasureScreen(onBack: () -> Unit) {
                 throw e
             } catch (_: Exception) {
                 toast(app, R.string.measure_failed)
+            } catch (_: OutOfMemoryError) {
+                toast(app, R.string.measure_failed)
             } finally {
                 job = null
             }

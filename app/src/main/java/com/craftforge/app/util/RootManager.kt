@@ -221,6 +221,17 @@ object RootManager {
         return runProcess(listOf(su, "-c", cmd), timeoutSec)
     }
 
+    /**
+     * Запускає скрипт, що переживе застосунок. Android заморожує й завершує всю групу процесів
+     * застосунку, тому скрипт спершу з неї виходить.
+     */
+    fun execDetached(script: String, prepare: String = "true", root: String = ""): CmdResult {
+        val leave = "for g in $CGROUPS; do [ -e \"$root\$g\" ] && echo \$\$ > \"$root\$g\"; done\n"
+        return execRoot("$prepare\nsetsid sh -c ${shQuote(leave + script)} </dev/null >/dev/null 2>&1 &\ntrue")
+    }
+
+    private const val CGROUPS = "/sys/fs/cgroup/cgroup.procs /acct/cgroup.procs"
+
     fun clearNodeCaches() {
         existsCache.clear()
         writableCache.clear()

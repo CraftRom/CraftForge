@@ -22,6 +22,7 @@ import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.BootGuard
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.DeviceStateWatcher
 import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.KernelControlEngine
@@ -35,6 +36,7 @@ import com.craftforge.app.util.TweakProfiles
 import com.craftforge.app.util.TweakTrial
 import com.craftforge.app.util.ZramApplyStage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,12 +76,27 @@ class TweaksService : Service() {
         var isRunning = false
             private set
 
-        fun start(context: Context) {
-            context.startForegroundService(Intent(context, TweaksService::class.java))
-        }
+        private const val ACTION_STOP = "com.craftforge.app.STOP"
+
+        /** Система може відмовити у запуску; застосунок через це падати не повинен. */
+        fun start(context: Context): Boolean = send(context) { context.startForegroundService(it) }
+
+        /**
+         * Команда, а не `stopService`: якщо зупинити службу раніше, ніж вона встигне показати сповіщення,
+         * система завершить увесь застосунок.
+         */
+        fun stop(context: Context): Boolean = send(context) { context.startService(it.setAction(ACTION_STOP)) }
+
+        private fun send(context: Context, action: (Intent) -> Unit): Boolean =
+            runCatching { action(Intent(context, TweaksService::class.java)) }
+                .onFailure { Log.e(TAG, "Unable to reach the service", it) }
+                .isSuccess
     }
 
-    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    /** Необроблена помилка завершила б застосунок, система знову запустила б службу, і так по колу. */
+    private val serviceScope = CoroutineScope(
+        Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, error -> report(error) }
+    )
     private val applyMutex = Mutex()
     private var applyJob: Job? = null
     private var autoJob: Job? = null
@@ -121,18 +138,41 @@ class TweaksService : Service() {
             return START_NOT_STICKY
         }
 
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         if (historyJob == null) historyJob = serviceScope.launch { recordBattery() }
         applyJob?.cancel()
         applyJob = serviceScope.launch {
-            applyMutex.withLock { applySystemTweaksWithProgress() }
+            safely { applyMutex.withLock { applySystemTweaksWithProgress() } }
             // Окремо від цієї роботи: повторний запуск служби не повинен переривати перемикання.
-            if (autoJob == null) autoJob = serviceScope.launch { switchProfiles() }
+            if (autoJob == null) autoJob = serviceScope.launch {
+                while (true) {
+                    safely { switchProfiles() }
+                    delay(CHECK_INTERVAL_MS)
+                }
+            }
             delay(BootGuard.STABILITY_WINDOW_MS)
             BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
             keepTweaks()
         }
 
         return START_STICKY
+    }
+
+    private suspend fun safely(action: suspend () -> Unit) = try {
+        action()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        report(e)
+    }
+
+    private fun report(error: Throwable) {
+        Log.e(TAG, "Background work failed", error)
+        runCatching { CrashLog.open(this).add("TweaksService\n${error.stackTraceToString()}") }
     }
 
     /**
@@ -192,7 +232,7 @@ class TweaksService : Service() {
                     history.add(
                         BatterySample(
                             System.currentTimeMillis(), percent, state.isCharging, state.isScreenOn, profile,
-                            chargeMah = (charge / 1_000).toInt().takeIf { charge > 0 }, isStart = isStart
+                            chargeMah = BatteryHistory.chargeMah(charge, percent), isStart = isStart
                         )
                     )
                 }.onFailure { Log.w(TAG, "Unable to save battery history", it) }

@@ -52,6 +52,13 @@ class BatteryHistoryTest {
     }
 
     @Test
+    fun `charge counter in wrong units is ignored`() {
+        assertEquals(2500, BatteryHistory.chargeMah(2_500_000, 50))
+        assertNull(BatteryHistory.chargeMah(2_500, 50))
+        assertNull(BatteryHistory.chargeMah(Long.MIN_VALUE, 50))
+    }
+
+    @Test
     fun `old samples are dropped when the file grows`() {
         val file = tmp.newFile("h.csv")
         file.writeText("1,50,0,1,0,,stock\n".repeat(60_000))

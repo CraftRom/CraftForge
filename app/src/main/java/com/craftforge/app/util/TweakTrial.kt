@@ -231,18 +231,18 @@ class TweakTrial internal constructor(
      * групи, тож працює далі, і зупиняє його лише зниклий чи новий номер у [token].
      */
     private fun startWatchdog(log: Journal, delayMs: Long) {
-        token.writeText(log.id)
+        // Без файлу (диск заповнено) лишається відлік у самому застосунку.
+        if (runCatching { token.writeText(log.id) }.isFailure) return
         val writes = log.nodes.toList().asReversed().joinToString("\n") { (path, value) ->
             val node = RootManager.shellQuote(path)
             "[ -e $node ] && printf %s ${RootManager.shellQuote(value)} > $node"
         }
         val script = """
-            for g in $CGROUPS; do [ -e "$root${'$'}g" ] && echo ${'$'}${'$'} > "$root${'$'}g"; done
             sleep ${(delayMs + 999) / 1000}
             [ "${'$'}(cat ${RootManager.shellQuote(token.path)})" = ${log.id} ] || exit 0
             for pass in 1 2; do
             """.trimIndent() + "\n$writes\ndone"
-        RootManager.execRoot("setsid sh -c ${RootManager.shellQuote(script)} </dev/null >/dev/null 2>&1 &\ntrue")
+        RootManager.execDetached(script, root = root)
     }
 
     private fun save(log: Journal) {
@@ -272,7 +272,6 @@ class TweakTrial internal constructor(
 
         /** Спершу має спрацювати сам застосунок: він поверне ще й збережений вибір. */
         private const val WATCHDOG_DELAY_MS = 3_000L
-        private const val CGROUPS = "/sys/fs/cgroup/cgroup.procs /acct/cgroup.procs"
 
         /** Те, від чого телефон може зависнути. Пам'ять, черги диска й мережа такого не спричиняють. */
         private val RISKY = listOf(

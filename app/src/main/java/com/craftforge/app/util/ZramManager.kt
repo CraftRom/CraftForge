@@ -1,5 +1,6 @@
 package com.craftforge.app.util
 
+import android.os.Process
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -24,6 +25,13 @@ interface ZramBackend {
     fun read(path: String): String?
     fun write(path: String, value: String): RootManager.CmdResult
     fun exec(cmd: String, timeoutSec: Long): RootManager.CmdResult
+
+    /**
+     * Запускає окремий процес root, який сам увімкне swap, якщо застосунок зникне посеред операції:
+     * swapoff забирає пам'ять, і саме тоді система найімовірніше його завершить чи заморозить.
+     */
+    fun startGuard(recovery: String) = Unit
+    fun stopGuard() = Unit
 }
 
 private object RootZramBackend : ZramBackend {
@@ -40,7 +48,19 @@ private object RootZramBackend : ZramBackend {
         timeoutSec + CLIENT_MARGIN_SEC
     )
 
+    override fun startGuard(recovery: String) {
+        val id = System.nanoTime().toString()
+        RootManager.execDetached(ZramManager.guardScript(GUARD_TOKEN, id, Process.myPid(), recovery), prepare = "echo $id > $GUARD_TOKEN")
+    }
+
+    override fun stopGuard() {
+        RootManager.execRoot("rm -f $GUARD_TOKEN")
+    }
+
     private const val CLIENT_MARGIN_SEC = 5L
+
+    /** У пам'яті, тож після перезавантаження нічого не лишиться. */
+    private const val GUARD_TOKEN = "/dev/.craftforge-zram"
 }
 
 class ZramManager internal constructor(
@@ -62,7 +82,10 @@ class ZramManager internal constructor(
         algorithm: String,
         onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = withContext(Dispatchers.IO + NonCancellable) {
-        operationLock.withLock { apply(algorithm.trim(), onProgress) }
+        operationLock.withLock {
+            // Якщо swap лишився вимкненим, сторож спробує ввімкнути його ще раз.
+            apply(algorithm.trim(), onProgress).also { if (readSwapState().active) backend.stopGuard() }
+        }
     }
 
     private suspend fun apply(
@@ -90,6 +113,7 @@ class ZramManager internal constructor(
             val availableKb = readMemAvailableKb()
             if (availableKb != null && swap.usedKb > availableKb) return failure(REASON_LOW_MEMORY)
 
+            backend.startGuard(recovery(quotedDevice, previousAlgorithm, diskSize, backingDevice, swap.priority))
             report(ZramApplyStage.SWAPOFF, 25)
             val swapOff = backend.exec("swapoff $quotedDevice", SWAPOFF_TIMEOUT_SEC)
             val timedOut = swapOff.err == RootManager.ERR_TIMEOUT || swapOff.code == TIMEOUT_EXIT_CODE
@@ -195,6 +219,33 @@ class ZramManager internal constructor(
         private val operationLock = Mutex()
 
         val default: ZramManager by lazy { ZramManager(RootZramBackend) { StockValues.default?.remember(COMP_PATH, it) } }
+
+        private const val GUARD_POLL_SEC = 5
+        private const val GUARD_POLLS = 60
+
+        internal fun recovery(quotedDevice: String, algorithm: String, diskSize: Long, backingDevice: String?, priority: Int?): String = listOfNotNull(
+            "echo 1 > $RESET_PATH",
+            backingDevice?.let { "echo ${RootManager.shellQuote(it)} > $BACKING_DEV_PATH" },
+            "echo ${RootManager.shellQuote(algorithm)} > $COMP_PATH",
+            "echo $diskSize > $DISKSIZE_PATH",
+            "mkswap $quotedDevice",
+            "swapon ${priority?.takeIf { it >= 0 }?.let { "-p $it " }.orEmpty()}$quotedDevice"
+        ).joinToString("\n")
+
+        /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
+        internal fun guardScript(
+            token: String, id: String, pid: Int, recovery: String,
+            swaps: String = SWAPS_PATH, pollSec: Int = GUARD_POLL_SEC, polls: Int = GUARD_POLLS
+        ): String = """
+            mine() { [ "${'$'}(cat $token 2>/dev/null)" = $id ]; }
+            n=0
+            while mine && [ ${'$'}n -lt $polls ] && [ -d /proc/$pid ]; do sleep $pollSec; n=${'$'}((n+1)); done
+            n=0
+            while mine && [ ${'$'}n -lt $polls ] && grep -q zram0 $swaps; do sleep $pollSec; n=${'$'}((n+1)); done
+            mine || exit 0
+            rm -f $token
+            grep -q zram0 $swaps && exit 0
+        """.trimIndent() + "\n" + recovery
 
         fun parseCurrentAlgorithm(raw: String): String =
             if ('[' in raw) NodeValues.selected(raw) else NodeValues.options(raw).firstOrNull().orEmpty()
