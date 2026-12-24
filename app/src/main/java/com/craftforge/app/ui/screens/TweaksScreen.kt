@@ -3,7 +3,6 @@ package com.craftforge.app.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,44 +58,35 @@ enum class TweaksRoute(val needsRoot: Boolean = true) {
 
 private val NO_REVERTS = MutableStateFlow(0)
 
+/** Один екран розділу твіків. Перевірка root і скасування ризикованих змін для всіх однакові. */
 @Composable
-fun TweaksScreen() {
-    var currentRoute by rememberSaveable { mutableStateOf(TweaksRoute.MAIN) }
+fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
     var rootState by remember { mutableStateOf(RootManager.rootState) }
     val isRooted = rootState == true
 
-    LaunchedEffect(currentRoute) {
+    LaunchedEffect(route) {
         // Саме надані права, а не наявність файлу su: інакше після відмови екрани були б порожні.
         // Відкриття екрана, якому потрібен root, — це і є прохання перевірити ще раз.
-        val retryNow = currentRoute.needsRoot && rootState == false
+        val retryNow = route.needsRoot && rootState == false
         rootState = withContext(Dispatchers.IO) { RootManager.hasRoot(retryNow) }
         if (rootState == true) withContext(Dispatchers.IO) { runCatching { KernelControlEngine.warmUpBackgroundScan() } }
     }
 
-    BackHandler(enabled = currentRoute != TweaksRoute.MAIN) {
-        currentRoute = TweaksRoute.MAIN
-    }
-
-    if (currentRoute.needsRoot && rootState == null) {
-        RootCheckScreen { currentRoute = TweaksRoute.MAIN }
-        return
-    }
+    if (route.needsRoot && rootState == null) return RootCheckScreen(onBack)
 
     // Після скасування екран має перечитати значення, які повернулися.
     val reverts by (TweakTrial.default?.reverts ?: NO_REVERTS).collectAsStateWithLifecycle()
-
-    // Маршрутизатор
     key(reverts) {
-        when (currentRoute) {
-            TweaksRoute.MAIN -> MainTweaksMenu(isRooted = isRooted, onNavigate = { currentRoute = it })
-            TweaksRoute.PROFILES -> ProfilesScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-            TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-            TweaksRoute.GPU_CONFIG -> GpuConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-            TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-            TweaksRoute.NET_CONFIG -> NetConfigScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-            TweaksRoute.HIDDEN -> HiddenSettingsScreen { currentRoute = TweaksRoute.MAIN }
-            TweaksRoute.SUPPORT -> SupportScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
-            TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted) { currentRoute = TweaksRoute.MAIN }
+        when (route) {
+            TweaksRoute.MAIN -> MainTweaksMenu(isRooted, onNavigate)
+            TweaksRoute.PROFILES -> ProfilesScreen(isRooted, onBack)
+            TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted, onBack)
+            TweaksRoute.GPU_CONFIG -> GpuConfigScreen(isRooted, onBack)
+            TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted, onBack)
+            TweaksRoute.NET_CONFIG -> NetConfigScreen(isRooted, onBack)
+            TweaksRoute.HIDDEN -> HiddenSettingsScreen(onBack)
+            TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted, onBack)
+            TweaksRoute.SUPPORT -> SupportScreen(isRooted, onBack)
         }
     }
 }

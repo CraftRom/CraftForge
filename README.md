@@ -26,6 +26,8 @@
 - **Risky Change Timer**: CPU and GPU changes are undone unless you confirm them within 15 seconds, even if the app is closed. An unconfirmed change is also dropped when the phone freezes and restarts.
 - **Device Support Page**: Lists every tweak and explains why the kernel of your phone does not offer some of them.
 - **Local Crash Log**: Crashes stay on the phone and are added to the diagnostics file, which only you can share.
+- **Live Home**: Battery, storage, RAM and CPU temperature in real time, together with the root state and the active profile.
+- **Appearance**: System, light or dark theme, colors from the wallpaper (Material You) and a pure black background for OLED.
 - **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.
 
 ## ⚠️ Disclaimer

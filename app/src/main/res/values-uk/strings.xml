@@ -509,6 +509,22 @@
     <string name="crash_subtitle">Збоїв: %1$d, останній %2$s</string>
     <string name="crash_note">Зберігається лише на цьому телефоні. Журнал додається до файлу діагностики, яким ви можете поділитися самі.</string>
     <string name="crash_clear">Очистити</string>
+    <string name="home_status">Твіки</string>
+    <string name="home_profile">Профіль: %1$s</string>
+    <string name="home_service_on">Твіків: %1$d, служба за ними стежить</string>
+    <string name="home_service_off">Твіків: %1$d</string>
+    <string name="appearance_title">Оформлення</string>
+    <string name="appearance_subtitle">Темна тема й кольори.</string>
+    <string name="appearance_theme">Тема</string>
+    <string name="appearance_system">Системна</string>
+    <string name="appearance_light">Світла</string>
+    <string name="appearance_dark">Темна</string>
+    <string name="appearance_black">Чорний фон</string>
+    <string name="appearance_black_subtitle">У темній темі. На екранах OLED заощаджує заряд.</string>
+    <string name="appearance_colors">Кольори</string>
+    <string name="appearance_brand_subtitle">Власна синя палітра застосунку.</string>
+    <string name="appearance_wallpaper">Зі шпалер</string>
+    <string name="appearance_wallpaper_subtitle">Ті самі кольори, що й у системі (Material You).</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>

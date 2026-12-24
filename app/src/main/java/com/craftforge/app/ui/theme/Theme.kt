@@ -3,6 +3,9 @@ package com.craftforge.app.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 
 private val DarkScheme = darkColorScheme(
 
@@ -74,15 +77,35 @@ private val LightScheme = lightColorScheme(
 
 @Composable
 fun DeviceTheme(
+    appearance: Appearance = Appearance(),
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-
-    val scheme = if (darkTheme) DarkScheme else LightScheme
-
+    val scheme = colorsFor(appearance.wallpaperColors, darkTheme)
     MaterialTheme(
-        colorScheme = scheme,
+        colorScheme = if (darkTheme && appearance.blackBackground) scheme.onBlack() else scheme,
         typography = AppTypography,
         content = content
+    )
+}
+
+@Composable
+fun colorsFor(wallpaper: Boolean, dark: Boolean): ColorScheme = when {
+    wallpaper -> LocalContext.current.let { if (dark) dynamicDarkColorScheme(it) else dynamicLightColorScheme(it) }
+    dark -> DarkScheme
+    else -> LightScheme
+}
+
+/** Картки лишаються трохи світлішими за фон, інакше їх не було б видно. */
+internal fun ColorScheme.onBlack(): ColorScheme {
+    fun Color.darker() = lerp(this, Color.Black, 0.3f)
+    return copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = surfaceContainerLow.darker(),
+        surfaceContainer = surfaceContainer.darker(),
+        surfaceContainerHigh = surfaceContainerHigh.darker()
     )
 }
