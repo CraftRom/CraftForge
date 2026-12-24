@@ -25,26 +25,40 @@ import kotlinx.coroutines.withContext
 internal val tweakScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 /**
+ * Одна черга на всі екрани: м'ютекс справедливий, тож швидкі послідовні вибори записуються в тому ж
+ * порядку, і в ядрі лишається останній.
+ */
+private val tweakOrder = Mutex()
+
+/** Викликати з головного потоку: саме тоді місце в черзі займається в порядку натискань. */
+internal fun launchTweak(action: suspend () -> Unit) {
+    tweakScope.launch { tweakOrder.withLock { withContext(Dispatchers.IO) { action() } } }
+}
+
+/**
  * Спільний сценарій для екранів налаштувань: запис поза головним потоком, перевірка, що ядро
- * прийняло значення, збереження для автозастосування лише в разі успіху, інакше відкат UI.
+ * прийняло значення, збереження для автозастосування лише в разі успіху.
  */
 class TweakWriter(
     private val context: Context,
     private val scope: CoroutineScope,
     private val prefs: SharedPreferences
 ) {
-    /** Швидкі послідовні вибори мають записатися в тому ж порядку. */
-    private val order = Mutex()
-
+    /** [onActual] отримує те, що після запису насправді є в ядрі, — і в разі успіху, і в разі відмови. */
     fun write(
         label: String,
         paths: List<String>,
         value: String,
         prefKey: String,
-        onFailure: () -> Unit
+        onActual: (String) -> Unit
     ) {
-        if (paths.isEmpty()) return onFailure()
-        run(label, prefKey, value, onFailure) { paths.map { RootManager.writeNode(it, value) } }
+        if (paths.isEmpty()) return onActual("")
+        var actual = ""
+        run(label, prefKey, value, onFailure = { onActual(actual) }, onSuccess = { onActual(actual) }) {
+            RootManager.writeGroup(paths.map { it to value }).also {
+                actual = RootManager.readNode(paths.first(), forceRefresh = true).orEmpty()
+            }
+        }
     }
 
     fun run(
@@ -56,7 +70,7 @@ class TweakWriter(
         action: suspend () -> List<RootManager.CmdResult>
     ) {
         scope.launch {
-            val results = order.withLock { withContext(Dispatchers.IO) { action() } }
+            val results = tweakOrder.withLock { withContext(Dispatchers.IO) { action() } }
             val failed = results.firstOrNull { !it.ok }
             if (failed == null && results.isNotEmpty()) {
                 prefs.edit { putString(prefKey, prefValue) }

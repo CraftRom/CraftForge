@@ -109,4 +109,8 @@ class DeviceFactsTest {
         assertNull(DeviceFacts.celsius("0"))
         assertNull(DeviceFacts.celsius("n/a"))
     }
+
+    @Test
+    fun `widevine id matches the registered one`() =
+        assertEquals("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed", WIDEVINE_UUID.toString())
 }

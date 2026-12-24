@@ -1,0 +1,69 @@
+package com.craftforge.app.util
+
+import android.app.Application
+import android.provider.Settings
+import androidx.core.content.edit
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DiagnosticsReportTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private lateinit var root: File
+
+    private fun node(path: String, value: String) =
+        File(root, path).apply { parentFile!!.mkdirs(); writeText(value) }
+
+    @Before
+    fun setUp() {
+        root = folder.newFolder("fs")
+        RootManager.resetForTests(listOf(createFakeSu(folder.root)))
+    }
+
+    @After
+    fun tearDown() = RootManager.resetForTests(listOf("su"))
+
+    @Test
+    fun `report lists nodes with modes and the disk behind data`() {
+        node("sys/devices/system/cpu/cpufreq/policy4/scaling_governor", "walt\n")
+        node("proc/sys/walt/sched_upmigrate", "95\t85\n")
+        node("proc/mounts", "/dev/block/dm-52 /data f2fs rw 0 0\n/dev/x /cache ext4 rw 0 0\n")
+        node("sys/block/sdc/size", "100\n")
+        node("sys/block/loop0/size", "1\n")
+        TweakPrefs.open(app).edit { putString("saved_swappiness", "60"); putBoolean("run_on_boot", true) }
+
+        val report = DiagnosticsReport(root.path).build(app)
+        assertTrue(report, Regex("6\\d\\d /sys/devices/system/cpu/cpufreq/policy4/scaling_governor = walt").containsMatchIn(report))
+        assertTrue(report, "/proc/sys/walt/sched_upmigrate = 95 85" in report)
+        assertTrue(report, "/dev/block/dm-52 /data" in report)
+        assertFalse(report, "/cache" in report)
+        assertTrue(report, "sdc sectors=100" in report)
+        assertFalse(report, "loop0" in report)
+        assertTrue(report, "saved_swappiness = 60" in report)
+        assertFalse(report, "run_on_boot" in report)
+    }
+
+    @Test
+    fun `report works without root and does not contain the user given name`() {
+        RootManager.resetForTests(listOf("/nonexistent/su"))
+        Settings.Global.putString(app.contentResolver, Settings.Global.DEVICE_NAME, "Private name")
+        val report = DiagnosticsReport.default.build(app)
+        assertTrue("no root access" in report)
+        assertFalse("Private name" in report)
+    }
+}

@@ -2,6 +2,7 @@ package com.craftforge.app.util
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -29,10 +30,23 @@ private object RootZramBackend : ZramBackend {
     override fun exists(path: String) = RootManager.nodeExists(path)
     override fun read(path: String) = RootManager.readNode(path, forceRefresh = true)
     override fun write(path: String, value: String) = RootManager.writeNode(path, value, verify = false)
-    override fun exec(cmd: String, timeoutSec: Long) = RootManager.execRootIsolated(cmd, timeoutSec)
+
+    /**
+     * Час обмежує сама root-команда: якщо вбити лише клієнт `su`, swapoff працював би далі сам і
+     * вимкнув би swap уже після того, як ми визнали операцію невдалою.
+     */
+    override fun exec(cmd: String, timeoutSec: Long) = RootManager.execRootIsolated(
+        "if command -v timeout >/dev/null 2>&1; then timeout $timeoutSec $cmd; else $cmd; fi",
+        timeoutSec + CLIENT_MARGIN_SEC
+    )
+
+    private const val CLIENT_MARGIN_SEC = 5L
 }
 
-class ZramManager internal constructor(private val backend: ZramBackend) {
+class ZramManager internal constructor(
+    private val backend: ZramBackend,
+    private val swapOffPollMs: Long = 1_000L
+) {
 
     private data class SwapState(val active: Boolean, val usedKb: Long, val priority: Int?)
 
@@ -76,7 +90,9 @@ class ZramManager internal constructor(private val backend: ZramBackend) {
 
             report(ZramApplyStage.SWAPOFF, 25)
             val swapOff = backend.exec("swapoff $quotedDevice", SWAPOFF_TIMEOUT_SEC)
-            if (readSwapState().active) return failure(swapOff.err.ifBlank { "swapoff_failed" })
+            val timedOut = swapOff.err == RootManager.ERR_TIMEOUT || swapOff.code == TIMEOUT_EXIT_CODE
+            if (timedOut) awaitSwapOff()
+            if (readSwapState().active) return failure(if (timedOut) "swapoff_timeout" else swapOff.err.ifBlank { "swapoff_failed" })
         }
 
         suspend fun configure(target: String, onStage: suspend (ZramApplyStage, Int) -> Unit): String? {
@@ -137,6 +153,14 @@ class ZramManager internal constructor(private val backend: ZramBackend) {
         )
     }
 
+    /** Команда могла пережити тайм-аут. Якщо swap зник, операцію треба довести до кінця й увімкнути його знову. */
+    private suspend fun awaitSwapOff() {
+        repeat(SWAPOFF_POLLS) {
+            if (!readSwapState().active) return
+            delay(swapOffPollMs)
+        }
+    }
+
     private fun readMemAvailableKb(): Long? = backend.read(MEMINFO_PATH).orEmpty()
         .lineSequence()
         .firstOrNull { it.startsWith("MemAvailable:") }
@@ -158,6 +182,9 @@ class ZramManager internal constructor(private val backend: ZramBackend) {
 
         private const val SWAPOFF_TIMEOUT_SEC = 120L
         private const val SHORT_TIMEOUT_SEC = 20L
+        private const val SWAPOFF_POLLS = 30
+        /** Код, з яким утиліта `timeout` завершується, коли перервала команду. */
+        private const val TIMEOUT_EXIT_CODE = 124
         private val DEVICE_CANDIDATES = listOf("/dev/block/zram0", "/dev/zram0")
         private val WHITESPACE = Regex("\\s+")
 

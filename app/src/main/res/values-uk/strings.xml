@@ -8,7 +8,6 @@
     <string name="common_requires_root_read">Для читання потрібен root-доступ.</string>
     <string name="common_requires_root_modify">Для зміни потрібен root-доступ.</string>
     <string name="common_back">Назад</string>
-    <string name="common_root_locked_toast">Root недоступний — налаштування заблоковано.</string>
     <string name="common_scanning">Сканування…</string>
     <string name="common_ready">Готово</string>
     <string name="common_empty">Порожньо</string>
@@ -427,6 +426,15 @@
     <string name="value_duration_minutes">%1$d хв</string>
     <string name="value_duration_hours">%1$d год %2$d хв</string>
     <string name="value_uptime">%1$02d год %2$02d хв %3$02d с</string>
+    <string name="tweak_limited">%1$s: збережено, але зараз система тримає %2$s</string>
+    <string name="root_check_title">Перевірка root-доступу</string>
+    <string name="root_check_text">Якщо root-менеджер показав запит, підтвердьте його.</string>
+    <string name="value_root_checking">Перевіряється…</string>
+    <string name="diagnostics_section">Діагностика</string>
+    <string name="diagnostics_export">Експорт діагностики</string>
+    <string name="diagnostics_export_subtitle">Текстовий файл про ядро цього телефона, без особистих даних. Допомагає додати його підтримку.</string>
+    <string name="diagnostics_collecting">Збираю дані…</string>
+    <string name="diagnostics_failed">Не вдалося створити звіт.</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>

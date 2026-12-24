@@ -108,7 +108,8 @@ data class StaticDeviceInfo(
     val romFamily: String,
     val romVersion: String,
     val romType: String,
-    val isRooted: Boolean,
+    /** null, доки користувач не відповів на запит root-менеджера. */
+    val isRooted: Boolean?,
     val rootStatus: String,
     val isTrebleSupported: Boolean,
     val isSeamlessUpdateSupported: Boolean,
@@ -218,6 +219,9 @@ private data class CpuRuntimeSnapshot(
 /** Обсяг накопичувача система й виробники рахують десятковими гігабайтами. */
 const val BYTES_IN_GB = 1_000_000_000L
 
+/** Ідентифікатор Widevine з реєстру DASH-IF. */
+val WIDEVINE_UUID: UUID = UUID.fromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed")
+
 class DeviceInfoProvider(context: Context) {
     private val appContext = context.applicationContext
     private val unknown = str(R.string.common_unknown)
@@ -236,7 +240,12 @@ class DeviceInfoProvider(context: Context) {
 
     private val systemPropertyCache = mutableMapOf<String, String>()
     private val readableNodeCache = mutableMapOf<String, String?>()
-    private val isDeviceRooted: Boolean by lazy(LazyThreadSafetyMode.NONE) { RootManager.hasRoot() }
+    /**
+     * Стан root на момент створення. Запит менеджера може чекати на користувача пів хвилини, тож тут ми
+     * його не викликаємо; коли відповідь з'явиться, екран створить новий екземпляр.
+     */
+    val rootState: Boolean? = RootManager.rootState
+    private val isDeviceRooted: Boolean get() = rootState == true
     private val rootManagerNameCache: String by lazy(LazyThreadSafetyMode.NONE) { detectRootManagerName() }
     private val widevineInfoCache: WidevineInfo by lazy(LazyThreadSafetyMode.NONE) { readWidevineInfo() }
     private val romInfoCache: RomInfo by lazy(LazyThreadSafetyMode.NONE) { detectRomInfo() }
@@ -367,7 +376,7 @@ class DeviceInfoProvider(context: Context) {
             romFamily = romInfo.family,
             romVersion = romInfo.version,
             romType = romInfo.type,
-            isRooted = isDeviceRooted,
+            isRooted = rootState,
             rootStatus = rootManagerNameCache,
             isTrebleSupported = getSystemProperty("ro.treble.enabled", "false") == "true",
             isSeamlessUpdateSupported = checkIsSeamlessUpdateSupported(),
@@ -768,11 +777,10 @@ class DeviceInfoProvider(context: Context) {
     // ================= MEDIA & DISPLAY CHECKS =================
 
     private fun readWidevineInfo(): WidevineInfo {
-        val widevineUuid = UUID(-0x121074561ec14800L, -0x5c6b47d8d415a111L)
         var mediaDrm: MediaDrm? = null
 
         return try {
-            mediaDrm = MediaDrm(widevineUuid)
+            mediaDrm = MediaDrm(WIDEVINE_UUID)
             WidevineInfo(
                 vendor = safeDrmString(mediaDrm, MediaDrm.PROPERTY_VENDOR),
                 version = safeDrmString(mediaDrm, MediaDrm.PROPERTY_VERSION),
@@ -1413,7 +1421,8 @@ class DeviceInfoProvider(context: Context) {
     }
 
     private fun detectRootManagerName(): String {
-        val su = RootManager.resolveSu()
+        if (rootState == null) return str(R.string.value_root_checking)
+        val su = (if (isDeviceRooted) RootManager.resolveSu() else null)
             ?: return if (hasSuTraces()) str(R.string.value_root_su_found) else str(R.string.common_none)
         val version = RootManager.execRoot("${RootManager.shellQuote(su)} -v", timeoutSec = 4).out
         return when {

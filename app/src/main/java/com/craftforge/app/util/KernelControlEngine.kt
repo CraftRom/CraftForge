@@ -74,7 +74,9 @@ object KernelControlEngine {
         val before: String?,
         val after: String?,
         val method: String?,
-        val reason: String?
+        val reason: String?,
+        /** Прийнято, але зараз система тримає жорсткішу межу. */
+        val limited: Boolean = false
     ) {
         fun short(): String {
             if (ok) return "OK key=$key path=$path method=$method"
@@ -195,7 +197,7 @@ object KernelControlEngine {
         }
 
         writeLocks.getOrPut(path) { Mutex() }.withLock {
-            val before = RootManager.readNode(path)
+            val before = RootManager.readNode(path, forceRefresh = true)
             val result = RootManager.writeNode(path, target, verify = true)
             val noop = result.ok && result.err == "noop_same_value"
             WriteResult(
@@ -209,6 +211,17 @@ object KernelControlEngine {
                 reason = if (result.ok) null else result.err.ifBlank { "readback_mismatch_or_rejected" }
             )
         }
+    }
+
+    /** Твік із кількох вузлів діє або весь, або ніяк: інакше екран показував би те, чого в ядрі вже немає. */
+    private suspend fun undoIfFailed(results: List<WriteResult>): List<WriteResult> {
+        if (results.all { it.ok }) return results
+        results.asReversed().forEach { result ->
+            if (result.path != null && result.before != null && result.after != result.before) {
+                writeRaw(result.path, NodeValues.selected(result.before), result.key)
+            }
+        }
+        return results
     }
 
     private suspend fun resolveNode(
@@ -570,15 +583,18 @@ object KernelControlEngine {
         val p = cluster.govPath
         if (p.isNullOrBlank()) return@withContext WriteResult(false, "cluster.gov", null, gov, null, null, null, "node_missing")
         writeRaw(p, gov, "cluster.gov").also {
-            if (it.ok) {
-                invalidateClusterCaches(cluster)
-                if (it.method != "noop_same_value") invalidateGovernorTunables()
-            }
+            invalidateClusterCaches(cluster)
+            if (it.method != "noop_same_value") invalidateGovernorTunables()
         }
     }
 
     suspend fun setAllClustersGovernor(clusters: List<CpuCluster>, gov: String): List<WriteResult> = coroutineScope {
-        clusters.map { cluster -> async { setClusterGovernor(cluster, gov) } }.awaitAll()
+        val results = undoIfFailed(clusters.map { cluster -> async { setClusterGovernor(cluster, gov) } }.awaitAll())
+        if (results.any { !it.ok }) {
+            clusters.forEach(::invalidateClusterCaches)
+            invalidateGovernorTunables()
+        }
+        results
     }
 
     suspend fun setClusterFreqSafe(cluster: CpuCluster, newMinKHz: Long? = null, newMaxKHz: Long? = null): List<WriteResult> = withContext(Dispatchers.IO) {
@@ -590,39 +606,31 @@ object KernelControlEngine {
             newMin = newMinKHz,
             newMax = newMaxKHz
         )
-        val results = writes.map { write ->
-            if (write.isMax) {
-                setClusterMaxFreqKHz(cluster, write.value.toString())
-            } else {
-                setClusterMinFreqKHz(cluster, write.value.toString())
-            }
-        }
+        val results = writes.map { writeClusterFreq(cluster, it) }
         invalidateClusterCaches(cluster)
         results
     }
 
-    private suspend fun setClusterMinFreqKHz(cluster: CpuCluster, v: String): WriteResult = withContext(Dispatchers.IO) {
-        val p = cluster.minFreqPath
-        if (p.isNullOrBlank()) return@withContext WriteResult(false, "cluster.minfreq", null, v, null, null, null, "node_missing")
-        writeRaw(p, v, "cluster.minfreq")
-    }
-
-    private suspend fun setClusterMaxFreqKHz(cluster: CpuCluster, v: String): WriteResult = withContext(Dispatchers.IO) {
-        val p = cluster.maxFreqPath
-        if (p.isNullOrBlank()) return@withContext WriteResult(false, "cluster.maxfreq", null, v, null, null, null, "node_missing")
-        writeRaw(p, v, "cluster.maxfreq")
-    }
-
-    suspend fun applyAllClustersFreqSafe(
-        clusters: List<CpuCluster>,
-        newMinKHz: Long? = null,
-        newMaxKHz: Long? = null,
-    ): List<WriteResult> = coroutineScope {
-        clusters.map { cluster ->
-            async {
-                setClusterFreqSafe(cluster, newMinKHz = newMinKHz, newMaxKHz = newMaxKHz)
-            }
-        }.awaitAll().flatten()
+    private fun writeClusterFreq(cluster: CpuCluster, write: FreqWrite): WriteResult {
+        val key = if (write.isMax) "cluster.maxfreq" else "cluster.minfreq"
+        val value = write.value.toString()
+        val minPath = cluster.minFreqPath
+        val maxPath = cluster.maxFreqPath
+        if (minPath == null || maxPath == null) return WriteResult(false, key, null, value, null, null, null, "node_missing")
+        val path = if (write.isMax) maxPath else minPath
+        val before = read(path)
+        val result = RootManager.writeFrequency(write, minPath, maxPath)
+        return WriteResult(
+            ok = result.ok,
+            key = key,
+            path = path,
+            value = value,
+            before = before,
+            after = result.out,
+            method = "root_write",
+            reason = if (result.ok) null else result.err,
+            limited = result.limited
+        )
     }
 
     private suspend fun hasWorkingNode(
@@ -643,19 +651,19 @@ object KernelControlEngine {
         supportSnapshotCache?.let { return@withContext it }
 
         val snapshot = coroutineScope {
-            val eas = async { hasWorkingNode("eas.enabled", CAND_EAS, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val schedBoost = async { hasWorkingNode("sched.boost", CAND_SCHED_BOOST, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val upMigrate = async { hasWorkingNode("sched.upmigrate", CAND_UPMIGRATE, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val downMigrate = async { hasWorkingNode("sched.downmigrate", CAND_DOWNMIGRATE, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val initTaskUtil = async { hasWorkingNode("sched.init_task_util", CAND_INIT_TASK_UTIL, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val autoGroup = async { hasWorkingNode("sched.autogroup", CAND_AUTOGROUP, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val capMarginUp = async { hasWorkingNode("sched.capacity_margin_up", CAND_CAP_MARGIN_UP, verifyWriteNoop = false, forceRefresh = forceRefresh) }
+            val eas = async { hasWorkingNode("eas.enabled", CAND_EAS, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val schedBoost = async { hasWorkingNode("sched.boost", CAND_SCHED_BOOST, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val upMigrate = async { hasWorkingNode("sched.upmigrate", CAND_UPMIGRATE, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val downMigrate = async { hasWorkingNode("sched.downmigrate", CAND_DOWNMIGRATE, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val initTaskUtil = async { hasWorkingNode("sched.init_task_util", CAND_INIT_TASK_UTIL, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val autoGroup = async { hasWorkingNode("sched.autogroup", CAND_AUTOGROUP, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val capMarginUp = async { hasWorkingNode("sched.capacity_margin_up", CAND_CAP_MARGIN_UP, verifyWriteNoop = true, forceRefresh = forceRefresh) }
             val schedutilUpRate = async { schedutilRateNodes().isNotEmpty() }
-            val interactiveHispeed = async { hasWorkingNode("interactive.hispeed", CAND_INTERACTIVE_HISPEED, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val touchBoost = async { hasWorkingNode("touchboost", CAND_TOUCHBOOST, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val mcSaving = async { hasWorkingNode("power.mc", CAND_MC_SAVE, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val powerCollapse = async { hasWorkingNode("power.collapse", CAND_POWER_COLLAPSE, verifyWriteNoop = false, forceRefresh = forceRefresh) }
-            val thermal = async { hasWorkingNode("thermal.enabled", CAND_THERMAL, verifyWriteNoop = false, forceRefresh = forceRefresh) }
+            val interactiveHispeed = async { hasWorkingNode("interactive.hispeed", CAND_INTERACTIVE_HISPEED, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val touchBoost = async { hasWorkingNode("touchboost", CAND_TOUCHBOOST, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val mcSaving = async { hasWorkingNode("power.mc", CAND_MC_SAVE, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val powerCollapse = async { hasWorkingNode("power.collapse", CAND_POWER_COLLAPSE, verifyWriteNoop = true, forceRefresh = forceRefresh) }
+            val thermal = async { hasWorkingNode("thermal.enabled", CAND_THERMAL, verifyWriteNoop = true, forceRefresh = forceRefresh) }
 
             SupportSnapshot(
                 eas = eas.await(),
@@ -719,6 +727,7 @@ object KernelControlEngine {
         val bases = detectCpuClusters().map { "${it.policyPath}/schedutil" } +
             "/sys/devices/system/cpu/cpufreq/schedutil"
         return bases.distinct().mapNotNull { existingNodePath("$it/up_rate_limit_us", "$it/rate_limit_us") }
+            .filter { RootManager.nodeWritable(it) }
     }
 
     private val CAND_INTERACTIVE_HISPEED = listOf(
@@ -783,7 +792,7 @@ object KernelControlEngine {
     suspend fun setUpMigrate(v: String): WriteResult = withContext(Dispatchers.IO) {
         val p = resolveNode("sched.upmigrate", CAND_UPMIGRATE, verifyWriteNoop = true)
             ?: return@withContext WriteResult(false, "sched.upmigrate", null, v, null, null, null, "no_working_node")
-        writeRaw(p, v, "sched.upmigrate").also { Log.w(TAG, it.short()) }
+        writeRaw(p, NodeValues.broadcast(v, read(p)), "sched.upmigrate").also { Log.w(TAG, it.short()) }
     }
 
     /**
@@ -791,9 +800,11 @@ object KernelControlEngine {
      * поточних значень.
      */
     suspend fun setMigrateThresholds(up: String, down: String): List<WriteResult> = withContext(Dispatchers.IO) {
-        val currentDown = norm(readDownMigrate()).substringBefore(' ').toIntOrNull()
+        val currentDown = norm(readDownMigrate()).split(' ').mapNotNull { it.toIntOrNull() }.maxOrNull()
         val upFirst = currentDown == null || (up.toIntOrNull() ?: 0) >= currentDown
-        if (upFirst) listOf(setUpMigrate(up), setDownMigrate(down)) else listOf(setDownMigrate(down), setUpMigrate(up))
+        val first = if (upFirst) setUpMigrate(up) else setDownMigrate(down)
+        val second = if (!first.ok) null else if (upFirst) setDownMigrate(down) else setUpMigrate(up)
+        undoIfFailed(listOfNotNull(first, second))
     }
 
     suspend fun readDownMigrate(): String = withContext(Dispatchers.IO) {
@@ -804,7 +815,7 @@ object KernelControlEngine {
     suspend fun setDownMigrate(v: String): WriteResult = withContext(Dispatchers.IO) {
         val p = resolveNode("sched.downmigrate", CAND_DOWNMIGRATE, verifyWriteNoop = true)
             ?: return@withContext WriteResult(false, "sched.downmigrate", null, v, null, null, null, "no_working_node")
-        writeRaw(p, v, "sched.downmigrate").also { Log.w(TAG, it.short()) }
+        writeRaw(p, NodeValues.broadcast(v, read(p)), "sched.downmigrate").also { Log.w(TAG, it.short()) }
     }
 
     suspend fun readInitTaskUtil(): String = withContext(Dispatchers.IO) {
@@ -846,7 +857,7 @@ object KernelControlEngine {
 
     /** Застосовує значення до всіх кластерів, а не лише до першого знайденого. */
     suspend fun setSchedutilUpRateUs(v: String): WriteResult = withContext(Dispatchers.IO) {
-        val results = schedutilRateNodes().map { writeRaw(it, v, "schedutil.up_rate_us") }
+        val results = undoIfFailed(schedutilRateNodes().map { writeRaw(it, v, "schedutil.up_rate_us") })
         val result = results.firstOrNull { !it.ok } ?: results.firstOrNull()
             ?: WriteResult(false, "schedutil.up_rate_us", null, v, null, null, null, "no_working_node")
         result.also { Log.w(TAG, it.short()) }

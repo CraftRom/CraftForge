@@ -9,7 +9,6 @@
     <string name="common_requires_root_read">Requires root access to read data.</string>
     <string name="common_requires_root_modify">Requires root access to modify.</string>
     <string name="common_back">Back</string>
-    <string name="common_root_locked_toast">Root is not available — LOCKED mode.</string>
     <string name="common_scanning">Scanning…</string>
     <string name="common_ready">Ready</string>
     <string name="common_empty">Empty</string>
@@ -483,6 +482,15 @@
     <string name="value_duration_minutes">%1$d min</string>
     <string name="value_duration_hours">%1$dh %2$dm</string>
     <string name="value_uptime">%1$02dh %2$02dm %3$02ds</string>
+    <string name="tweak_limited">%1$s: saved, but the system currently limits it to %2$s</string>
+    <string name="root_check_title">Checking root access</string>
+    <string name="root_check_text">If your root manager shows a request, allow it.</string>
+    <string name="value_root_checking">Checking…</string>
+    <string name="diagnostics_section">Diagnostics</string>
+    <string name="diagnostics_export">Export diagnostics</string>
+    <string name="diagnostics_export_subtitle">A text file about the kernel of this phone, without personal data. Helps add support for it.</string>
+    <string name="diagnostics_collecting">Collecting data…</string>
+    <string name="diagnostics_failed">Could not create the report.</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">These settings need root access. Allow it in Magisk, KernelSU or APatch and reopen the screen.</string>
     <string name="tweaks_hidden_section">Hidden settings</string>

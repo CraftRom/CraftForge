@@ -25,6 +25,13 @@ object FrequencyLimits {
         return if (targetMax >= currentMin) listOfNotNull(writeMax, writeMin) else listOfNotNull(writeMin, writeMax)
     }
 
+    /** Чи пояснюється прочитане [actual] тим, що систему зараз обмежено сильніше, ніж просить [write]. */
+    fun isHeldBySystem(write: FreqWrite, actual: Long, otherLimit: Long): Boolean = when {
+        actual <= 0L -> false
+        write.isMax -> actual < write.value
+        else -> actual > write.value || (otherLimit > 0L && actual >= otherLimit)
+    }
+
     fun label(value: Long, unitsPerMhz: Long): String = "${value / unitsPerMhz} MHz"
 
     /**

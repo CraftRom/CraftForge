@@ -32,7 +32,7 @@ class SavedNodeTweaks internal constructor(private val root: String) {
     private fun writeToNodes(paths: List<String>, value: String): RootManager.CmdResult {
         val existing = paths.map { root + it }.filter { RootManager.nodeExists(it) }
         if (existing.isEmpty()) return failure(paths.first(), "node_missing")
-        val results = existing.map { RootManager.writeNode(it, value) }
+        val results = RootManager.writeGroup(existing.map { it to value })
         return results.firstOrNull { !it.ok } ?: results.first()
     }
 

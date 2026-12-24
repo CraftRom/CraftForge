@@ -84,7 +84,7 @@ object GpuController {
             RootManager.invalidateNodeCache(minPath)
             RootManager.invalidateNodeCache(maxPath)
             FrequencyLimits.plan(readLong(minPath), readLong(maxPath), newMin, newMax).map { write ->
-                RootManager.writeNode(if (write.isMax) maxPath else minPath, write.value.toString())
+                RootManager.writeFrequency(write, minPath, maxPath)
             }
         }
 

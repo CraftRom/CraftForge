@@ -18,6 +18,10 @@ object TweakPrefs {
     /** Стани ядер лишилися від старих версій і при старті не застосовуються, тож їх не рахуємо. */
     fun savedCount(prefs: SharedPreferences): Int = tweakKeys(prefs).count { !it.startsWith("core_") }
 
+    /** Збережені твіки разом зі значеннями, без інших налаштувань застосунку. */
+    fun saved(prefs: SharedPreferences): Map<String, String> =
+        tweakKeys(prefs).associateWith { prefs.all[it].toString() }
+
     /**
      * Зберігає межу частоти. Якщо вона перетнула іншу збережену межу, ядро вже підтягнуло ту сусідню,
      * тож оновлюємо і її: інакше після перезавантаження стара межа скасувала б новий вибір.

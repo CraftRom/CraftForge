@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -29,30 +30,41 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.util.KernelControlEngine
+import com.craftforge.app.util.DiagnosticsReport
 import com.craftforge.app.util.RootManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class TweaksRoute {
-    MAIN, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN, HIDDEN_ROOT
+enum class TweaksRoute(val needsRoot: Boolean = true) {
+    MAIN(needsRoot = false), CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT
 }
 
 @Composable
 fun TweaksScreen() {
     var currentRoute by rememberSaveable { mutableStateOf(TweaksRoute.MAIN) }
-    var isRooted by remember { mutableStateOf(false) }
+    var rootState by remember { mutableStateOf(RootManager.rootState) }
+    val isRooted = rootState == true
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(currentRoute) {
         // Саме надані права, а не наявність файлу su: інакше після відмови екрани були б порожні.
-        isRooted = withContext(Dispatchers.IO) { RootManager.hasRoot() }
-        if (isRooted) withContext(Dispatchers.IO) { runCatching { KernelControlEngine.warmUpBackgroundScan() } }
+        // Відкриття екрана, якому потрібен root, — це і є прохання перевірити ще раз.
+        val retryNow = currentRoute.needsRoot && rootState == false
+        rootState = withContext(Dispatchers.IO) { RootManager.hasRoot(retryNow) }
+        if (rootState == true) withContext(Dispatchers.IO) { runCatching { KernelControlEngine.warmUpBackgroundScan() } }
     }
 
     BackHandler(enabled = currentRoute != TweaksRoute.MAIN) {
         currentRoute = TweaksRoute.MAIN
+    }
+
+    if (currentRoute.needsRoot && rootState == null) {
+        RootCheckScreen { currentRoute = TweaksRoute.MAIN }
+        return
     }
 
     // Маршрутизатор
@@ -67,6 +79,21 @@ fun TweaksScreen() {
     }
 }
 
+/** Доки менеджер root чекає на відповідь, не стверджуємо, що доступу немає. */
+@Composable
+private fun RootCheckScreen(onBack: () -> Unit) {
+    val styles = infoCardStyles()
+    ConfigScreenLayout(title = stringResource(R.string.tweaks_title), styles = styles, onBack = onBack) {
+        StyledBlockCard(title = "", styles = styles) {
+            SettingsRow(
+                title = stringResource(R.string.root_check_title),
+                subtitle = stringResource(R.string.root_check_text),
+                styles = styles
+            )
+        }
+    }
+}
+
 @Composable
 fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
     val context = LocalContext.current
@@ -75,6 +102,8 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
 
     var runInBg by remember { mutableStateOf(isServiceRunning(context, TweaksService::class.java)) }
     var savedCount by remember { mutableIntStateOf(TweakPrefs.savedCount(prefs)) }
+    val scope = rememberCoroutineScope()
+    var isExporting by remember { mutableStateOf(false) }
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var runOnBoot by remember { mutableStateOf(prefs.getBoolean("run_on_boot", false)) }
 
@@ -184,6 +213,27 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                         styles = styles,
                         enabled = savedCount > 0
                     ) { showResetDialog = true }
+                }
+            }
+
+            item {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.diagnostics_section)) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.diagnostics_export),
+                        subtitle = stringResource(if (isExporting) R.string.diagnostics_collecting else R.string.diagnostics_export_subtitle),
+                        icon = Icons.Default.Share,
+                        styles = styles,
+                        enabled = !isExporting
+                    ) {
+                        isExporting = true
+                        scope.launch {
+                            runCatching { context.startActivity(DiagnosticsReport.shareIntent(context)) }.onFailure {
+                                if (it is CancellationException) throw it
+                                Toast.makeText(context, R.string.diagnostics_failed, Toast.LENGTH_LONG).show()
+                            }
+                            isExporting = false
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
             }

@@ -1,7 +1,7 @@
 // CpuConfigScreen.kt
 package com.craftforge.app.ui.screens
 
-import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.StringRes
@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import com.craftforge.app.R
 import com.craftforge.app.ui.theme.*
 import com.craftforge.app.util.FrequencyLimits
@@ -24,7 +25,6 @@ import com.craftforge.app.util.TweakPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 
@@ -41,7 +41,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val resources = LocalResources.current
     val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
-    val scope = tweakScope
 
     // ----------------------------
     // System state
@@ -86,10 +85,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var isEasEnabled by remember { mutableStateOf(false) }
     var currentSchedBoost by remember { mutableStateOf("0") }
     var currentMigrateDisplay by remember { mutableStateOf("—") }
-    var currentUpMigrate by remember { mutableStateOf("") }
-    var currentDownMigrate by remember { mutableStateOf("") }
     var currentInitTaskUtilDisplay by remember { mutableStateOf("—") }
-    var currentInitTaskUtilRaw by remember { mutableStateOf("") }
     var isAutoGroupEnabled by remember { mutableStateOf(false) }
     var currentCapacityMarginRaw by remember { mutableStateOf("") }
 
@@ -154,11 +150,32 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     /** Рушій позначає невизначене сталими словами: вони порівнюються в коді, тож перекладаємо лише тут. */
     fun known(value: String): String = if (value in UNKNOWN_FAMILIES) resources.getString(R.string.common_unknown) else value
 
-    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-
     suspend fun reportFailure(label: String, result: KernelControlEngine.WriteResult?) = withContext(Dispatchers.Main) {
         val reason = result?.reason ?: resources.getString(R.string.common_unknown)
         Toast.makeText(context, resources.getString(R.string.tweak_apply_failed, label, reason), Toast.LENGTH_LONG).show()
+    }
+
+    /** Запис у спільній черзі; після нього екран завжди показує те, що насправді є в ядрі. */
+    fun applyTweak(
+        label: String,
+        write: suspend () -> KernelControlEngine.WriteResult,
+        refresh: suspend () -> Unit,
+        save: SharedPreferences.Editor.() -> Unit
+    ) = launchTweak {
+        val result = write()
+        if (result.ok) prefs.edit { save() }
+        refresh()
+        if (!result.ok) reportFailure(label, result)
+    }
+
+    suspend fun reportLimited(label: String, realKHz: Long) = withContext(Dispatchers.Main) {
+        Toast.makeText(context, resources.getString(R.string.tweak_limited, label, khzLabel(realKHz)), Toast.LENGTH_LONG).show()
+    }
+
+    suspend fun refreshGovernors() {
+        clusters.forEach { clusterGov[it.id] = KernelControlEngine.readClusterGovernor(it) }
+        globalGovernorSelection = clusters.map { clusterGov[it.id].orEmpty() }.distinct().singleOrNull() ?: mixedText
+        refreshGovernorTunables()
     }
 
     fun clusterLabel(clusterId: Int, @StringRes parameter: Int): String =
@@ -169,7 +186,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         else -> NodeValues.findOption(raw, options) ?: resources.getString(R.string.common_custom_format, raw)
     }
 
-    fun displayFromRawMigrate(up: String, down: String): String = labelFor("$up $down", migrateLevels)
+    fun displayFromRawMigrate(up: String, down: String): String = labelFor("${NodeValues.collapse(up)} ${NodeValues.collapse(down)}", migrateLevels)
 
     fun clusterTierLabel(clusterId: Int): String {
         val maxByCluster = clusters.associate { cluster ->
@@ -195,7 +212,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(isRooted) {
         if (!isRooted) {
             isLoading = false
-            toast(resources.getString(R.string.common_root_locked_toast))
             return@LaunchedEffect
         }
 
@@ -306,10 +322,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
         isEasEnabled = snapshot.eas
         currentSchedBoost = snapshot.schedBoost
-        currentUpMigrate = snapshot.upMigrate
-        currentDownMigrate = snapshot.downMigrate
         currentMigrateDisplay = if (snapshot.upMigrate.isNotBlank() && snapshot.downMigrate.isNotBlank()) displayFromRawMigrate(snapshot.upMigrate, snapshot.downMigrate) else "—"
-        currentInitTaskUtilRaw = snapshot.initTaskUtil
         currentInitTaskUtilDisplay = if (snapshot.initTaskUtil.isNotBlank()) labelFor(snapshot.initTaskUtil, initUtilLevels) else "—"
         isAutoGroupEnabled = snapshot.autoGroup
         currentCapacityMarginRaw = snapshot.capacityMargin
@@ -385,22 +398,14 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     isRooted = true,
                     styles = styles,
                     onValueSelected = { selected ->
-                        val oldGovByCluster = clusters.associate { it.id to (clusterGov[it.id] ?: "") }
                         globalGovernorSelection = selected
                         clusters.forEach { clusterGov[it.id] = selected }
 
-                        scope.launch(Dispatchers.IO) {
-                            val results = KernelControlEngine.setAllClustersGovernor(clusters, selected)
-                            if (results.all { it.ok }) {
-                                val editor = prefs.edit()
-                                clusters.forEach { editor.putString("cluster_${it.id}_gov", selected) }
-                                editor.apply()
-                                refreshGovernorTunables()
-                            } else {
-                                oldGovByCluster.forEach { (id, value) -> clusterGov[id] = value }
-                                globalGovernorSelection = oldGovByCluster.values.distinct().singleOrNull() ?: mixedText
-                                reportFailure(resources.getString(R.string.cpu_governor_all), results.firstOrNull { !it.ok })
-                            }
+                        launchTweak {
+                            val failed = KernelControlEngine.setAllClustersGovernor(clusters, selected).firstOrNull { !it.ok }
+                            if (failed == null) prefs.edit { clusters.forEach { putString("cluster_${it.id}_gov", selected) } }
+                            refreshGovernors()
+                            if (failed != null) reportFailure(resources.getString(R.string.cpu_governor_all), failed)
                         }
                     }
                 )
@@ -427,20 +432,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         isRooted = true,
                         styles = styles,
                         onValueSelected = { selected ->
-                            val old = clusterGov[cid]
                             clusterGov[cid] = selected
-
-                            scope.launch(Dispatchers.IO) {
-                                val r = KernelControlEngine.setClusterGovernor(cluster, selected)
-                                if (r.ok) {
-                                    prefs.edit().putString("cluster_${cid}_gov", selected).apply()
-                                    globalGovernorSelection = clusters.map { clusterGov[it.id] ?: selected }.distinct().singleOrNull() ?: mixedText
-                                    refreshGovernorTunables()
-                                } else {
-                                    clusterGov[cid] = old ?: govValue
-                                    globalGovernorSelection = clusters.map { clusterGov[it.id] ?: "" }.distinct().singleOrNull() ?: mixedText
-                                    reportFailure(clusterLabel(cid, R.string.cpu_governor), r)
-                                }
+                            applyTweak(clusterLabel(cid, R.string.cpu_governor), { KernelControlEngine.setClusterGovernor(cluster, selected) }, { refreshGovernors() }) {
+                                putString("cluster_${cid}_gov", selected)
                             }
                         }
                     )
@@ -459,7 +453,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 val newMax = FrequencyLimits.fromLabel(selected, freqList, KHZ_PER_MHZ) ?: return@SettingsDropdownRow
                                 clusterMax[cid] = selected
 
-                                scope.launch(Dispatchers.IO) {
+                                launchTweak {
                                     val rs = KernelControlEngine.setClusterFreqSafe(cluster, newMaxKHz = newMax)
                                     val allOk = rs.isNotEmpty() && rs.all { it.ok }
                                     val newMinReal = KernelControlEngine.readClusterMinFreqKHz(cluster)
@@ -470,6 +464,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     clusterMax[cid] = khzLabel(newMaxReal)
                                     if (allOk) {
                                         TweakPrefs.saveFrequencyLimit(prefs, "cluster_${cid}_min_khz", "cluster_${cid}_max_khz", isMax = true, newMax)
+                                        if (rs.any { it.limited }) reportLimited(clusterLabel(cid, R.string.common_max_frequency), newMaxReal)
                                     } else {
                                         reportFailure(clusterLabel(cid, R.string.common_max_frequency), rs.firstOrNull { !it.ok })
                                     }
@@ -490,7 +485,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 val newMin = FrequencyLimits.fromLabel(selected, freqList, KHZ_PER_MHZ) ?: return@SettingsDropdownRow
                                 clusterMin[cid] = selected
 
-                                scope.launch(Dispatchers.IO) {
+                                launchTweak {
                                     val rs = KernelControlEngine.setClusterFreqSafe(cluster, newMinKHz = newMin)
                                     val allOk = rs.isNotEmpty() && rs.all { it.ok }
                                     val newMinReal = KernelControlEngine.readClusterMinFreqKHz(cluster)
@@ -501,6 +496,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     clusterMax[cid] = khzLabel(newMaxReal)
                                     if (allOk) {
                                         TweakPrefs.saveFrequencyLimit(prefs, "cluster_${cid}_min_khz", "cluster_${cid}_max_khz", isMax = false, newMin)
+                                        if (rs.any { it.limited }) reportLimited(clusterLabel(cid, R.string.common_min_frequency), newMinReal)
                                     } else {
                                         reportFailure(clusterLabel(cid, R.string.common_min_frequency), rs.firstOrNull { !it.ok })
                                     }
@@ -521,17 +517,12 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 checked = online,
                                 styles = styles,
                                 onCheckedChange = { enabled ->
-                                    val old = coreOnline[core.id] ?: online
                                     coreOnline[core.id] = enabled
-
-                                    scope.launch(Dispatchers.IO) {
-                                        val r = KernelControlEngine.setCoreOnline(core, enabled)
-                                        // Не зберігаємо: стан ядер свідомо діє лише до перезавантаження.
-                                        if (!r.ok) {
-                                            coreOnline[core.id] = old
-                                            reportFailure(resources.getString(R.string.cpu_core, core.id), r)
-                                        }
-                                    }
+                                    applyTweak(
+                                        resources.getString(R.string.cpu_core, core.id),
+                                        { KernelControlEngine.setCoreOnline(core, enabled) },
+                                        { coreOnline[core.id] = KernelControlEngine.readCoreOnline(core) }
+                                    ) { /* Не зберігаємо: стан ядер свідомо діє лише до перезавантаження. */ }
                                 }
                             )
                         }
@@ -555,16 +546,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             checked = isEasEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
-                                val old = isEasEnabled
                                 isEasEnabled = checked
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setEasEnabled(checked)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_eas_enable", if (checked) "1" else "0").apply()
-                                    } else {
-                                        isEasEnabled = old
-                                        reportFailure(resources.getString(R.string.cpu_eas), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_eas), { KernelControlEngine.setEasEnabled(checked) }, { isEasEnabled = KernelControlEngine.readEasEnabled() }) {
+                                    putString("saved_eas_enable", if (checked) "1" else "0")
                                 }
                             }
                         )
@@ -582,17 +566,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             styles = styles,
                             onValueSelected = { selected ->
                                 val raw = selected.substringBefore(" ").trim()
-                                val old = currentSchedBoost
                                 currentSchedBoost = raw
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setSchedBoost(raw)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_sched_boost", raw).apply()
-                                    } else {
-                                        currentSchedBoost = old
-                                        reportFailure(resources.getString(R.string.cpu_sched_boost), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_sched_boost), { KernelControlEngine.setSchedBoost(raw) }, { currentSchedBoost = KernelControlEngine.readSchedBoost() }) {
+                                    putString("saved_sched_boost", raw)
                                 }
                             }
                         )
@@ -615,25 +592,13 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 val up = parts[0]
                                 val down = parts[1]
 
-                                val oldUp = currentUpMigrate
-                                val oldDown = currentDownMigrate
-                                val oldDisplay = currentMigrateDisplay
-
-                                currentUpMigrate = up
-                                currentDownMigrate = down
                                 currentMigrateDisplay = displayFromRawMigrate(up, down)
 
-                                scope.launch(Dispatchers.IO) {
+                                launchTweak {
                                     val failed = KernelControlEngine.setMigrateThresholds(up, down).firstOrNull { !it.ok }
-
-                                    if (failed == null) {
-                                        prefs.edit().putString("saved_up_migrate", up).putString("saved_down_migrate", down).apply()
-                                    } else {
-                                        currentUpMigrate = oldUp
-                                        currentDownMigrate = oldDown
-                                        currentMigrateDisplay = oldDisplay
-                                        reportFailure(resources.getString(R.string.cpu_migrate), failed)
-                                    }
+                                    if (failed == null) prefs.edit { putString("saved_up_migrate", up); putString("saved_down_migrate", down) }
+                                    currentMigrateDisplay = displayFromRawMigrate(KernelControlEngine.readUpMigrate(), KernelControlEngine.readDownMigrate())
+                                    if (failed != null) reportFailure(resources.getString(R.string.cpu_migrate), failed)
                                 }
                             }
                         )
@@ -651,22 +616,13 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             styles = styles,
                             onValueSelected = { selected ->
                                 val raw = selected.substringBefore(" ").trim()
-                                val oldRaw = currentInitTaskUtilRaw
-                                val oldDisplay = currentInitTaskUtilDisplay
-
-                                currentInitTaskUtilRaw = raw
                                 currentInitTaskUtilDisplay = labelFor(raw, initUtilLevels)
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setInitTaskUtil(raw)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_init_task_util_raw", raw).apply()
-                                    } else {
-                                        currentInitTaskUtilRaw = oldRaw
-                                        currentInitTaskUtilDisplay = oldDisplay
-                                        reportFailure(resources.getString(R.string.cpu_init_util), r)
-                                    }
-                                }
+                                applyTweak(
+                                    resources.getString(R.string.cpu_init_util),
+                                    { KernelControlEngine.setInitTaskUtil(raw) },
+                                    { currentInitTaskUtilDisplay = labelFor(KernelControlEngine.readInitTaskUtil(), initUtilLevels) }
+                                ) { putString("saved_init_task_util_raw", raw) }
                             }
                         )
                         schedulerRowShown = true
@@ -680,17 +636,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             checked = isAutoGroupEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
-                                val old = isAutoGroupEnabled
                                 isAutoGroupEnabled = checked
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setAutoGroup(checked)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_autogroup", if (checked) "1" else "0").apply()
-                                    } else {
-                                        isAutoGroupEnabled = old
-                                        reportFailure(resources.getString(R.string.cpu_autogroup), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_autogroup), { KernelControlEngine.setAutoGroup(checked) }, { isAutoGroupEnabled = KernelControlEngine.readAutoGroup() }) {
+                                    putString("saved_autogroup", if (checked) "1" else "0")
                                 }
                             }
                         )
@@ -708,17 +657,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             styles = styles,
                             onValueSelected = { selected ->
                                 val raw = selected.substringBefore(" ").trim()
-                                val old = currentCapacityMarginRaw
                                 currentCapacityMarginRaw = raw
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setCapacityMargin(raw)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_capacity_margin", raw).apply()
-                                    } else {
-                                        currentCapacityMarginRaw = old
-                                        reportFailure(resources.getString(R.string.cpu_capacity_margin), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_capacity_margin), { KernelControlEngine.setCapacityMargin(raw) }, { currentCapacityMarginRaw = KernelControlEngine.readCapacityMarginUp() }) {
+                                    putString("saved_capacity_margin", raw)
                                 }
                             }
                         )
@@ -745,17 +687,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = true,
                             styles = styles,
                             onValueSelected = { selected ->
-                                val old = schedutilUpRate
                                 schedutilUpRate = selected
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setSchedutilUpRateUs(selected)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_schedutil_up_rate", selected).apply()
-                                    } else {
-                                        schedutilUpRate = old
-                                        reportFailure(resources.getString(R.string.cpu_schedutil_rate), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_schedutil_rate), { KernelControlEngine.setSchedutilUpRateUs(selected) }, { schedutilUpRate = KernelControlEngine.readSchedutilUpRateUs() }) {
+                                    putString("saved_schedutil_up_rate", selected)
                                 }
                             }
                         )
@@ -773,17 +708,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             styles = styles,
                             onValueSelected = { selected ->
                                 val khz = FrequencyLimits.fromLabel(selected, anyFreqList, KHZ_PER_MHZ)?.toString() ?: return@SettingsDropdownRow
-                                val old = interactiveHispeedFreqKHz
                                 interactiveHispeedFreqKHz = khz
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setInteractiveHispeedFreqKHz(khz)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_interactive_hispeed_khz", khz).apply()
-                                    } else {
-                                        interactiveHispeedFreqKHz = old
-                                        reportFailure(resources.getString(R.string.cpu_hispeed), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_hispeed), { KernelControlEngine.setInteractiveHispeedFreqKHz(khz) }, { interactiveHispeedFreqKHz = KernelControlEngine.readInteractiveHispeedFreqKHz() }) {
+                                    putString("saved_interactive_hispeed_khz", khz)
                                 }
                             }
                         )
@@ -798,17 +726,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             checked = isTouchBoostEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
-                                val old = isTouchBoostEnabled
                                 isTouchBoostEnabled = checked
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setTouchBoost(checked)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_touchboost", if (checked) "1" else "0").apply()
-                                    } else {
-                                        isTouchBoostEnabled = old
-                                        reportFailure(resources.getString(R.string.cpu_touchboost), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_touchboost), { KernelControlEngine.setTouchBoost(checked) }, { isTouchBoostEnabled = KernelControlEngine.readTouchBoost() }) {
+                                    putString("saved_touchboost", if (checked) "1" else "0")
                                 }
                             }
                         )
@@ -832,17 +753,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             checked = isMulticoreSavingEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
-                                val old = isMulticoreSavingEnabled
                                 isMulticoreSavingEnabled = checked
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setMulticorePowerSaving(checked)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_mc", if (checked) "1" else "0").apply()
-                                    } else {
-                                        isMulticoreSavingEnabled = old
-                                        reportFailure(resources.getString(R.string.cpu_mc_saving), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_mc_saving), { KernelControlEngine.setMulticorePowerSaving(checked) }, { isMulticoreSavingEnabled = KernelControlEngine.readMulticorePowerSaving() }) {
+                                    putString("saved_mc", if (checked) "1" else "0")
                                 }
                             }
                         )
@@ -857,17 +771,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             checked = isPowerCollapseEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
-                                val old = isPowerCollapseEnabled
                                 isPowerCollapseEnabled = checked
 
-                                scope.launch(Dispatchers.IO) {
-                                    val r = KernelControlEngine.setPowerCollapse(checked)
-                                    if (r.ok) {
-                                        prefs.edit().putString("saved_pc", if (checked) "1" else "0").apply()
-                                    } else {
-                                        isPowerCollapseEnabled = old
-                                        reportFailure(resources.getString(R.string.cpu_power_collapse), r)
-                                    }
+                                applyTweak(resources.getString(R.string.cpu_power_collapse), { KernelControlEngine.setPowerCollapse(checked) }, { isPowerCollapseEnabled = KernelControlEngine.readPowerCollapse() }) {
+                                    putString("saved_pc", if (checked) "1" else "0")
                                 }
                             }
                         )
@@ -886,17 +793,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         checked = isThermalEnabled,
                         styles = styles,
                         onCheckedChange = { enabled ->
-                            val old = isThermalEnabled
                             isThermalEnabled = enabled
 
-                            scope.launch(Dispatchers.IO) {
-                                val r = KernelControlEngine.setThermalEnabled(enabled)
-                                if (r.ok) {
-                                    prefs.edit().putString("saved_thermal", if (enabled) "1" else "0").apply()
-                                } else {
-                                    isThermalEnabled = old
-                                    reportFailure(resources.getString(R.string.cpu_thermal), r)
-                                }
+                            applyTweak(resources.getString(R.string.cpu_thermal), { KernelControlEngine.setThermalEnabled(enabled) }, { isThermalEnabled = KernelControlEngine.readThermalEnabled() }) {
+                                putString("saved_thermal", if (enabled) "1" else "0")
                             }
                         }
                     )

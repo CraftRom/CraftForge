@@ -55,6 +55,22 @@ object NodeValues {
         return options.firstOrNull { it == clean || it.substringBefore(" (").trim() == clean }
     }
 
+    /**
+     * На SoC із трьома кластерами пороги планувальника мають по значенню на кожен перехід (`95 85`).
+     * Одне вибране значення повторюємо стільки разів, скільки їх у вузлі.
+     */
+    fun broadcast(value: String, current: String?): String {
+        val columns = normalize(current.orEmpty()).split(' ')
+        return if (columns.size > 1 && columns.all { it.toLongOrNull() != null } && ' ' !in value.trim()) {
+            columns.joinToString(" ") { value.trim() }
+        } else {
+            value
+        }
+    }
+
+    /** Обернене до [broadcast]: `90 90` -> `90`, а різні значення лишаються як є. */
+    fun collapse(raw: String): String = normalize(raw).split(' ').distinct().singleOrNull() ?: normalize(raw)
+
     fun parseCpuList(raw: String): List<Int> = raw.trim()
         .split(Regex("[,\\s]+"))
         .flatMap { part ->

@@ -1,0 +1,159 @@
+package com.craftforge.app.util
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.content.FileProvider
+import com.craftforge.app.BuildConfig
+import com.craftforge.app.data.DeviceFacts
+import com.craftforge.app.data.GlInfoReader
+import com.craftforge.app.data.HiddenSettingsResolver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Текстовий звіт про вузли ядра цього пристрою. Назви вузлів у виробників різні, і без такого звіту
+ * підтримку нового SoC довелося б вгадувати.
+ *
+ * Збираємо лише явно перелічені шляхи. Серійного номера, IMEI, адрес, імені пристрою, облікових записів
+ * і списку застосунків серед них немає.
+ */
+class DiagnosticsReport internal constructor(private val root: String) {
+
+    /** Викликати поза головним потоком. */
+    fun build(context: Context): String = buildString {
+        val rom = DeviceFacts.detectRom(SystemProps::get)
+        section("CraftForge ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
+        appendLine("soc: ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}, board ${Build.BOARD}, hardware ${Build.HARDWARE}")
+        appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), patch ${Build.VERSION.SECURITY_PATCH}")
+        appendLine("rom: ${rom?.let { "${it.name} ${it.version}" } ?: "-"}, build ${Build.DISPLAY}")
+        appendLine("kernel: ${System.getProperty("os.version")}")
+        val gl = runCatching { GlInfoReader.read() }.getOrNull()
+        appendLine("gpu: ${gl?.let { "${it.renderer} | ${it.vendor} | ${it.version}" } ?: "-"}")
+
+        section("Saved tweaks")
+        val prefs = TweakPrefs.open(context)
+        TweakPrefs.saved(prefs).toSortedMap().forEach { (key, value) -> appendLine("$key = $value") }
+
+        section("Hidden settings")
+        HiddenSettingsResolver(context).resolve().forEach {
+            appendLine("${it.access} ${it.setting.id} ${it.component.flattenToShortString()}")
+        }
+
+        if (!RootManager.hasRoot()) {
+            section("Kernel nodes")
+            appendLine("no root access")
+            return@buildString
+        }
+        SECTIONS.forEach { (title, paths) ->
+            section(title)
+            appendLine(readNodes(paths))
+        }
+        section("Block devices")
+        appendLine(blockDevices())
+    }
+
+    /** `режим шлях = значення`. Час на вузол обмежено: читання деяких службових файлів може зависнути. */
+    private fun readNodes(patterns: List<String>): String {
+        val globs = patterns.joinToString(" ") { "$root$it" }
+        return output(
+            "for f in $globs; do [ -f \"\$f\" ] || continue; " +
+                "m=\$(stat -L -c %a \"\$f\"); " +
+                "v=\$(timeout 1 head -c $MAX_VALUE \"\$f\" 2>/dev/null | tr '\\n\\t' '; '); " +
+                "echo \"\$m \$f = \$v\"; done"
+        )
+    }
+
+    /** Який диск насправді зберігає /data: на різних пристроях це sda, sdc, mmcblk0 чи шар dm поверх них. */
+    private fun blockDevices(): String = output(
+        "grep ' /data ' $root/proc/mounts; " +
+            "echo \"userdata -> \$(readlink -f $root/dev/block/by-name/userdata)\"; " +
+            "for d in $root/sys/block/*; do n=\${d##*/}; case \$n in loop*|ram*) continue;; esac; " +
+            "echo \"\$n sectors=\$(cat \$d/size) removable=\$(cat \$d/removable) slaves=\$(ls \$d/slaves | tr '\\n' ' ')\"; done"
+    )
+
+    private fun output(command: String): String {
+        val result = RootManager.execRootIsolated("$command 2>/dev/null", SECTION_TIMEOUT_SEC)
+        return result.out.ifBlank { if (result.err == RootManager.ERR_TIMEOUT) "timeout" else "-" }.removeRootPrefix()
+    }
+
+    private fun String.removeRootPrefix() = if (root.isEmpty()) this else replace(root, "")
+
+    private fun StringBuilder.section(title: String) {
+        if (isNotEmpty()) appendLine()
+        appendLine("== $title ==")
+    }
+
+    companion object {
+        val default = DiagnosticsReport(root = "")
+
+        private const val MAX_VALUE = 600
+        private const val SECTION_TIMEOUT_SEC = 40L
+        private const val FILE_NAME = "craftforge-diagnostics.txt"
+
+        private const val CPU = "/sys/devices/system/cpu"
+        private const val KGSL = "/sys/class/kgsl/kgsl-3d0"
+
+        private val SECTIONS = listOf(
+            "CPU" to listOf(
+                "$CPU/possible", "$CPU/online", "$CPU/cpu[0-9]*/online", "$CPU/cpu[0-9]*/cpu_capacity",
+                "$CPU/cpufreq/policy*/related_cpus", "$CPU/cpufreq/policy*/cpuinfo_m*_freq",
+                "$CPU/cpufreq/policy*/scaling_*", "$CPU/cpufreq/policy*/*/*rate_limit_us",
+                "$CPU/cpufreq/policy*/*/hispeed*", "$CPU/cpufreq/boost"
+            ),
+            "Scheduler" to listOf(
+                "/proc/sys/kernel/sched_*", "/proc/sys/walt/*",
+                "/sys/module/msm_performance/parameters/*", "/sys/module/cpu_boost/parameters/*",
+                "/sys/module/cpu_input_boost/parameters/*", "/sys/module/msm_thermal/parameters/*"
+            ),
+            "GPU" to listOf(
+                "/sys/class/devfreq/*/governor", "/sys/class/devfreq/*/available_*",
+                "/sys/class/devfreq/*/*_freq",
+                "$KGSL/gpu_model", "$KGSL/gpu_busy_percentage", "$KGSL/*pwrlevel*", "$KGSL/idle_timer",
+                "$KGSL/devfreq/adrenoboost", "/sys/module/adreno_idler/parameters/*",
+                "/proc/gpufreq/*", "/proc/gpufreqv2/*", "/sys/kernel/gpu/*", "/sys/kernel/ged/hal/*",
+                "/sys/class/misc/mali0/device/*clock*", "/sys/class/misc/mali0/device/*freq*",
+                "/sys/class/misc/mali0/device/power_policy"
+            ),
+            "Storage queues" to listOf(
+                "/sys/block/sd*/queue/scheduler", "/sys/block/sd*/queue/read_ahead_kb", "/sys/block/sd*/queue/nr_requests",
+                "/sys/block/mmcblk*/queue/scheduler", "/sys/block/mmcblk*/queue/read_ahead_kb",
+                "/sys/block/mmcblk*/queue/nr_requests", "/sys/block/dm-*/queue/read_ahead_kb"
+            ),
+            "Memory" to listOf(
+                "/sys/block/zram0/comp_algorithm", "/sys/block/zram0/disksize", "/sys/block/zram0/mm_stat",
+                "/sys/block/zram0/backing_dev", "/proc/swaps", "/proc/meminfo", "/sys/kernel/mm/lru_gen/enabled",
+                "/proc/sys/vm/swappiness", "/proc/sys/vm/page-cluster", "/proc/sys/vm/vfs_cache_pressure",
+                "/proc/sys/vm/watermark_scale_factor", "/proc/sys/vm/dirty_*"
+            ),
+            "Network" to listOf(
+                "/proc/sys/net/ipv4/tcp_*congestion_control", "/proc/sys/net/ipv4/tcp_fastopen",
+                "/proc/sys/net/ipv4/tcp_ecn", "/proc/sys/net/ipv4/tcp_window_scaling"
+            ),
+            "Thermal" to listOf("/sys/class/thermal/thermal_zone*/type", "/sys/class/thermal/thermal_zone*/temp"),
+            "Battery" to listOf(
+                "/sys/class/power_supply/*/type", "/sys/class/power_supply/*/current_now",
+                "/sys/class/power_supply/*/voltage_now", "/sys/class/power_supply/*/charge_full*",
+                "/sys/class/power_supply/*/cycle_count"
+            )
+        )
+
+        /** Створює звіт і повертає намір, яким користувач сам обирає, куди його надіслати. */
+        suspend fun shareIntent(context: Context): Intent = withContext(Dispatchers.IO) {
+            val folder = File(context.cacheDir, "diagnostics").apply { mkdirs() }
+            val file = File(folder, FILE_NAME).apply { writeText(default.build(context)) }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            val send = Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .putExtra(Intent.EXTRA_SUBJECT, "CraftForge: ${Build.MODEL}")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // Дозвіл на читання система передає обраному застосунку саме через clipData.
+            send.clipData = ClipData.newRawUri("", uri)
+            Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+}

@@ -15,7 +15,9 @@ object RootManager {
         val code: Int,
         val out: String,
         val err: String,
-        val used: String? = null
+        val used: String? = null,
+        /** Ядро прийняло значення, але система зараз тримає жорсткішу межу (нагрів, енергозбереження). */
+        val limited: Boolean = false
     ) {
         val ok: Boolean get() = code == 0
     }
@@ -28,6 +30,7 @@ object RootManager {
     @Volatile
     private var lastSuFailureNanos: Long? = null
 
+    private val suLock = Any()
     private val shellLock = Any()
     private var shell: RootShell? = null
     private var persistentShellUnsupported = false
@@ -46,6 +49,9 @@ object RootManager {
     private const val SU_PROMPT_TIMEOUT_SEC = 30L
 
     private const val CACHE_LIMIT = 512
+
+    const val ERR_TIMEOUT = "timeout"
+    const val ERR_READBACK_MISMATCH = "readback_mismatch"
 
     private fun <K, V> cachePut(map: ConcurrentHashMap<K, V>, key: K, value: V) {
         if (map.size >= CACHE_LIMIT) map.clear()
@@ -98,7 +104,7 @@ object RootManager {
 
             if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
                 p.destroy()
-                return CmdResult(-1, "", "timeout", used = cmd.firstOrNull())
+                return CmdResult(-1, "", ERR_TIMEOUT, used = cmd.firstOrNull())
             }
             CmdResult(p.exitValue(), out(), err(), used = cmd.firstOrNull())
         } catch (t: Exception) {
@@ -118,23 +124,40 @@ object RootManager {
         }
     }
 
-    private fun testSu(suPath: String): Boolean {
+    private fun testSu(suPath: String): CmdResult {
         val r = runProcess(listOf(suPath, "-c", "id -u"), SU_PROMPT_TIMEOUT_SEC)
         val ok = r.ok && r.out.trim() == "0"
         Log.d(TAG, "testSu: $suPath -> ok=$ok code=${r.code} out='${r.out}' err='${r.err}'")
-        return ok
+        return if (r.ok && !ok) r.copy(code = -1) else r
     }
 
     /** Чи реально надано root (а не лише знайдено файл su). Може показати запит root-менеджера. */
-    fun hasRoot(): Boolean = resolveSu() != null
+    fun hasRoot(retryNow: Boolean = false): Boolean = resolveSu(retryNow) != null
 
-    @Synchronized
-    fun resolveSu(): String? {
+    /** Відомий результат останньої перевірки; null, якщо її ще не було або вона триває. Не блокує. */
+    val rootState: Boolean?
+        get() = if (cachedSu != null) true else if (lastSuFailureNanos != null) false else null
+
+    /**
+     * @param retryNow користувач просить перевірити ще раз, тож паузу після відмови пропускаємо. Відмова,
+     * отримана вже під час очікування цього виклику, рахується відповіддю: другий запит не показуємо.
+     */
+    fun resolveSu(retryNow: Boolean = false): String? {
+        val askedAt = System.nanoTime()
+        return synchronized(suLock) { findSu(askedAt, retryNow) }
+    }
+
+    private fun findSu(askedAt: Long, retryNow: Boolean): String? {
         cachedSu?.let { return it }
-        lastSuFailureNanos?.let { if (System.nanoTime() - it < SU_RETRY_NANOS) return null }
+        lastSuFailureNanos?.let { failedAt ->
+            if (if (retryNow) failedAt - askedAt >= 0 else System.nanoTime() - failedAt < SU_RETRY_NANOS) return null
+        }
 
         for (candidate in suCandidates) {
-            if (testSu(candidate)) {
+            val result = testSu(candidate)
+            // Запит без відповіді: інші шляхи ведуть до того самого менеджера і чекали б іще стільки ж.
+            if (result.err == ERR_TIMEOUT) break
+            if (result.ok) {
                 cachedSu = candidate
                 lastSuFailureNanos = null
                 // До отримання root недоступні вузли могли закешуватись як відсутні.
@@ -229,15 +252,12 @@ object RootManager {
             writableCache[path]?.let { return it }
         }
 
-        val file = File(path)
-        val directWritable = runCatching { file.exists() && file.canWrite() }.getOrDefault(false)
-        if (directWritable) {
-            cachePut(existsCache, path, true)
-            cachePut(writableCache, path, true)
-            return true
-        }
-
-        val r = execRoot("[ -w ${shQuote(path)} ] && echo 1 || echo 0")
+        // Для root `[ -w ]` істинне завжди, а sysfs однаково відхилить запис, якщо в режимі файлу немає
+        // жодного біта запису. Тому дивимося й на самі біти.
+        val quoted = shQuote(path)
+        val r = execRoot(
+            "[ -w $quoted ] && case \"\$(stat -L -c %A $quoted)\" in ??w*|?????w*|????????w*) echo 1;; *) echo 0;; esac || echo 0"
+        )
         val ok = r.out == "1"
         if (r.ok) {
             if (ok) cachePut(existsCache, path, true)
@@ -265,12 +285,18 @@ object RootManager {
      * Записує значення й перевіряє, що ядро його прийняло. Успіх визначає [NodeValues.matches],
      * бо більшість вузлів повертають значення в іншому форматі.
      */
-    fun writeNode(path: String, value: String, verify: Boolean = true, timeoutSec: Long = 12): CmdResult {
+    fun writeNode(
+        path: String,
+        value: String,
+        verify: Boolean = true,
+        timeoutSec: Long = 12,
+        skipIfSame: Boolean = true
+    ): CmdResult {
         if (!nodeExists(path)) {
             return CmdResult(-1, "", "node_missing", used = path)
         }
         val target = value.trim()
-        if (verify) {
+        if (verify && skipIfSame) {
             val before = readNode(path, forceRefresh = true)
             if (NodeValues.matches(target, before)) {
                 return CmdResult(0, before.orEmpty(), "noop_same_value", used = path)
@@ -288,10 +314,43 @@ object RootManager {
             CmdResult(
                 code = if (write.code != 0) write.code else -1,
                 out = after.orEmpty(),
-                err = write.err.ifBlank { "readback_mismatch" },
+                err = write.err.ifBlank { ERR_READBACK_MISMATCH },
                 used = path
             )
         }
+    }
+
+    /**
+     * Записує межу частоти. Вузол показує не наше значення, а підсумкове, з урахуванням меж від теплового
+     * захисту, тому «прийнято, але зараз діє жорсткіша межа» — це не відмова. З тієї ж причини запис не
+     * пропускається, коли значення збігається: збіг міг дати саме тепловий захист.
+     */
+    fun writeFrequency(write: FreqWrite, minPath: String, maxPath: String): CmdResult {
+        val result = writeNode(if (write.isMax) maxPath else minPath, write.value.toString(), skipIfSame = false)
+        if (result.err != ERR_READBACK_MISMATCH) return result
+        val actual = result.out.toLongOrNull() ?: return result
+        val otherLimit = readNode(if (write.isMax) minPath else maxPath, forceRefresh = true)?.toLongOrNull() ?: 0L
+        return if (FrequencyLimits.isHeldBySystem(write, actual, otherLimit)) {
+            result.copy(code = 0, err = "", limited = true)
+        } else {
+            result
+        }
+    }
+
+    /** Записує кілька вузлів одного твіка. Якщо один відмовив, повертає всім попередні значення. */
+    fun writeGroup(writes: List<Pair<String, String>>): List<CmdResult> {
+        val touched = mutableListOf<Pair<String, String>>()
+        val results = mutableListOf<CmdResult>()
+        for ((path, value) in writes) {
+            readNode(path, forceRefresh = true)?.let { touched += path to NodeValues.selected(it) }
+            val result = writeNode(path, value)
+            results += result
+            if (!result.ok) {
+                touched.asReversed().forEach { (node, original) -> writeNode(node, original) }
+                break
+            }
+        }
+        return results
     }
 
     fun readNodeViaRoot(cmdOrPath: String): String? {
