@@ -1,13 +1,9 @@
 package com.craftforge.app.ui.screens
 
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -23,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.ui.components.LevelRow
 import com.craftforge.app.ui.components.LoadingCards
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.RootRequiredCard
 import com.craftforge.app.ui.theme.SettingsDivider
@@ -86,9 +83,9 @@ private fun FeatureRow(feature: Feature, styles: InfoCardStyles) {
         styles = styles
     ) {
         val (icon, color, text) = when (feature.support) {
-            Support.AVAILABLE -> Triple(Icons.Default.CheckCircle, MaterialTheme.colorScheme.tertiary, R.string.common_supported)
-            Support.READ_ONLY -> Triple(Icons.Default.Lock, styles.mutedTextColor, R.string.common_locked)
-            Support.MISSING -> Triple(Icons.Default.RemoveCircleOutline, styles.mutedTextColor, R.string.common_not_supported)
+            Support.AVAILABLE -> Triple(AppIcons.Available, MaterialTheme.colorScheme.tertiary, R.string.common_supported)
+            Support.READ_ONLY -> Triple(AppIcons.Lock, styles.mutedTextColor, R.string.common_locked)
+            Support.MISSING -> Triple(AppIcons.Missing, styles.mutedTextColor, R.string.common_not_supported)
         }
         Icon(icon, contentDescription = stringResource(text), tint = color)
     }

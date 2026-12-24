@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -48,6 +46,7 @@ import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.components.LoadingCards
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.StyledBlockCard
@@ -134,7 +133,7 @@ internal fun SystemAppsList(
             if (!canChange) {
                 StyledBlockCard(title = "", styles = styles) {
                     SettingsNavigationRow(
-                        stringResource(R.string.apps_view_only), stringResource(R.string.apps_view_only_text), styles, Icons.Default.Lock, onClick = onAccess
+                        stringResource(R.string.apps_view_only), stringResource(R.string.apps_view_only_text), styles, AppIcons.Lock, onClick = onAccess
                     )
                 }
             }
@@ -163,7 +162,7 @@ internal fun SystemAppsList(
                     Text(item.name, style = MaterialTheme.typography.titleSmall, color = styles.titleTextColor)
                     Text(item.packageName, style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
                 }
-                if (item.isProtected) Icon(Icons.Default.Lock, stringResource(R.string.apps_protected), tint = styles.mutedTextColor)
+                if (item.isProtected) Icon(AppIcons.Lock, stringResource(R.string.apps_protected), tint = styles.mutedTextColor)
                 else if (item.state != AppState.ENABLED || busy == item.packageName) Text(
                     stringResource(if (busy == item.packageName) R.string.profile_applying else item.state.text()),
                     style = MaterialTheme.typography.labelMedium, color = styles.accentColor

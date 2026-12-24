@@ -81,6 +81,8 @@ fun CraftForgeApp(
                         HomeScreen(
                             live = deviceInfo.live,
                             onDetails = dropUnlessResumed { navController.navigate(DETAILS_ROUTE) },
+                            onTweaks = dropUnlessResumed { navController.navigate(TweaksRoute.MAIN.path) },
+                            onSystem = dropUnlessResumed { navController.navigate(TweaksRoute.SYSTEM.path) },
                             onAppearance = dropUnlessResumed { navController.navigate(APPEARANCE_ROUTE) },
                             onProfiles = dropUnlessResumed { navController.navigate(TweaksRoute.PROFILES.path) },
                             onAccess = dropUnlessResumed { navController.navigate(TweaksRoute.ACCESS.path) },
@@ -91,10 +93,12 @@ fun CraftForgeApp(
                     composable(UPDATE_ROUTE) { UpdateScreen(onBack = navController.back()) }
                     composable(APPEARANCE_ROUTE) { AppearanceScreen(appearance, onAppearance, onBack = navController.back()) }
                 }
-                navigation(startDestination = AppDestinations.TWEAKS.route, route = AppDestinations.TWEAKS.graph) {
-                    TweaksRoute.entries.forEach { route ->
-                        composable(route.path) { page ->
-                            TweakPage(route, onNavigate = { if (page.isResumed) navController.navigate(it.path) }, onBack = navController.back())
+                listOf(AppDestinations.TWEAKS, AppDestinations.SYSTEM).forEach { section ->
+                    navigation(startDestination = section.route, route = section.graph) {
+                        TweaksRoute.entries.filter { it.isSystem == (section == AppDestinations.SYSTEM) }.forEach { route ->
+                            composable(route.path) { page ->
+                                TweakPage(route, onNavigate = { if (page.isResumed) navController.navigate(it.path) }, onBack = navController.back())
+                            }
                         }
                     }
                 }

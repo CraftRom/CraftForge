@@ -12,12 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.TrendingFlat
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsDropdownRow
@@ -58,15 +53,15 @@ import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
 import com.craftforge.app.util.Verdict
 import com.craftforge.app.util.compare
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 private const val HEAT_NOTE_C = 5
 
@@ -155,7 +150,7 @@ fun MeasureScreen(onBack: () -> Unit) {
                     SettingsNavigationRow(
                         title = stringResource(R.string.measure_clear),
                         subtitle = stringResource(R.string.battery_clear_text),
-                        icon = Icons.Default.Delete,
+                        icon = AppIcons.Delete,
                         styles = styles
                     ) {
                         all = emptyList()
@@ -231,16 +226,16 @@ internal fun ComparisonCards(all: List<Measurement>, styles: InfoCardStyles = in
 
 @Composable
 private fun Caution(text: String, styles: InfoCardStyles) {
-    SettingsRow(title = text, subtitle = "", icon = Icons.Default.Warning, styles = styles)
+    SettingsRow(title = text, subtitle = "", icon = AppIcons.Warning, styles = styles)
     SettingsDivider(styles)
 }
 
 @Composable
 private fun DifferenceRow(item: Difference, styles: InfoCardStyles) {
     val (icon, color, verdict) = when (item.verdict) {
-        Verdict.BETTER -> Triple(Icons.Default.ThumbUp, MaterialTheme.colorScheme.tertiary, R.string.measure_better)
-        Verdict.WORSE -> Triple(Icons.Default.ThumbDown, MaterialTheme.colorScheme.error, R.string.measure_worse)
-        Verdict.SAME -> Triple(Icons.AutoMirrored.Filled.TrendingFlat, styles.mutedTextColor, R.string.measure_same)
+        Verdict.BETTER -> Triple(AppIcons.Better, MaterialTheme.colorScheme.tertiary, R.string.measure_better)
+        Verdict.WORSE -> Triple(AppIcons.Worse, MaterialTheme.colorScheme.error, R.string.measure_worse)
+        Verdict.SAME -> Triple(AppIcons.Same, styles.mutedTextColor, R.string.measure_same)
     }
     SettingsRow(
         title = stringResource(item.metric.title),

@@ -16,11 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -174,7 +169,7 @@ private fun ValueText(value: String, color: Color) {
 @Composable
 private fun LockedMark(styles: InfoCardStyles) {
     Icon(
-        imageVector = Icons.Default.Lock,
+        imageVector = AppIcons.Lock,
         contentDescription = stringResource(R.string.common_locked),
         tint = styles.mutedTextColor,
         modifier = Modifier.size(20.dp)
@@ -219,7 +214,7 @@ fun SettingsNavigationRow(
         modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            imageVector = AppIcons.Next,
             contentDescription = null,
             tint = styles.mutedTextColor.copy(alpha = if (enabled) 1f else DISABLED_ALPHA)
         )
@@ -269,7 +264,7 @@ fun SettingsDropdownRow(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ValueText(currentValue, styles.accentColor)
                         if (availableValues.isNotEmpty()) {
-                            Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = null, tint = styles.accentColor)
+                            Icon(imageVector = AppIcons.Dropdown, contentDescription = null, tint = styles.accentColor)
                         }
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -278,7 +273,7 @@ fun SettingsDropdownRow(
                             DropdownMenuItem(
                                 text = { Text(text = value) },
                                 trailingIcon = if (isCurrent) {
-                                    { Icon(Icons.Default.Check, contentDescription = null) }
+                                    { Icon(AppIcons.Check, contentDescription = null) }
                                 } else {
                                     null
                                 },
@@ -325,7 +320,7 @@ fun RootRequiredCard(styles: InfoCardStyles = infoCardStyles()) {
             title = stringResource(R.string.common_locked),
             subtitle = stringResource(R.string.common_root_required_text),
             styles = styles,
-            icon = Icons.Default.Lock
+            icon = AppIcons.Lock
         )
     }
 }

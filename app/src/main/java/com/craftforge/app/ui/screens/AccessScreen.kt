@@ -12,14 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeveloperMode
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.RemoveCircleOutline
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +32,7 @@ import com.craftforge.app.R
 import com.craftforge.app.shell.PrivilegeLevel
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
@@ -120,7 +113,7 @@ internal fun AccessCards(isRooted: Boolean, tool: RootTool?, shizuku: ShizukuSta
                 tool.code.isBlank() -> stringResource(R.string.access_root_by)
                 else -> stringResource(R.string.access_root_by_code, tool.code)
             },
-            icon = Icons.Default.AdminPanelSettings,
+            icon = AppIcons.Root,
             styles = styles
         )
         tool?.managers?.forEach { manager ->
@@ -144,7 +137,7 @@ internal fun AccessCards(isRooted: Boolean, tool: RootTool?, shizuku: ShizukuSta
                     ShizukuState.READY -> if (uid == 0) R.string.shizuku_ready_root else R.string.shizuku_ready_shell
                 }
             ),
-            icon = if (shizuku == ShizukuState.MISSING) Icons.Default.Download else Icons.Default.Terminal,
+            icon = if (shizuku == ShizukuState.MISSING) AppIcons.Download else AppIcons.Shizuku,
             styles = styles,
             onClick = onShizuku
         )
@@ -165,7 +158,7 @@ internal fun AccessCards(isRooted: Boolean, tool: RootTool?, shizuku: ShizukuSta
                 styles = styles
             ) {
                 Icon(
-                    if (isAvailable) Icons.Default.CheckCircle else Icons.Default.RemoveCircleOutline,
+                    if (isAvailable) AppIcons.Available else AppIcons.Missing,
                     contentDescription = stringResource(if (isAvailable) R.string.common_supported else R.string.common_unavailable),
                     tint = if (isAvailable) MaterialTheme.colorScheme.tertiary else styles.mutedTextColor
                 )
@@ -189,11 +182,11 @@ private fun ShizukuGuide(styles: InfoCardStyles) {
         }
         SettingsDivider(styles)
         SettingsNavigationRow(
-            stringResource(R.string.shizuku_manual), stringResource(R.string.shizuku_manual_text), styles, Icons.AutoMirrored.Filled.MenuBook
+            stringResource(R.string.shizuku_manual), stringResource(R.string.shizuku_manual_text), styles, AppIcons.Guide
         ) { openPage(context, SHIZUKU_MANUAL) }
         SettingsDivider(styles)
         SettingsNavigationRow(
-            stringResource(R.string.shizuku_developer), stringResource(R.string.shizuku_developer_text), styles, Icons.Default.DeveloperMode
+            stringResource(R.string.shizuku_developer), stringResource(R.string.shizuku_developer_text), styles, AppIcons.Developer
         ) {
             runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
                 .onFailure { Toast.makeText(context.applicationContext, R.string.common_unavailable, Toast.LENGTH_LONG).show() }

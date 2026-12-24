@@ -8,12 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,12 +34,13 @@ import com.craftforge.app.data.LiveStats
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
-import com.craftforge.app.update.Updater
 import com.craftforge.app.ui.components.InfoSectionCard
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SystemProps
@@ -59,7 +54,14 @@ private const val STATUS_REFRESH_MS = 2_000L
 
 @Composable
 fun HomeScreen(
-    live: State<LiveStats>, onDetails: () -> Unit, onAppearance: () -> Unit, onProfiles: () -> Unit, onAccess: () -> Unit, onUpdate: () -> Unit
+    live: State<LiveStats>,
+    onDetails: () -> Unit,
+    onTweaks: () -> Unit,
+    onSystem: () -> Unit,
+    onAppearance: () -> Unit,
+    onUpdate: () -> Unit,
+    onProfiles: () -> Unit,
+    onAccess: () -> Unit
 ) {
     val styles = infoCardStyles()
     val unknown = stringResource(R.string.common_unknown)
@@ -94,7 +96,7 @@ fun HomeScreen(
                 SettingsNavigationRow(
                     title = stringResource(R.string.info_root_access),
                     subtitle = if (status.root == false && shizuku == ShizukuState.READY) stringResource(R.string.home_shizuku) else stringResource(rootText(status.root)),
-                    icon = Icons.Default.AdminPanelSettings,
+                    icon = AppIcons.Root,
                     styles = styles,
                     onClick = onAccess
                 )
@@ -103,27 +105,42 @@ fun HomeScreen(
                     title = stringResource(R.string.home_profile, context.profileTitle(status.profile)),
                     subtitle = status.trigger?.let { stringResource(R.string.auto_active_now, stringResource(it)) }
                         ?: stringResource(if (status.isWatched) R.string.home_service_on else R.string.home_service_off, status.tweakCount),
-                    icon = Icons.Default.Tune,
+                    icon = AppIcons.Profiles,
                     styles = styles,
                     onClick = onProfiles
                 )
             }
         }
-        metric(R.string.info_cpu_temp, stats.cpuTemperature, ::celsius, "", heat, styles)
         item(key = "links") {
-            StyledBlockCard(title = "", styles = styles) {
+            StyledBlockCard(title = stringResource(R.string.home_sections), styles = styles) {
                 SettingsNavigationRow(
                     title = stringResource(R.string.detail_title),
                     subtitle = stringResource(R.string.detail_subtitle),
-                    icon = Icons.Default.PhoneAndroid,
+                    icon = AppIcons.Device,
                     styles = styles,
                     onClick = onDetails
                 )
                 SettingsDivider(styles)
                 SettingsNavigationRow(
+                    title = stringResource(R.string.tweaks_title),
+                    subtitle = stringResource(R.string.tweaks_subtitle),
+                    icon = AppIcons.Tweaks,
+                    styles = styles,
+                    onClick = onTweaks
+                )
+                SettingsDivider(styles)
+                SettingsNavigationRow(
+                    title = stringResource(R.string.system_title),
+                    subtitle = stringResource(R.string.system_subtitle),
+                    icon = AppIcons.System,
+                    styles = styles,
+                    onClick = onSystem
+                )
+                SettingsDivider(styles)
+                SettingsNavigationRow(
                     title = stringResource(R.string.appearance_title),
                     subtitle = stringResource(R.string.appearance_subtitle),
-                    icon = Icons.Default.Palette,
+                    icon = AppIcons.Appearance,
                     styles = styles,
                     onClick = onAppearance
                 )
@@ -132,12 +149,13 @@ fun HomeScreen(
                 SettingsNavigationRow(
                     title = stringResource(R.string.update_title),
                     subtitle = if (newer != null) stringResource(R.string.update_home_new, newer.tag) else stringResource(R.string.update_home, BuildConfig.VERSION_NAME),
-                    icon = Icons.Default.SystemUpdate,
+                    icon = AppIcons.Update,
                     styles = styles,
                     onClick = onUpdate
                 )
             }
         }
+        metric(R.string.info_cpu_temp, stats.cpuTemperature, ::celsius, "", heat, styles)
         item(key = "device") {
             InfoSectionCard(
                 title = stringResource(R.string.home_device),

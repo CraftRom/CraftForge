@@ -11,12 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +33,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.RootRequiredCard
 import com.craftforge.app.ui.theme.SettingsDivider
@@ -47,7 +43,6 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
@@ -194,10 +189,10 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 toExport = profile.name
                                 exporter.launch("CraftForge-${profile.name.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_")}.json")
                             }) {
-                                Icon(Icons.Default.SaveAlt, stringResource(R.string.profile_export_named, profile.name), tint = styles.accentColor)
+                                Icon(AppIcons.Share, stringResource(R.string.profile_export_named, profile.name), tint = styles.accentColor)
                             }
                             IconButton(onClick = { toDelete = profile }) {
-                                Icon(Icons.Default.Delete, stringResource(R.string.profile_delete_named, profile.name), tint = styles.mutedTextColor)
+                                Icon(AppIcons.Delete, stringResource(R.string.profile_delete_named, profile.name), tint = styles.mutedTextColor)
                             }
                         }
                     }
@@ -208,7 +203,7 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
                 SettingsNavigationRow(
                     title = stringResource(R.string.profile_save_current),
                     subtitle = if (saved.isEmpty()) stringResource(R.string.tweaks_reset_empty) else stringResource(R.string.profile_tweak_count, saved.size),
-                    icon = Icons.Default.Add,
+                    icon = AppIcons.Add,
                     styles = styles,
                     enabled = saved.isNotEmpty() && !isApplying
                 ) { showSaveDialog = true }
@@ -216,7 +211,7 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
                 SettingsNavigationRow(
                     title = stringResource(R.string.profile_import),
                     subtitle = stringResource(R.string.profile_import_subtitle),
-                    icon = Icons.Default.FileOpen,
+                    icon = AppIcons.Import,
                     styles = styles
                 ) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
             }
@@ -245,7 +240,7 @@ private fun ProfileRow(
     ) {
         Row {
             if (isActive) {
-                Icon(Icons.Default.Check, stringResource(R.string.profile_active), tint = styles.accentColor, modifier = Modifier.padding(12.dp))
+                Icon(AppIcons.Check, stringResource(R.string.profile_active), tint = styles.accentColor, modifier = Modifier.padding(12.dp))
             }
             actions()
         }

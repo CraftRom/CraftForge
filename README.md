@@ -1,9 +1,11 @@
+<img src="docs/logo.svg" width="112" alt="CraftForge logo">
+
 # CraftForge 🛠️
 
 ![Android](https://img.shields.io/badge/Android-12.0%2B-3DDC84?style=flat-square&logo=android)
-![Kotlin](https://img.shields.io/badge/Kotlin-1.9%2B-7F52FF?style=flat-square&logo=kotlin)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.3-7F52FF?style=flat-square&logo=kotlin)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-UI-4285F4?style=flat-square&logo=android)
-![Root Required](https://img.shields.io/badge/Root-Required-red?style=flat-square)
+![Root](https://img.shields.io/badge/Root-Kernel_tweaks_only-orange?style=flat-square)
 
 **CraftForge** is an advanced, modern Android system tweaking and kernel optimization tool...
 

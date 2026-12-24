@@ -66,7 +66,7 @@ class NavigationTest {
 
     @Test
     fun `each tab keeps its own screen and a second tap returns to its start`() {
-        tab("Твіки").performClick()
+        tab("Система").performClick()
         open("Без root")
         assertEquals(TweaksRoute.HIDDEN.path, route)
         tab("Головна").performClick()
@@ -74,10 +74,13 @@ class NavigationTest {
         assertEquals(AppDestinations.HOME.route, route)
         tab("Твіки").performClick()
         compose.waitForIdle()
-        assertEquals(TweaksRoute.HIDDEN.path, route)
-        tab("Твіки").performClick()
-        compose.waitForIdle()
         assertEquals(TweaksRoute.MAIN.path, route)
+        tab("Система").performClick()
+        compose.waitForIdle()
+        assertEquals(TweaksRoute.HIDDEN.path, route)
+        tab("Система").performClick()
+        compose.waitForIdle()
+        assertEquals(TweaksRoute.SYSTEM.path, route)
         back()
         assertEquals(AppDestinations.HOME.route, route)
     }
@@ -102,5 +105,21 @@ class NavigationTest {
         compose.waitForIdle()
         assertEquals(TweaksRoute.MAIN.path, route)
         compose.onNode(hasText("Системні твіки")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `every section can be opened from home`() {
+        for ((title, path, section) in listOf(
+            Triple("Системні твіки", TweaksRoute.MAIN.path, "Твіки"),
+            Triple("Приховані налаштування, застосунки, root і Shizuku", TweaksRoute.SYSTEM.path, "Система"),
+            Triple("Root-доступ", TweaksRoute.ACCESS.path, "Система"),
+            Triple("Програма та оновлення", UPDATE_ROUTE, "Головна")
+        )) {
+            open(title)
+            assertEquals(path, route)
+            tab(section).assertIsSelected()
+            back()
+            assertEquals(AppDestinations.HOME.route, route)
+        }
     }
 }

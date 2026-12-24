@@ -139,6 +139,8 @@ class Updater internal constructor(
                 _state.update { it.copy(step = UpdateStep.NONE) }
                 throw e
             } catch (e: Exception) {
+                // Після скасування запис у закритий сеанс теж завершується помилкою, але користувачеві вона не потрібна.
+                ensureActive()
                 Log.w(TAG, "Unable to update", e)
                 fail(e, UpdateProblem.INSTALL)
             }
