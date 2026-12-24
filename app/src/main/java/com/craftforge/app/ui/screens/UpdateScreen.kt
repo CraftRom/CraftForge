@@ -6,6 +6,14 @@ import android.provider.Settings
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -15,10 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +45,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.BuildConfig
 import com.craftforge.app.R
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsBadgeRow
 import com.craftforge.app.ui.theme.SettingsDivider
@@ -94,6 +99,7 @@ fun UpdateScreen(onBack: () -> Unit) {
                     if (updater.canInstall()) updater.downloadAndInstall(release) else askToInstall(context)
                 }
             )
+            DiagnosticsCard(styles)
             StyledBlockCard(title = stringResource(R.string.update_more), styles = styles) {
                 SettingsSwitchRow(
                     title = stringResource(R.string.update_auto),
@@ -105,11 +111,11 @@ fun UpdateScreen(onBack: () -> Unit) {
                     updater.isAutomatic = it
                 }
                 SettingsDivider(styles)
-                SettingsNavigationRow(stringResource(R.string.update_all), stringResource(R.string.update_all_text), styles, Icons.Default.History) {
+                SettingsNavigationRow(stringResource(R.string.update_all), stringResource(R.string.update_all_text), styles, AppIcons.History) {
                     openPage(context, "${Updater.PROJECT_PAGE}/releases")
                 }
                 SettingsDivider(styles)
-                SettingsNavigationRow(stringResource(R.string.update_source), Updater.PROJECT_PAGE.removePrefix("https://"), styles, Icons.Default.Code) {
+                SettingsNavigationRow(stringResource(R.string.update_source), Updater.PROJECT_PAGE.removePrefix("https://"), styles, AppIcons.Code) {
                     openPage(context, Updater.PROJECT_PAGE)
                 }
             }
@@ -138,7 +144,16 @@ internal fun UpdateCards(
     val info = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull() }
 
     StyledBlockCard(title = "", styles = styles) {
-        SettingsBadgeRow(stringResource(R.string.app_name), stringResource(R.string.update_installed), BuildConfig.VERSION_NAME, true, styles)
+        Row(Modifier.padding(16.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            Image(
+                painterResource(R.drawable.ic_logo), contentDescription = null,
+                Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(colorResource(R.color.brand)).padding(8.dp)
+            )
+            Column {
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = styles.titleTextColor)
+                Text(stringResource(R.string.update_home, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium, color = styles.mutedTextColor)
+            }
+        }
         SettingsDivider(styles)
         SettingsBadgeRow(stringResource(R.string.update_code), context.packageName, installed.toString(), true, styles)
         info?.let {
@@ -156,7 +171,7 @@ internal fun UpdateCards(
                 }
             ),
             subtitle = if (state.checkedAt > 0) stringResource(R.string.update_checked, time(state.checkedAt)) else stringResource(R.string.update_never),
-            icon = Icons.Default.Refresh,
+            icon = AppIcons.Refresh,
             enabled = !state.isChecking && state.step == UpdateStep.NONE,
             styles = styles,
             onClick = onCheck

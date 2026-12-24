@@ -3,16 +3,15 @@ package com.craftforge.app.ui.screens
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import com.craftforge.app.R
 import com.craftforge.app.ui.components.TrialBanner
 import com.craftforge.app.ui.theme.DeviceTheme
+import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.Feature
 import com.craftforge.app.util.FeatureGroup
@@ -64,9 +63,9 @@ class TrialUiTest {
     @Test
     fun `crash log opens and can be cleared`() {
         CrashLog.open(compose.activity).add("java.lang.IllegalStateException: boom")
-        compose.setContent { DeviceTheme { MainTweaksMenu(isRooted = false, onNavigate = {}) } }
+        compose.setContent { DeviceTheme { DiagnosticsCard(infoCardStyles()) } }
         val row = hasText("Журнал збоїв")
-        compose.waitUntil(10_000) { runCatching { compose.onNode(hasScrollAction()).performScrollToNode(row) }.isSuccess }
+        compose.waitUntil(10_000) { compose.waitForIdle(); compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(row).performClick()
         compose.onNodeWithText("java.lang.IllegalStateException: boom").assertExists()
         compose.onNodeWithText("Очистити").performClick()

@@ -14,7 +14,7 @@
     <string name="common_empty">Empty</string>
 
     <string name="tweaks_title">System Tweaks</string>
-    <string name="tweaks_service_section">Background Service</string>
+    <string name="tweaks_service_section">Service and safety</string>
     <string name="tweaks_run_background">Run in Background</string>
     <string name="tweaks_run_background_subtitle">Restores saved tweaks when the system changes them.</string>
     <string name="tweaks_apply_boot">Apply on Boot</string>
@@ -168,7 +168,6 @@
     <string name="home_board">Board</string>
     <string name="home_kernel">Kernel</string>
 
-    <string name="tweaks_saved_section">Saved Settings</string>
     <string name="tweaks_reset">Reset Saved Tweaks</string>
     <string name="tweaks_reset_count">Saved for apply on boot: %1$d</string>
     <string name="tweaks_reset_empty">Nothing is saved yet.</string>
@@ -667,7 +666,6 @@
     <string name="update_title">App and updates</string>
     <string name="update_home">Version %1$s</string>
     <string name="update_home_new">Version %1$s is available</string>
-    <string name="update_installed">Installed version</string>
     <string name="update_code">Build number</string>
     <string name="update_installed_at">Installed or updated</string>
     <string name="update_check">Check for updates</string>
@@ -771,6 +769,14 @@
     <string name="apps_view_only">View only</string>
     <string name="apps_view_only_text">To turn apps off, connect Shizuku or grant root.</string>
     <string name="apps_failed">%1$s was not changed: %2$s</string>
+    <string name="nav_system">System</string>
+    <string name="home_sections">Sections</string>
+    <string name="tweaks_subtitle">CPU, GPU, memory, network and profiles</string>
+    <string name="system_title">System</string>
+    <string name="system_subtitle">Hidden settings, apps, root and Shizuku</string>
+    <string name="system_access">Access</string>
+    <string name="system_apps">Apps</string>
+    <string name="profiles_title_section">Sets of settings</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">These settings need root access. Allow it in Magisk, KernelSU or APatch and reopen the screen.</string>
     <string name="tweaks_hidden_section">Hidden settings</string>

@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -28,12 +25,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.craftforge.app.R
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.components.BatteryChart
 import com.craftforge.app.ui.components.LoadingCards
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
@@ -96,7 +94,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                     SettingsNavigationRow(
                         title = stringResource(R.string.battery_service_off),
                         subtitle = stringResource(R.string.battery_service_off_text),
-                        icon = Icons.Default.PlayArrow,
+                        icon = AppIcons.Play,
                         styles = styles
                     ) {
                         TweaksService.start(app)
@@ -109,7 +107,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                     SettingsNavigationRow(
                         title = stringResource(R.string.battery_clear),
                         subtitle = stringResource(R.string.battery_clear_text),
-                        icon = Icons.Default.Delete,
+                        icon = AppIcons.Delete,
                         styles = styles
                     ) {
                         scope.launch {

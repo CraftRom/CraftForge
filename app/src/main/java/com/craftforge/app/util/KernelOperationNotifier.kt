@@ -47,7 +47,7 @@ object KernelOperationNotifier {
         if (!canNotify(context)) return
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_popup_sync)
+            .setSmallIcon(R.drawable.ic_logo)
             .setContentTitle(context.getString(R.string.zram_notification_title))
             .setContentText(text)
             .setOnlyAlertOnce(true)
@@ -62,7 +62,7 @@ object KernelOperationNotifier {
         if (!canNotify(context)) return
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(if (success) android.R.drawable.stat_sys_upload_done else android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_logo)
             .setContentTitle(context.getString(R.string.zram_notification_title))
             .setContentText(text)
             .setOnlyAlertOnce(true)
@@ -90,7 +90,7 @@ object KernelOperationNotifier {
         ensureChannel(context)
         val text = context.getString(message)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_logo)
             .setContentTitle(context.getString(title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))

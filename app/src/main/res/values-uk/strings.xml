@@ -12,7 +12,7 @@
     <string name="common_ready">Готово</string>
     <string name="common_empty">Порожньо</string>
     <string name="tweaks_title">Системні твіки</string>
-    <string name="tweaks_service_section">Фонова служба</string>
+    <string name="tweaks_service_section">Служба й безпека</string>
     <string name="tweaks_run_background">Працювати у фоні</string>
     <string name="tweaks_run_background_subtitle">Повертає збережені твіки, якщо система їх змінила.</string>
     <string name="tweaks_apply_boot">Застосовувати при старті</string>
@@ -133,7 +133,6 @@
     <string name="home_board">Плата</string>
     <string name="home_kernel">Ядро</string>
 
-    <string name="tweaks_saved_section">Збережені налаштування</string>
     <string name="tweaks_reset">Скинути збережені твіки</string>
     <string name="tweaks_reset_count">Збережено для автозастосування: %1$d</string>
     <string name="tweaks_reset_empty">Поки нічого не збережено.</string>
@@ -613,7 +612,6 @@
     <string name="update_title">Програма та оновлення</string>
     <string name="update_home">Версія %1$s</string>
     <string name="update_home_new">Доступна версія %1$s</string>
-    <string name="update_installed">Встановлена версія</string>
     <string name="update_code">Номер збірки</string>
     <string name="update_installed_at">Встановлено або оновлено</string>
     <string name="update_check">Перевірити оновлення</string>
@@ -717,6 +715,14 @@
     <string name="apps_view_only">Лише перегляд</string>
     <string name="apps_view_only_text">Щоб вимикати застосунки, підключіть Shizuku або надайте root.</string>
     <string name="apps_failed">%1$s не змінено: %2$s</string>
+    <string name="nav_system">Система</string>
+    <string name="home_sections">Розділи</string>
+    <string name="tweaks_subtitle">Процесор, графіка, пам\'ять, мережа та профілі</string>
+    <string name="system_title">Система</string>
+    <string name="system_subtitle">Приховані налаштування, застосунки, root і Shizuku</string>
+    <string name="system_access">Доступ</string>
+    <string name="system_apps">Застосунки</string>
+    <string name="profiles_title_section">Набори налаштувань</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>

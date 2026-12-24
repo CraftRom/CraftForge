@@ -22,11 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoMode
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -48,15 +43,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
-import androidx.core.content.edit
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.service.releaseAutoProfile
 import com.craftforge.app.shell.PrivilegeLevel
 import com.craftforge.app.shell.Privileged
-import com.craftforge.app.service.releaseAutoProfile
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.RootRequiredCard
 import com.craftforge.app.ui.theme.SettingsDivider
@@ -104,7 +100,7 @@ fun AutoActiveCard(active: AutoProfiles.Active, styles: InfoCardStyles) {
         SettingsRow(
             title = "$profile · " + stringResource(R.string.auto_active_now, stringResource(active.choice.trigger.label)),
             subtitle = stringResource(R.string.auto_active_subtitle),
-            icon = Icons.Default.AutoMode,
+            icon = AppIcons.AutoProfiles,
             styles = styles
         )
     }
@@ -177,7 +173,7 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
                 SettingsNavigationRow(
                     title = stringResource(R.string.auto_boot_hint),
                     subtitle = stringResource(R.string.auto_boot_hint_subtitle),
-                    icon = Icons.Default.RestartAlt,
+                    icon = AppIcons.Reset,
                     styles = styles
                 ) {
                     TweakPrefs.open(app).edit { putBoolean(BootGuard.KEY_RUN_ON_BOOT, true) }
@@ -216,7 +212,7 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
                 SettingsNavigationRow(
                     title = stringResource(R.string.auto_access),
                     subtitle = stringResource(R.string.auto_access_subtitle),
-                    icon = Icons.Default.Lock,
+                    icon = AppIcons.Lock,
                     styles = styles
                 ) {
                     tweakScope.launch {
@@ -241,7 +237,7 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
             SettingsNavigationRow(
                 title = stringResource(R.string.auto_app_add),
                 subtitle = stringResource(R.string.auto_app_add_subtitle),
-                icon = Icons.Default.Add,
+                icon = AppIcons.Add,
                 styles = styles
             ) { isAdding = true }
         }

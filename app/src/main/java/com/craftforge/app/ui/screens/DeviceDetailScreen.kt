@@ -15,14 +15,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryStd
-import androidx.compose.material.icons.filled.DeveloperBoard
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.SdStorage
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LeadingIconTab
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +45,7 @@ import com.craftforge.app.ui.components.LevelRow
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.components.MetricCard
 import com.craftforge.app.ui.components.fittedRange
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
@@ -61,13 +54,13 @@ import com.craftforge.app.util.PermissionManager
 import kotlinx.coroutines.launch
 
 enum class InfoTab(@param:StringRes val title: Int, val icon: ImageVector) {
-    OVERVIEW(R.string.detail_tab_overview, Icons.Default.PhoneAndroid),
-    SYSTEM(R.string.detail_tab_system, Icons.Default.Info),
-    CPU_GPU(R.string.detail_tab_cpu_gpu, Icons.Default.DeveloperBoard),
-    MEMORY(R.string.detail_tab_memory, Icons.Default.SdStorage),
-    BATTERY(R.string.detail_tab_battery, Icons.Default.BatteryStd),
-    DISPLAY(R.string.detail_tab_display, Icons.Default.PhotoCamera),
-    CONNECTIVITY(R.string.detail_tab_connectivity, Icons.Default.Wifi)
+    OVERVIEW(R.string.detail_tab_overview, AppIcons.Device),
+    SYSTEM(R.string.detail_tab_system, AppIcons.Info),
+    CPU_GPU(R.string.detail_tab_cpu_gpu, AppIcons.Cpu),
+    MEMORY(R.string.detail_tab_memory, AppIcons.Memory),
+    BATTERY(R.string.detail_tab_battery, AppIcons.Battery),
+    DISPLAY(R.string.detail_tab_display, AppIcons.Camera),
+    CONNECTIVITY(R.string.detail_tab_connectivity, AppIcons.Wifi)
 }
 
 @Composable

@@ -1,29 +1,9 @@
 package com.craftforge.app.ui.screens
 
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.AutoMode
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.BatteryAlert
-import androidx.compose.material.icons.filled.BatteryStd
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,25 +16,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.util.KernelControlEngine
-import com.craftforge.app.util.DiagnosticsReport
 import com.craftforge.app.util.RootManager
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.AutoProfiles
-import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.TweakTrial
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.util.BackgroundAccess
 import kotlinx.coroutines.flow.MutableStateFlow
-import java.text.DateFormat
-import java.util.Date
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
@@ -62,9 +33,12 @@ import com.craftforge.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class TweaksRoute(val needsRoot: Boolean = true) {
-    MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, HIDDEN(needsRoot = false), HIDDEN_ROOT, SUPPORT,
-    MEASURE(needsRoot = false), BATTERY(needsRoot = false), ACCESS, APPS(needsRoot = false)
+/** @param isSystem екран належить розділу «Система», а не «Твіки». */
+enum class TweaksRoute(val needsRoot: Boolean = true, val isSystem: Boolean = false) {
+    MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
+    MEASURE(needsRoot = false), BATTERY(needsRoot = false),
+    SYSTEM(needsRoot = false, isSystem = true), ACCESS(isSystem = true), HIDDEN(needsRoot = false, isSystem = true),
+    HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true)
 }
 
 private val NO_REVERTS = MutableStateFlow(0)
@@ -90,6 +64,7 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
     key(reverts) {
         when (route) {
             TweaksRoute.MAIN -> MainTweaksMenu(isRooted, onNavigate)
+            TweaksRoute.SYSTEM -> SystemMenu(onNavigate)
             TweaksRoute.PROFILES -> ProfilesScreen(isRooted, onBack)
             TweaksRoute.AUTO -> AutoProfilesScreen(isRooted, onBack)
             TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted, onBack)
@@ -140,7 +115,7 @@ private fun BackgroundLimitRow(isRooted: Boolean, styles: InfoCardStyles) {
     SettingsNavigationRow(
         title = stringResource(R.string.background_limited),
         subtitle = stringResource(if (isPrivileged) R.string.background_limited_root else R.string.background_limited_text),
-        icon = Icons.Default.BatteryAlert,
+        icon = AppIcons.BatteryLimit,
         styles = styles
     ) {
         scope.launch {
@@ -161,23 +136,10 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
 
     val runInBg by TweaksService.running.collectAsStateWithLifecycle()
     var savedCount by remember { mutableIntStateOf(TweakPrefs.savedCount(prefs)) }
-    val scope = rememberCoroutineScope()
-    var isExporting by remember { mutableStateOf(false) }
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var runOnBoot by remember { mutableStateOf(prefs.getBoolean("run_on_boot", false)) }
 
     var isTrialEnabled by remember { mutableStateOf(TweakTrial.default?.isEnabled != false) }
-    var crashes by remember { mutableStateOf<List<CrashLog.Crash>>(emptyList()) }
-    var showCrashes by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { crashes = withContext(Dispatchers.IO) { CrashLog.open(context).list() } }
-
-    if (showCrashes && crashes.isNotEmpty()) {
-        CrashDialog(crashes, onDismiss = { showCrashes = false }) {
-            showCrashes = false
-            crashes = emptyList()
-            scope.launch(Dispatchers.IO) { CrashLog.clear(context) }
-        }
-    }
 
     if (showResetDialog) {
         ResetTweaksDialog(
@@ -210,6 +172,63 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
             }
 
             item {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.profiles_title_section)) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.profiles_title),
+                        subtitle = stringResource(R.string.profiles_subtitle),
+                        icon = AppIcons.Profiles,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.PROFILES) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.auto_title),
+                        subtitle = stringResource(R.string.auto_subtitle),
+                        icon = AppIcons.AutoProfiles,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.AUTO) }
+                }
+            }
+
+            item {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.tweaks_kernel_profiles)) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.tweaks_cpu_config),
+                        subtitle = stringResource(R.string.tweaks_cpu_config_subtitle),
+                        icon = AppIcons.Cpu,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.CPU_CONFIG) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.tweaks_gpu_config),
+                        subtitle = stringResource(R.string.tweaks_gpu_config_subtitle),
+                        icon = AppIcons.Gpu,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.GPU_CONFIG) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.tweaks_io_config),
+                        subtitle = stringResource(R.string.tweaks_io_config_subtitle),
+                        icon = AppIcons.Storage,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.IO_CONFIG) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.tweaks_net_config),
+                        subtitle = stringResource(R.string.tweaks_net_config_subtitle),
+                        icon = AppIcons.Network,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.NET_CONFIG) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.support_title),
+                        subtitle = stringResource(R.string.support_subtitle),
+                        icon = AppIcons.Support,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.SUPPORT) }
+                }
+            }
+
+            item {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.tweaks_service_section)) {
                     SettingsSwitchRow(
                         title = stringResource(R.string.tweaks_run_background), subtitle = stringResource(R.string.tweaks_run_background_subtitle), checked = runInBg, styles = styles,
@@ -234,52 +253,14 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                             TweakTrial.default?.isEnabled = it
                         }
                     )
-                }
-            }
-
-            item {
-                StyledBlockCard(styles = styles, title = stringResource(R.string.tweaks_kernel_profiles)) {
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.profiles_title),
-                        subtitle = stringResource(R.string.profiles_subtitle),
-                        icon = Icons.Default.Tune,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.PROFILES) }
                     SettingsDivider(styles)
                     SettingsNavigationRow(
-                        title = stringResource(R.string.auto_title),
-                        subtitle = stringResource(R.string.auto_subtitle),
-                        icon = Icons.Default.AutoMode,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.AUTO) }
-                    SettingsDivider(styles)
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.tweaks_cpu_config),
-                        subtitle = stringResource(R.string.tweaks_cpu_config_subtitle),
-                        icon = Icons.Default.Memory,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.CPU_CONFIG) }
-                    SettingsDivider(styles)
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.tweaks_gpu_config),
-                        subtitle = stringResource(R.string.tweaks_gpu_config_subtitle),
-                        icon = Icons.Default.SportsEsports,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.GPU_CONFIG) }
-                    SettingsDivider(styles)
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.tweaks_io_config),
-                        subtitle = stringResource(R.string.tweaks_io_config_subtitle),
-                        icon = Icons.Default.Storage,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.IO_CONFIG) }
-                    SettingsDivider(styles)
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.tweaks_net_config),
-                        subtitle = stringResource(R.string.tweaks_net_config_subtitle),
-                        icon = Icons.Default.NetworkCheck,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.NET_CONFIG) }
+                        title = stringResource(R.string.tweaks_reset),
+                        subtitle = if (savedCount > 0) stringResource(R.string.tweaks_reset_count, savedCount) else stringResource(R.string.tweaks_reset_empty),
+                        icon = AppIcons.Reset,
+                        styles = styles,
+                        enabled = savedCount > 0
+                    ) { showResetDialog = true }
                 }
             }
 
@@ -288,126 +269,21 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                     SettingsNavigationRow(
                         title = stringResource(R.string.measure_title),
                         subtitle = stringResource(R.string.measure_subtitle),
-                        icon = Icons.Default.Speed,
+                        icon = AppIcons.Measure,
                         styles = styles
                     ) { onNavigate(TweaksRoute.MEASURE) }
                     SettingsDivider(styles)
                     SettingsNavigationRow(
                         title = stringResource(R.string.battery_history),
                         subtitle = stringResource(R.string.battery_history_subtitle),
-                        icon = Icons.Default.BatteryStd,
+                        icon = AppIcons.BatteryHistory,
                         styles = styles
                     ) { onNavigate(TweaksRoute.BATTERY) }
-                }
-            }
-
-            item {
-                StyledBlockCard(styles = styles, title = stringResource(R.string.tweaks_hidden_section)) {
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.tweaks_hidden),
-                        subtitle = stringResource(R.string.tweaks_hidden_subtitle),
-                        icon = Icons.Default.VisibilityOff,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.HIDDEN) }
-                    SettingsDivider(styles)
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.tweaks_hidden_root),
-                        subtitle = stringResource(R.string.tweaks_hidden_root_subtitle),
-                        icon = Icons.Default.AdminPanelSettings,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.HIDDEN_ROOT) }
-                    SettingsDivider(styles)
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.apps_title),
-                        subtitle = stringResource(R.string.apps_subtitle),
-                        icon = Icons.Default.Apps,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.APPS) }
-                    SettingsDivider(styles)
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.access_title),
-                        subtitle = stringResource(R.string.access_subtitle),
-                        icon = Icons.Default.Terminal,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.ACCESS) }
-                }
-            }
-
-            item {
-                StyledBlockCard(styles = styles, title = stringResource(R.string.tweaks_saved_section)) {
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.tweaks_reset),
-                        subtitle = if (savedCount > 0) stringResource(R.string.tweaks_reset_count, savedCount) else stringResource(R.string.tweaks_reset_empty),
-                        icon = Icons.Default.RestartAlt,
-                        styles = styles,
-                        enabled = savedCount > 0
-                    ) { showResetDialog = true }
-                }
-            }
-
-            item {
-                StyledBlockCard(styles = styles, title = stringResource(R.string.diagnostics_section)) {
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.support_title),
-                        subtitle = stringResource(R.string.support_subtitle),
-                        icon = Icons.Default.Checklist,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.SUPPORT) }
-                    SettingsDivider(styles)
-                    if (crashes.isNotEmpty()) {
-                        SettingsNavigationRow(
-                            title = stringResource(R.string.crash_title),
-                            subtitle = stringResource(R.string.crash_subtitle, crashes.size, crashTime(crashes.first())),
-                            icon = Icons.Default.BugReport,
-                            styles = styles
-                        ) { showCrashes = true }
-                        SettingsDivider(styles)
-                    }
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.diagnostics_export),
-                        subtitle = stringResource(if (isExporting) R.string.diagnostics_collecting else R.string.diagnostics_export_subtitle),
-                        icon = Icons.Default.Share,
-                        styles = styles,
-                        enabled = !isExporting
-                    ) {
-                        isExporting = true
-                        scope.launch {
-                            runCatching { context.startActivity(DiagnosticsReport.shareIntent(context)) }.onFailure {
-                                if (it is CancellationException) throw it
-                                Toast.makeText(context, R.string.diagnostics_failed, Toast.LENGTH_LONG).show()
-                            }
-                            isExporting = false
-                        }
-                    }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
-}
-
-private fun crashTime(crash: CrashLog.Crash): String =
-    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(crash.timeMs))
-
-@Composable
-private fun CrashDialog(crashes: List<CrashLog.Crash>, onDismiss: () -> Unit, onClear: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.crash_title)) },
-        text = {
-            SelectionContainer {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.crash_note))
-                    crashes.forEach { crash ->
-                        Text(crashTime(crash), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)
-                        Text(crash.text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
-        dismissButton = { TextButton(onClick = onClear) { Text(stringResource(R.string.crash_clear)) } }
-    )
 }
 
 @Composable
@@ -432,7 +308,7 @@ fun ConfigScreenLayout(title: String, styles: InfoCardStyles, onBack: () -> Unit
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = styles.titleTextColor)
+                    Icon(imageVector = AppIcons.Back, contentDescription = stringResource(R.string.common_back), tint = styles.titleTextColor)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
