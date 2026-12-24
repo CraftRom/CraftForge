@@ -22,6 +22,7 @@ class TweakPrefsTest {
             putString("saved_swappiness", "60")
             putString("cluster_4_max_khz", "1804800")
             putString("core_7_online", "0")
+            putString("saved_mc", "2")
             putBoolean(BootGuard.KEY_RUN_ON_BOOT, true)
         }
         assertEquals(2, TweakPrefs.savedCount(prefs))

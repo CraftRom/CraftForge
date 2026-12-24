@@ -16,7 +16,7 @@
     <string name="tweaks_title">System Tweaks</string>
     <string name="tweaks_service_section">Background Service</string>
     <string name="tweaks_run_background">Run in Background</string>
-    <string name="tweaks_run_background_subtitle">Keep optimizations active.</string>
+    <string name="tweaks_run_background_subtitle">Restores saved tweaks when the system changes them.</string>
     <string name="tweaks_apply_boot">Apply on Boot</string>
     <string name="tweaks_apply_boot_subtitle">Start service on device boot.</string>
     <string name="tweaks_kernel_profiles">Kernel Profiles (Root)</string>
@@ -37,8 +37,6 @@
 
     <string name="io_device_type">Storage Type</string>
     <string name="io_device_type_subtitle">Detected primary block device for queue tuning.</string>
-    <string name="io_device_ufs" translatable="false">UFS (sda)</string>
-    <string name="io_device_emmc" translatable="false">eMMC (mmcblk0)</string>
 
     <string name="io_scheduler_title">I/O Scheduler</string>
     <string name="io_scheduler_subtitle">Choose a scheduler tuned for responsiveness or throughput.</string>
@@ -145,6 +143,7 @@
     <string name="service_notification_nothing_saved">Running • no saved tweaks</string>
     <string name="service_notification_active_ok">Optimizations active • %1$d writes</string>
     <string name="service_notification_active_mixed">Optimizations active • %1$d OK / %2$d failed</string>
+    <string name="service_notification_watching">Watching tweaks: %1$d • restored: %2$d • not kept by the system: %3$d</string>
     <string name="service_notification_step_format" translatable="false">%1$s (%2$d/%3$d)</string>
 
     <string name="common_yes">Yes</string>
@@ -218,17 +217,12 @@
     <string name="cpu_capacity_margin">Capacity Margin (Up)</string>
     <string name="cpu_capacity_margin_subtitle">Headroom used when choosing a bigger core. Higher favours performance.</string>
     <string name="cpu_tunables_section">Governor tunables</string>
-    <string name="cpu_schedutil_rate">Schedutil Up Rate (µs)</string>
+    <string name="cpu_schedutil_rate">Frequency Up Rate Limit (µs)</string>
     <string name="cpu_schedutil_rate_subtitle">Minimum time between frequency increases. Lower reacts faster but uses more power.</string>
     <string name="cpu_hispeed">Interactive Hispeed Freq</string>
     <string name="cpu_hispeed_subtitle">Frequency the governor jumps to under load. Higher is faster and hotter.</string>
     <string name="cpu_touchboost" translatable="false">TouchBoost</string>
     <string name="cpu_touchboost_subtitle">Raises the frequency briefly on touch. Smoother UI, slightly more battery use.</string>
-    <string name="cpu_power_section">Power</string>
-    <string name="cpu_mc_saving">Multicore Power Saving</string>
-    <string name="cpu_mc_saving_subtitle">Keeps work on fewer cores. Saves battery but lowers peak performance.</string>
-    <string name="cpu_power_collapse" translatable="false">Power Collapse</string>
-    <string name="cpu_power_collapse_subtitle">Allows deeper CPU sleep states. Better standby, sometimes slower wake-up.</string>
     <string name="cpu_thermal_section">Thermal</string>
     <string name="cpu_thermal">Thermal throttling</string>
     <string name="cpu_thermal_subtitle">Lowers frequencies when the chip is hot. Turning it off is dangerous: the device may overheat or shut down.</string>
@@ -252,7 +246,7 @@
     <string name="gpu_screen_title">GPU Tuning</string>
     <string name="gpu_driver">GPU driver</string>
     <string name="gpu_unsupported">Unsupported GPU</string>
-    <string name="gpu_unsupported_subtitle">The kernel does not expose a GPU devfreq device, so it cannot be tuned.</string>
+    <string name="gpu_unsupported_subtitle">The kernel does not expose any known GPU controls, so it cannot be tuned.</string>
     <string name="gpu_searching">Looking for a supported GPU driver.</string>
     <string name="gpu_engine_section">Graphics Engine</string>
     <string name="gpu_governor">GPU Governor</string>
@@ -378,7 +372,7 @@
     <string name="info_gpu_vendor">GPU Vendor</string>
     <string name="info_opengl">OpenGL Version</string>
     <string name="info_vulkan">Vulkan Version</string>
-    <string name="info_ram_total">RAM Total</string>
+    <string name="info_ram_total">Available to System</string>
     <string name="info_ram_used">RAM Used</string>
     <string name="info_ram_free">RAM Free</string>
     <string name="info_ram_usage">RAM Usage</string>
@@ -491,6 +485,16 @@
     <string name="diagnostics_export_subtitle">A text file about the kernel of this phone, without personal data. Helps add support for it.</string>
     <string name="diagnostics_collecting">Collecting data…</string>
     <string name="diagnostics_failed">Could not create the report.</string>
+    <string name="info_custom_name">Custom Name</string>
+    <string name="info_core_models">Core Models</string>
+    <string name="info_gpu_clock">GPU Clock</string>
+    <string name="info_gpu_load">GPU Load</string>
+    <string name="info_ram_installed">Installed RAM</string>
+    <string name="info_storage_type">Storage Type</string>
+    <string name="info_sec_lenses">Lenses</string>
+    <string name="info_sec_sensors">Sensors</string>
+    <string name="info_battery_design">Design Capacity</string>
+    <string name="info_battery_full">Full Capacity Now</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">These settings need root access. Allow it in Magisk, KernelSU or APatch and reopen the screen.</string>
     <string name="tweaks_hidden_section">Hidden settings</string>

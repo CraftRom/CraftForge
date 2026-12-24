@@ -71,6 +71,12 @@ object NodeValues {
     /** Обернене до [broadcast]: `90 90` -> `90`, а різні значення лишаються як є. */
     fun collapse(raw: String): String = normalize(raw).split(' ').distinct().singleOrNull() ?: normalize(raw)
 
+    fun leadingColumns(raw: String, count: Int): String = normalize(raw).split(' ').take(count).joinToString(" ")
+
+    /** Чи дорівнюють перші [count] стовпчиків [actual] записаному; одне значення стосується їх усіх. */
+    fun leadingColumnsMatch(written: String, actual: String, count: Int): Boolean =
+        leadingColumns(broadcast(written, actual), count) == leadingColumns(actual, count)
+
     fun parseCpuList(raw: String): List<Int> = raw.trim()
         .split(Regex("[,\\s]+"))
         .flatMap { part ->

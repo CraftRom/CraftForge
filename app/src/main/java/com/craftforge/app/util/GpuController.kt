@@ -4,17 +4,32 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** GPU через devfreq: Adreno (kgsl) або будь-який інший драйвер, наприклад Mali. */
-data class GpuDevice(val devfreqPath: String, val kgslPath: String?) {
-    val isAdreno: Boolean get() = kgslPath != null
-    val governorPath get() = "$devfreqPath/governor"
-    val adrenoBoostPath get() = "$devfreqPath/adrenoboost"
-    val idleTimerPath get() = "$kgslPath/idle_timer"
-}
+/**
+ * Вузли керування GPU. У кожного виробника вони свої; шляхи й формат звірено з кодом драйверів:
+ * kgsl (Qualcomm), mali pixel (Google Tensor), mali exynos (Samsung), ged (MediaTek).
+ */
+data class GpuDevice(
+    val driver: String,
+    val path: String,
+    val governorPath: String? = null,
+    val governorsPath: String? = null,
+    val frequenciesPaths: List<String>,
+    val minPath: String? = null,
+    val maxPath: String,
+    /** null — визначити за порядком величин у таблиці. */
+    val unitsPerMhz: Long? = null,
+    /** Межа задається не частотою, а номером рядка таблиці, де 0 — найвища частота. */
+    val limitIsIndex: Boolean = false,
+    val adrenoBoostPath: String? = null,
+    val adrenoIdlerPath: String? = null,
+    val idleTimerPath: String? = null,
+    val loadPath: String? = null,
+    val clockPath: String? = null
+)
 
 data class GpuState(
     val device: GpuDevice,
-    val governor: String,
+    val governor: String?,
     val governors: List<String>,
     val frequencies: List<Long>,
     val unitsPerMhz: Long,
@@ -25,102 +40,241 @@ data class GpuState(
     val idleTimerMs: String?
 )
 
-object GpuController {
-    const val ADRENO_IDLER_PATH = "/sys/module/adreno_idler/parameters/adreno_idler_active"
+data class GpuLoad(val mhz: Int?, val percent: Int?)
 
-    private const val KGSL_PATH = "/sys/class/kgsl/kgsl-3d0"
-    private const val DEVFREQ_ROOT = "/sys/class/devfreq"
+class GpuController internal constructor(private val root: String) {
 
-    private val GPU_NAME = Regex("gpu|mali|kgsl|pvr", RegexOption.IGNORE_CASE)
-    private val NOT_GPU_CORE = Regex("bw|bus|ddr|llcc|l3|memlat|cci", RegexOption.IGNORE_CASE)
+    fun detect(): GpuDevice? = kgsl() ?: pixel() ?: exynos() ?: mediatek() ?: devfreq()
 
-    /**
-     * Серед devfreq-пристроїв є шини пам'яті GPU (`soc:qcom,gpubw`, `kgsl-busmon`): їхні
-     * governor-и та частоти не мають стосунку до самого GPU.
-     */
-    fun isGpuCoreDevice(name: String): Boolean =
-        GPU_NAME.containsMatchIn(name) && !NOT_GPU_CORE.containsMatchIn(name)
+    private fun kgsl(): GpuDevice? {
+        val base = "$root/sys/class/kgsl/kgsl-3d0"
+        if (!RootManager.nodeExists("$base/devfreq/governor")) return null
+        return devfreqDevice("Adreno", "$base/devfreq").copy(
+            adrenoBoostPath = "$base/devfreq/adrenoboost",
+            adrenoIdlerPath = "$root/sys/module/adreno_idler/parameters/adreno_idler_active",
+            idleTimerPath = "$base/idle_timer",
+            loadPath = "$base/gpu_busy_percentage",
+            clockPath = "$base/gpuclk"
+        )
+    }
 
-    private fun detect(): GpuDevice? {
-        if (RootManager.nodeExists("$KGSL_PATH/devfreq/governor")) {
-            return GpuDevice("$KGSL_PATH/devfreq", KGSL_PATH)
-        }
-        val name = RootManager.execRoot("ls $DEVFREQ_ROOT").out
+    private fun pixel(): GpuDevice? {
+        val base = "$root/sys/class/misc/mali0/device"
+        if (!RootManager.nodeExists("$base/scaling_max_freq")) return null
+        return GpuDevice(
+            driver = "Mali (Tensor)",
+            path = base,
+            governorPath = "$base/governor",
+            governorsPath = "$base/available_governors",
+            frequenciesPaths = listOf("$base/available_frequencies"),
+            minPath = "$base/scaling_min_freq",
+            maxPath = "$base/scaling_max_freq",
+            unitsPerMhz = 1_000L,
+            loadPath = "$base/utilization",
+            clockPath = "$base/cur_freq"
+        )
+    }
+
+    private fun exynos(): GpuDevice? {
+        val base = "$root/sys/kernel/gpu"
+        if (!RootManager.nodeExists("$base/gpu_max_clock")) return null
+        return GpuDevice(
+            driver = "Exynos",
+            path = base,
+            governorPath = "$base/gpu_governor",
+            governorsPath = "$base/gpu_available_governor",
+            frequenciesPaths = listOf("$base/gpu_freq_table"),
+            minPath = "$base/gpu_min_clock",
+            maxPath = "$base/gpu_max_clock",
+            unitsPerMhz = 1L,
+            loadPath = "$base/gpu_busy",
+            clockPath = "$base/gpu_clock"
+        )
+    }
+
+    /** Нижньої межі драйвер ged не має: `custom_boost_gpu_freq` лише тимчасово підсилює GPU. */
+    private fun mediatek(): GpuDevice? {
+        val base = "$root/sys/kernel/ged/hal"
+        if (!RootManager.nodeExists("$base/custom_upbound_gpu_freq")) return null
+        return GpuDevice(
+            driver = "MediaTek GED",
+            path = base,
+            // На чипах із двома шинами живлення частоту задає таблиця STACK, а не GPU.
+            frequenciesPaths = listOf(
+                "$root/proc/gpufreqv2/stack_working_opp_table",
+                "$root/proc/gpufreqv2/gpu_working_opp_table",
+                "$root/proc/gpufreq/gpufreq_opp_dump"
+            ),
+            maxPath = "$base/custom_upbound_gpu_freq",
+            unitsPerMhz = 1_000L,
+            limitIsIndex = true,
+            loadPath = "$base/gpu_utilization",
+            clockPath = "$base/current_freqency"
+        )
+    }
+
+    private fun devfreq(): GpuDevice? {
+        val folder = "$root/sys/class/devfreq"
+        val name = RootManager.execRoot("ls ${RootManager.shellQuote(folder)}").out
             .lineSequence()
             .map { it.trim() }
             .firstOrNull(::isGpuCoreDevice)
             ?: return null
-        return GpuDevice("$DEVFREQ_ROOT/$name", kgslPath = null)
+        return devfreqDevice("devfreq", "$folder/$name")
     }
+
+    private fun devfreqDevice(driver: String, base: String) = GpuDevice(
+        driver = driver,
+        path = base,
+        governorPath = "$base/governor",
+        governorsPath = "$base/available_governors",
+        frequenciesPaths = listOf("$base/available_frequencies"),
+        minPath = "$base/min_freq",
+        maxPath = "$base/max_freq",
+        clockPath = "$base/cur_freq"
+    )
+
+    /** Частоти в порядку таблиці ядра: для MediaTek номер рядка і є значенням межі. */
+    private fun frequencyTable(device: GpuDevice): List<Long> = device.frequenciesPaths.firstNotNullOfOrNull { path ->
+        parseFrequencies(RootManager.readNode(path).orEmpty(), device.limitIsIndex).takeIf { it.isNotEmpty() }
+    }.orEmpty()
+
+    private fun optional(path: String?): String? = path?.let { RootManager.readNode(it) }
 
     suspend fun read(): GpuState? = withContext(Dispatchers.IO) {
         val device = detect() ?: return@withContext null
-        val base = device.devfreqPath
-        val governor = RootManager.readNode(device.governorPath) ?: return@withContext null
-        val frequencies = RootManager.readNode("$base/available_frequencies").orEmpty()
-            .let(NodeValues::options)
-            .mapNotNull { it.toLongOrNull() }
-            .distinct()
-            .sorted()
+        val table = frequencyTable(device)
+        val governor = optional(device.governorPath)
+        if (governor == null && table.isEmpty()) return@withContext null
+        val limit = readLong(device.maxPath)
 
         GpuState(
             device = device,
             governor = governor,
-            governors = NodeValues.options(RootManager.readNode("$base/available_governors").orEmpty()),
-            frequencies = frequencies,
-            unitsPerMhz = FrequencyLimits.devfreqUnitsPerMhz(frequencies),
-            minFreq = readLong("$base/min_freq"),
-            maxFreq = readLong("$base/max_freq"),
-            adrenoBoost = if (device.isAdreno) RootManager.readNode(device.adrenoBoostPath) else null,
-            adrenoIdler = if (device.isAdreno) NodeValues.toBooleanOrNull(RootManager.readNode(ADRENO_IDLER_PATH)) else null,
-            idleTimerMs = if (device.isAdreno) RootManager.readNode(device.idleTimerPath) else null
+            governors = NodeValues.options(optional(device.governorsPath).orEmpty()),
+            frequencies = table.distinct().sorted(),
+            unitsPerMhz = device.unitsPerMhz ?: FrequencyLimits.devfreqUnitsPerMhz(table),
+            minFreq = device.minPath?.let(::readLong) ?: 0L,
+            maxFreq = if (device.limitIsIndex) table.getOrNull(limit.toInt()) ?: 0L else limit,
+            adrenoBoost = optional(device.adrenoBoostPath),
+            adrenoIdler = NodeValues.toBooleanOrNull(optional(device.adrenoIdlerPath)),
+            idleTimerMs = optional(device.idleTimerPath)
+        )
+    }
+
+    /** Поточна частота й завантаження; що драйвер не повідомляє, те null. */
+    fun readLoad(device: GpuDevice): GpuLoad {
+        val values = RootManager.readNodes(listOfNotNull(device.loadPath, device.clockPath))
+        fun numbers(path: String?) = NUMBER.findAll(values[path].orEmpty()).mapNotNull { it.value.toLongOrNull() }.toList()
+        // `current_freqency` у MediaTek — це «номер частота».
+        val clock = numbers(device.clockPath).let { if (device.limitIsIndex) it.getOrNull(1) else it.firstOrNull() }
+        val units = device.unitsPerMhz ?: FrequencyLimits.devfreqUnitsPerMhz(listOfNotNull(clock))
+        return GpuLoad(
+            mhz = clock?.takeIf { it > 0 }?.let { (it / units).toInt() },
+            percent = numbers(device.loadPath).firstOrNull()?.toInt()?.takeIf { it in 0..100 }
         )
     }
 
     suspend fun setFrequencies(device: GpuDevice, newMin: Long? = null, newMax: Long? = null): List<RootManager.CmdResult> =
         withContext(Dispatchers.IO) {
-            val minPath = "${device.devfreqPath}/min_freq"
-            val maxPath = "${device.devfreqPath}/max_freq"
+            if (device.limitIsIndex) return@withContext listOfNotNull(newMax?.let { setMaxByIndex(device, it) })
+            val minPath = device.minPath ?: return@withContext emptyList()
             RootManager.invalidateNodeCache(minPath)
-            RootManager.invalidateNodeCache(maxPath)
-            FrequencyLimits.plan(readLong(minPath), readLong(maxPath), newMin, newMax).map { write ->
-                RootManager.writeFrequency(write, minPath, maxPath)
+            RootManager.invalidateNodeCache(device.maxPath)
+            FrequencyLimits.plan(readLong(minPath), readLong(device.maxPath), newMin, newMax).map { write ->
+                RootManager.writeFrequency(write, minPath, device.maxPath)
             }
         }
+
+    private fun setMaxByIndex(device: GpuDevice, frequency: Long): RootManager.CmdResult {
+        val index = frequencyTable(device).indexOf(frequency)
+        if (index < 0) return RootManager.CmdResult(-1, "", "unknown_frequency", used = device.maxPath)
+        return RootManager.writeNode(device.maxPath, index.toString())
+    }
+
+    private class Saved(val governor: String?, val min: Long?, val max: Long?, val nodes: List<Pair<String, String>>)
+
+    private fun saved(prefs: SharedPreferences, state: GpuState): Saved {
+        fun value(key: String) = prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() }
+        // Раніше зберігалися округлені до МГц значення; повертаємо їх до точних із таблиці ядра.
+        fun frequency(key: String): Long? = value(key)?.toLongOrNull()?.let { saved ->
+            FrequencyLimits.fromLabel(FrequencyLimits.label(saved, state.unitsPerMhz), state.frequencies, state.unitsPerMhz) ?: saved
+        }
+
+        val device = state.device
+        return Saved(
+            governor = value(KEY_GOVERNOR).takeIf { device.governorPath != null },
+            min = frequency(KEY_MIN).takeIf { device.minPath != null },
+            max = frequency(KEY_MAX),
+            nodes = listOf(
+                device.adrenoBoostPath to value(KEY_BOOST),
+                device.adrenoIdlerPath to value(KEY_IDLER),
+                device.idleTimerPath to value(KEY_IDLE_TIMER)
+            ).mapNotNull { (path, saved) -> if (path != null && saved != null) path to saved else null }
+        )
+    }
 
     /** Повертає результати лише тих записів, для яких є збережене значення. */
     suspend fun applySaved(prefs: SharedPreferences): List<RootManager.CmdResult> = withContext(Dispatchers.IO) {
-        fun saved(key: String) = prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() }
-
-        val governor = saved("saved_gpu_governor")
-        val boost = saved("saved_adrenoboost")
-        val idler = saved("saved_adreno_idler")
-        val idleTimer = saved("saved_gpu_idle_timer")
-        val state = read()
-        // Раніше зберігалися округлені до МГц значення; повертаємо їх до точних із таблиці ядра.
-        fun savedFrequency(key: String): Long? = saved(key)?.toLongOrNull()?.let { value ->
-            state ?: return@let null
-            val label = FrequencyLimits.label(value, state.unitsPerMhz)
-            FrequencyLimits.fromLabel(label, state.frequencies, state.unitsPerMhz) ?: value
-        }
-
-        state ?: return@withContext emptyList()
+        val state = read() ?: return@withContext emptyList()
+        val saved = saved(prefs, state)
         buildList {
-            governor?.let { add(RootManager.writeNode(state.device.governorPath, it)) }
-            addAll(
-                setFrequencies(
-                    state.device,
-                    newMin = savedFrequency("saved_gpu_min_freq"),
-                    newMax = savedFrequency("saved_gpu_max_freq")
-                )
-            )
-            if (state.device.isAdreno) {
-                boost?.let { add(RootManager.writeNode(state.device.adrenoBoostPath, it)) }
-                idler?.let { add(RootManager.writeNode(ADRENO_IDLER_PATH, it)) }
-                idleTimer?.let { add(RootManager.writeNode(state.device.idleTimerPath, it)) }
-            }
+            saved.governor?.let { add(RootManager.writeNode(state.device.governorPath!!, it)) }
+            addAll(setFrequencies(state.device, newMin = saved.min, newMax = saved.max))
+            saved.nodes.forEach { (path, value) -> add(RootManager.writeNode(path, value)) }
+        }
+    }
+
+    /** Вузли, за якими стежить служба. */
+    suspend fun savedTargets(prefs: SharedPreferences): List<NodeTarget> = withContext(Dispatchers.IO) {
+        if (KEYS.none(prefs::contains)) return@withContext emptyList()
+        val state = read() ?: return@withContext emptyList()
+        val saved = saved(prefs, state)
+        val max = if (state.device.limitIsIndex) {
+            saved.max?.let { frequencyTable(state.device).indexOf(it) }?.takeIf { it >= 0 }
+        } else {
+            saved.max
+        }
+        listOf(
+            state.device.governorPath to saved.governor,
+            state.device.minPath to saved.min,
+            state.device.maxPath to max
+        ).plus(saved.nodes).mapNotNull { (path, value) ->
+            if (path != null && value != null) NodeTarget(TweakGroup.GPU, path, value.toString()) else null
         }
     }
 
     private fun readLong(path: String): Long = RootManager.readNode(path)?.toLongOrNull() ?: 0L
+
+    companion object {
+        val default = GpuController(root = "")
+
+        const val KEY_GOVERNOR = "saved_gpu_governor"
+        const val KEY_MIN = "saved_gpu_min_freq"
+        const val KEY_MAX = "saved_gpu_max_freq"
+        const val KEY_BOOST = "saved_adrenoboost"
+        const val KEY_IDLER = "saved_adreno_idler"
+        const val KEY_IDLE_TIMER = "saved_gpu_idle_timer"
+        private val KEYS = listOf(KEY_GOVERNOR, KEY_MIN, KEY_MAX, KEY_BOOST, KEY_IDLER, KEY_IDLE_TIMER)
+
+        private val NUMBER = Regex("\\d+")
+        private val OPP_ROW = Regex("\\[\\d+]\\s*freq\\s*[:=]\\s*(\\d+)")
+        private val GPU_NAME = Regex("gpu|mali|kgsl|pvr", RegexOption.IGNORE_CASE)
+        private val NOT_GPU_CORE = Regex("bw|bus|ddr|llcc|l3|memlat|cci", RegexOption.IGNORE_CASE)
+
+        /**
+         * Серед devfreq-пристроїв є шини пам'яті GPU (`soc:qcom,gpubw`, `kgsl-busmon`): їхні
+         * governor-и та частоти не мають стосунку до самого GPU.
+         */
+        fun isGpuCoreDevice(name: String): Boolean =
+            GPU_NAME.containsMatchIn(name) && !NOT_GPU_CORE.containsMatchIn(name)
+
+        /** Рядок таблиці MediaTek: `[00] freq: 950000, volt: ...` або `[00] freq = 836000, vgpu = ...`. */
+        fun parseFrequencies(raw: String, isOppTable: Boolean): List<Long> =
+            if (isOppTable) {
+                OPP_ROW.findAll(raw).mapNotNull { it.groupValues[1].toLongOrNull() }.toList()
+            } else {
+                NodeValues.options(raw).mapNotNull { it.toLongOrNull() }
+            }
+    }
 }

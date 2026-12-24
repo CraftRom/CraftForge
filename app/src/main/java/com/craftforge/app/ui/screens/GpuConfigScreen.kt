@@ -47,7 +47,7 @@ fun GpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
     LaunchedEffect(isRooted) {
         if (isRooted) {
-            uiState = GpuController.read()?.let { GpuUiState.Ready(it) } ?: GpuUiState.Unsupported
+            uiState = GpuController.default.read()?.let { GpuUiState.Ready(it) } ?: GpuUiState.Unsupported
         }
     }
 
@@ -111,11 +111,11 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
         fun showLimits(real: GpuState) = onChange { it.copy(minFreq = real.minFreq, maxFreq = real.maxFreq) }
         writer.run(
             label = title,
-            prefKey = if (isMax) "saved_gpu_max_freq" else "saved_gpu_min_freq",
+            prefKey = if (isMax) GpuController.KEY_MAX else GpuController.KEY_MIN,
             prefValue = exact.toString(),
             onFailure = { showLimits(applied) },
+            save = { TweakPrefs.saveFrequencyLimit(prefs, GpuController.KEY_MIN, GpuController.KEY_MAX, isMax, exact) },
             onSuccess = {
-                TweakPrefs.saveFrequencyLimit(prefs, "saved_gpu_min_freq", "saved_gpu_max_freq", isMax, exact)
                 showLimits(applied)
                 if (limited) {
                     val real = FrequencyLimits.label(if (isMax) applied.maxFreq else applied.minFreq, applied.unitsPerMhz)
@@ -123,13 +123,13 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 }
             }
         ) {
-            val results = GpuController.setFrequencies(
+            val results = GpuController.default.setFrequencies(
                 gpu.device,
                 newMin = exact.takeIf { !isMax },
                 newMax = exact.takeIf { isMax }
             )
             // Інша межа могла зміститися, тому показуємо те, що насправді в ядрі.
-            GpuController.read()?.let { applied = it }
+            GpuController.default.read()?.let { applied = it }
             limited = results.any { it.limited }
             results
         }
@@ -138,12 +138,13 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
     StyledBlockCard(styles = styles, title = stringResource(R.string.gpu_engine_section)) {
         SettingsBadgeRow(
             title = stringResource(R.string.gpu_driver),
-            subtitle = gpu.device.devfreqPath.substringAfterLast("/sys/class/"),
-            value = if (gpu.device.isAdreno) "Adreno" else "devfreq",
+            subtitle = gpu.device.path,
+            value = gpu.device.driver,
             isRooted = true,
             styles = styles
         )
-        if (gpu.governors.isNotEmpty()) {
+        val governorPath = gpu.device.governorPath
+        if (governorPath != null && gpu.governor != null && gpu.governors.isNotEmpty()) {
             SettingsDivider(styles)
             val governorTitle = stringResource(R.string.gpu_governor)
             SettingsDropdownRow(
@@ -155,7 +156,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 styles = styles
             ) { selected ->
                 onChange { it.copy(governor = selected) }
-                writer.write(governorTitle, listOf(gpu.device.governorPath), selected, "saved_gpu_governor") { actual -> onChange { it.copy(governor = actual) } }
+                writer.write(governorTitle, listOf(governorPath), selected, GpuController.KEY_GOVERNOR) { actual -> onChange { it.copy(governor = actual) } }
             }
         }
         if (frequencyLabels.isNotEmpty()) {
@@ -168,6 +169,8 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 isRooted = true,
                 styles = styles
             ) { setFrequency(it, isMax = true) }
+        }
+        if (frequencyLabels.isNotEmpty() && gpu.device.minPath != null) {
             SettingsDivider(styles)
             SettingsDropdownRow(
                 title = minFrequencyText,
@@ -193,9 +196,9 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                     onChange { it.copy(adrenoIdler = checked) }
                     writer.write(
                         idlerTitle,
-                        listOf(GpuController.ADRENO_IDLER_PATH),
+                        listOfNotNull(gpu.device.adrenoIdlerPath),
                         if (checked) "Y" else "N",
-                        "saved_adreno_idler"
+                        GpuController.KEY_IDLER
                     ) { actual -> onChange { it.copy(adrenoIdler = NodeValues.toBooleanOrNull(actual) == true) } }
                 }
             }
@@ -212,7 +215,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 ) { selected ->
                     val value = selected.removeSuffix(" ms")
                     onChange { it.copy(idleTimerMs = value) }
-                    writer.write(timerTitle, listOf(gpu.device.idleTimerPath), value, "saved_gpu_idle_timer") { actual -> onChange { it.copy(idleTimerMs = actual) } }
+                    writer.write(timerTitle, listOfNotNull(gpu.device.idleTimerPath), value, GpuController.KEY_IDLE_TIMER) { actual -> onChange { it.copy(idleTimerMs = actual) } }
                 }
             }
         }
@@ -237,7 +240,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
             ) { selected ->
                 val level = selected.substringBefore(" ")
                 onChange { it.copy(adrenoBoost = level) }
-                writer.write(boostTitle, listOf(gpu.device.adrenoBoostPath), level, "saved_adrenoboost") { actual -> onChange { it.copy(adrenoBoost = actual) } }
+                writer.write(boostTitle, listOfNotNull(gpu.device.adrenoBoostPath), level, GpuController.KEY_BOOST) { actual -> onChange { it.copy(adrenoBoost = actual) } }
             }
         }
     }

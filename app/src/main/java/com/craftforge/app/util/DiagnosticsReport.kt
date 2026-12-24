@@ -38,6 +38,11 @@ class DiagnosticsReport internal constructor(private val root: String) {
         val prefs = TweakPrefs.open(context)
         TweakPrefs.saved(prefs).toSortedMap().forEach { (key, value) -> appendLine("$key = $value") }
 
+        section("Detected")
+        val disk = DataDisk.detect(root)
+        appendLine("data disk: ${disk?.let { "${it.name}, layers ${it.layers}" } ?: "-"}")
+        appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
+
         section("Hidden settings")
         HiddenSettingsResolver(context).resolve().forEach {
             appendLine("${it.access} ${it.setting.id} ${it.component.flattenToShortString()}")
@@ -114,7 +119,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "/sys/class/devfreq/*/*_freq",
                 "$KGSL/gpu_model", "$KGSL/gpu_busy_percentage", "$KGSL/*pwrlevel*", "$KGSL/idle_timer",
                 "$KGSL/devfreq/adrenoboost", "/sys/module/adreno_idler/parameters/*",
-                "/proc/gpufreq/*", "/proc/gpufreqv2/*", "/sys/kernel/gpu/*", "/sys/kernel/ged/hal/*",
+                "/proc/gpufreq/*", "/proc/gpufreqv2/*", "/sys/kernel/gpu/*", "/sys/kernel/ged/hal/*", "/sys/class/misc/mali0/device/*governor*",
                 "/sys/class/misc/mali0/device/*clock*", "/sys/class/misc/mali0/device/*freq*",
                 "/sys/class/misc/mali0/device/power_policy"
             ),

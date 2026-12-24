@@ -15,8 +15,10 @@ object TweakPrefs {
     fun open(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
-    /** Стани ядер лишилися від старих версій і при старті не застосовуються, тож їх не рахуємо. */
-    fun savedCount(prefs: SharedPreferences): Int = tweakKeys(prefs).count { !it.startsWith("core_") }
+    /** Лишилися від старих версій і при старті не застосовуються, тож їх не рахуємо. */
+    private val OBSOLETE_KEY = Regex("core_.+|saved_mc|saved_mc_power|saved_pc|saved_power_collapse")
+
+    fun savedCount(prefs: SharedPreferences): Int = tweakKeys(prefs).count { !OBSOLETE_KEY.matches(it) }
 
     /** Збережені твіки разом зі значеннями, без інших налаштувань застосунку. */
     fun saved(prefs: SharedPreferences): Map<String, String> =

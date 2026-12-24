@@ -54,6 +54,8 @@ class DiagnosticsReportTest {
         assertFalse(report, "/cache" in report)
         assertTrue(report, "sdc sectors=100" in report)
         assertFalse(report, "loop0" in report)
+        assertTrue(report, "data disk:" in report)
+        assertTrue(report, "gpu driver: -" in report)
         assertTrue(report, "saved_swappiness = 60" in report)
         assertFalse(report, "run_on_boot" in report)
     }

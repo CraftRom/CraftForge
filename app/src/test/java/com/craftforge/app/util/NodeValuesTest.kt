@@ -59,6 +59,16 @@ class NodeValuesTest {
     }
 
     @Test
+    fun `only the leading columns decide on a two cluster soc`() {
+        // Ядро WALT показує стовпчики під чотири кластери, а записує лише перший із них.
+        assertTrue(NodeValues.leadingColumnsMatch("90", "90\t95\t95", 1))
+        assertFalse(NodeValues.leadingColumnsMatch("90", "90\t95\t95", 2))
+        assertTrue(NodeValues.leadingColumnsMatch("90 90 90", "90\t90\t95", 2))
+        assertFalse(NodeValues.leadingColumnsMatch("90", "95\t95\t95", 1))
+        assertEquals("90 95", NodeValues.leadingColumns("90\t95\t95", 2))
+    }
+
+    @Test
     fun `one value fills every column of a multi cluster node`() {
         assertEquals("90 90", NodeValues.broadcast("90", "95\t85"))
         assertEquals("90", NodeValues.broadcast("90", "95"))

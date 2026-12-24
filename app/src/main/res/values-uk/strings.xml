@@ -14,7 +14,7 @@
     <string name="tweaks_title">Системні твіки</string>
     <string name="tweaks_service_section">Фонова служба</string>
     <string name="tweaks_run_background">Працювати у фоні</string>
-    <string name="tweaks_run_background_subtitle">Тримати оптимізації активними.</string>
+    <string name="tweaks_run_background_subtitle">Повертає збережені твіки, якщо система їх змінила.</string>
     <string name="tweaks_apply_boot">Застосовувати при старті</string>
     <string name="tweaks_apply_boot_subtitle">Запускати службу після завантаження пристрою.</string>
     <string name="tweaks_kernel_profiles">Налаштування ядра (root)</string>
@@ -109,6 +109,7 @@
     <string name="service_notification_nothing_saved">Працює • збережених твіків немає</string>
     <string name="service_notification_active_ok">Оптимізації активні • записів: %1$d</string>
     <string name="service_notification_active_mixed">Оптимізації активні • успішно: %1$d, не вдалося: %2$d</string>
+    <string name="service_notification_watching">Під наглядом: %1$d • відновлено: %2$d • система не дає тримати: %3$d</string>
 
     <string name="common_yes">Так</string>
     <string name="common_no">Ні</string>
@@ -178,15 +179,11 @@
     <string name="cpu_capacity_margin">Запас потужності (Up)</string>
     <string name="cpu_capacity_margin_subtitle">Запас при виборі потужнішого ядра. Вище — вища продуктивність.</string>
     <string name="cpu_tunables_section">Параметри governor</string>
-    <string name="cpu_schedutil_rate">Затримка schedutil вгору (мкс)</string>
+    <string name="cpu_schedutil_rate">Затримка підвищення частоти (мкс)</string>
     <string name="cpu_schedutil_rate_subtitle">Мінімальний час між підвищеннями частоти. Нижче — швидша реакція, але більше споживання.</string>
     <string name="cpu_hispeed">Частота стрибка interactive</string>
     <string name="cpu_hispeed_subtitle">Частота, на яку governor стрибає під навантаженням. Вище — швидше, але гарячіше.</string>
     <string name="cpu_touchboost_subtitle">Короткочасно підвищує частоту від дотику. Плавніший інтерфейс, трохи більша витрата батареї.</string>
-    <string name="cpu_power_section">Енергоспоживання</string>
-    <string name="cpu_mc_saving">Багатоядерне енергозбереження</string>
-    <string name="cpu_mc_saving_subtitle">Тримає роботу на меншій кількості ядер. Економить батарею, але знижує пікову продуктивність.</string>
-    <string name="cpu_power_collapse_subtitle">Дозволяє глибший сон CPU. Кращий режим очікування, інколи повільніше пробудження.</string>
     <string name="cpu_thermal_section">Температура</string>
     <string name="cpu_thermal">Захист від перегріву</string>
     <string name="cpu_thermal_subtitle">Знижує частоти, коли чип гарячий. Вимикати небезпечно: пристрій може перегрітися або вимкнутися.</string>
@@ -210,7 +207,7 @@
     <string name="gpu_screen_title">Налаштування GPU</string>
     <string name="gpu_driver">Драйвер GPU</string>
     <string name="gpu_unsupported">GPU не підтримується</string>
-    <string name="gpu_unsupported_subtitle">Ядро не надає devfreq-пристрою GPU, тому налаштувати його неможливо.</string>
+    <string name="gpu_unsupported_subtitle">Ядро не надає відомих вузлів керування GPU, тому налаштувати його неможливо.</string>
     <string name="gpu_searching">Пошук підтримуваного драйвера GPU.</string>
     <string name="gpu_engine_section">Графічний процесор</string>
     <string name="gpu_governor">Governor GPU</string>
@@ -326,7 +323,7 @@
     <string name="info_gpu_vendor">Виробник GPU</string>
     <string name="info_opengl">Версія OpenGL</string>
     <string name="info_vulkan">Версія Vulkan</string>
-    <string name="info_ram_total">Усього RAM</string>
+    <string name="info_ram_total">Доступно системі</string>
     <string name="info_ram_used">Зайнято RAM</string>
     <string name="info_ram_free">Вільно RAM</string>
     <string name="info_ram_usage">Використання RAM</string>
@@ -435,6 +432,16 @@
     <string name="diagnostics_export_subtitle">Текстовий файл про ядро цього телефона, без особистих даних. Допомагає додати його підтримку.</string>
     <string name="diagnostics_collecting">Збираю дані…</string>
     <string name="diagnostics_failed">Не вдалося створити звіт.</string>
+    <string name="info_custom_name">Назва від користувача</string>
+    <string name="info_core_models">Моделі ядер</string>
+    <string name="info_gpu_clock">Частота GPU</string>
+    <string name="info_gpu_load">Навантаження GPU</string>
+    <string name="info_ram_installed">Встановлено RAM</string>
+    <string name="info_storage_type">Тип накопичувача</string>
+    <string name="info_sec_lenses">Об\'єктиви</string>
+    <string name="info_sec_sensors">Датчики</string>
+    <string name="info_battery_design">Паспортна ємність</string>
+    <string name="info_battery_full">Повна ємність зараз</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>

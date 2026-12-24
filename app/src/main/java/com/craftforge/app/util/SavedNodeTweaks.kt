@@ -7,31 +7,35 @@ class SavedNodeTweaks internal constructor(private val root: String) {
 
     /** Один результат на кожен збережений твік, щоб служба чесно показала, що не застосувалося. */
     fun apply(prefs: SharedPreferences): List<RootManager.CmdResult> {
+        return entries(prefs).map { writeToNodes(it.name, it.paths, it.value) }
+    }
+
+    /** Вузли, за якими стежить служба. */
+    fun targets(prefs: SharedPreferences): List<NodeTarget> = entries(prefs).flatMap { entry ->
+        entry.paths.map { NodeTarget(TweakGroup.NODES, it, entry.value) }
+    }
+
+    private data class Entry(val name: String, val paths: List<String>, val value: String)
+
+    private var disk: DataDisk? = null
+
+    private fun entries(prefs: SharedPreferences): List<Entry> {
         fun saved(key: String) = prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() }
 
-        val queue = QUEUE_TWEAKS.mapNotNull { (key, leaf) -> saved(key)?.let { writeToQueues(leaf, it) } }
-        val nodes = NODE_TWEAKS.mapNotNull { (key, paths) -> saved(key)?.let { writeToNodes(paths, it) } }
+        val queue = QUEUE_TWEAKS.mapNotNull { (key, leaf) ->
+            val value = saved(key) ?: return@mapNotNull null
+            if (disk == null) disk = DataDisk.detect(root)
+            Entry(leaf, disk?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/queue/$leaf" }, value)
+        }
+        val nodes = NODE_TWEAKS.mapNotNull { (key, paths) ->
+            saved(key)?.let { Entry(paths.first(), paths.map { path -> root + path }, it) }
+        }
         return queue + nodes
     }
 
-    /**
-     * Віртуальні пристрої (loop, zram, dm) часто не мають планувальника чи черги, тому їхні відмови
-     * очікувані: твік застосовано, якщо його прийняв хоча б один пристрій.
-     */
-    private fun writeToQueues(leaf: String, value: String): RootManager.CmdResult {
-        val result = RootManager.execRoot(
-            "n=0; for p in ${RootManager.shellQuote("$root/sys/block")}/*/queue/$leaf; do " +
-                "[ -w \"\$p\" ] && printf %s ${RootManager.shellQuote(value)} > \"\$p\" && n=\$((n+1)); " +
-                "done 2>/dev/null; echo \$n",
-            QUEUE_TIMEOUT_SEC
-        )
-        val accepted = result.out.toIntOrNull() ?: 0
-        return if (result.ok && accepted > 0) result else failure(leaf, result.err.ifBlank { "rejected_by_all_devices" })
-    }
-
-    private fun writeToNodes(paths: List<String>, value: String): RootManager.CmdResult {
-        val existing = paths.map { root + it }.filter { RootManager.nodeExists(it) }
-        if (existing.isEmpty()) return failure(paths.first(), "node_missing")
+    private fun writeToNodes(name: String, paths: List<String>, value: String): RootManager.CmdResult {
+        val existing = paths.filter { RootManager.nodeExists(it) }
+        if (existing.isEmpty()) return failure(name, "node_missing")
         val results = RootManager.writeGroup(existing.map { it to value })
         return results.firstOrNull { !it.ok } ?: results.first()
     }
@@ -41,11 +45,9 @@ class SavedNodeTweaks internal constructor(private val root: String) {
     companion object {
         val default = SavedNodeTweaks(root = "")
 
-        private const val QUEUE_TIMEOUT_SEC = 20L
-
         private val QUEUE_TWEAKS = listOf(
             "saved_scheduler" to "scheduler",
-            "saved_readahead" to "read_ahead_kb",
+            "saved_readahead" to DataDisk.READ_AHEAD,
             "saved_nr_requests" to "nr_requests",
             "saved_add_random" to "add_random",
             "saved_iostats" to "iostats"

@@ -13,6 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -36,9 +37,21 @@ class SavedNodeTweaksTest {
 
     private fun apply() = SavedNodeTweaks(tmp.root.path).apply(prefs)
 
+    /** Шифрований /data на другому LUN: dm-0 -> sdc14 -> sdc. */
+    private fun encryptedDataOnSdc() {
+        node("proc/mounts", "/dev/block/dm-0 /data f2fs rw 0 0\n")
+        node("dev/block/dm-0", "")
+        node("sys/block/sdc/sdc14/partition", "14")
+        node("sys/block/dm-0/slaves/sdc14/x", "")
+        File(tmp.root, "sys/class/block").mkdirs()
+        Files.createSymbolicLink(File(tmp.root, "sys/class/block/sdc14").toPath(), File(tmp.root, "sys/block/sdc/sdc14").toPath())
+    }
+
     @Test
-    fun `values reach every device and node`() {
+    fun `values reach the disk behind data and every node`() {
+        encryptedDataOnSdc()
         val sda = node("sys/block/sda/queue/read_ahead_kb", "128")
+        val sdc = node("sys/block/sdc/queue/read_ahead_kb", "128")
         val dm = node("sys/block/dm-0/queue/read_ahead_kb", "128")
         val all = node("proc/sys/net/ipv6/conf/all/disable_ipv6", "0")
         val default = node("proc/sys/net/ipv6/conf/default/disable_ipv6", "0")
@@ -51,7 +64,7 @@ class SavedNodeTweaksTest {
 
         assertEquals(2, results.size)
         assertTrue(results.all { it.ok })
-        assertEquals(listOf("512", "512", "1", "1"), listOf(sda, dm, all, default).map { it.readText() })
+        assertEquals(listOf("128", "512", "512", "1", "1"), listOf(sda, sdc, dm, all, default).map { it.readText() })
     }
 
     @Test
