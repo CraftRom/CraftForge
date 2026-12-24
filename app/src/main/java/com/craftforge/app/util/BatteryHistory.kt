@@ -80,6 +80,10 @@ class BatteryHistory internal constructor(private val file: File) {
             instance ?: BatteryHistory(File(context.applicationContext.filesDir, "battery-history.csv")).also { instance = it }
         }
 
+        /** Лічильник має бути в мкА·год, але дехто віддає мА·год: такі значення надто грубі, щоб рахувати за ними. */
+        fun chargeMah(counter: Long, percent: Int): Int? =
+            (counter / 1_000).toInt().takeIf { counter > 0 && percent > 0 && it * 100L / percent in 500L..50_000L }
+
         /** Витрата без заряджання окремо для кожного профілю, з увімкненим і вимкненим екраном. */
         fun drain(samples: List<BatterySample>): List<ProfileDrain> {
             val fullMah = samples.filter { it.percent >= 20 }.mapNotNull { sample -> sample.chargeMah?.takeIf { it > 0 }?.let { it * 100.0 / sample.percent } }

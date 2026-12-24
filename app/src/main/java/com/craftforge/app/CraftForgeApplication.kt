@@ -28,7 +28,7 @@ class CraftForgeApplication : Application() {
         }
         // До приймача завантаження та служби: непідтверджену зміну вони застосувати вже не повинні.
         val interrupted = trial.recover()
-        AutoProfiles.get(this).recover(TweakPrefs.open(this))
+        if (AutoProfiles.get(this).recover(TweakPrefs.open(this))) KernelOperationNotifier.showAutoDisabled(this)
         if (interrupted) KernelOperationNotifier.showTrialReverted(this)
     }
 }

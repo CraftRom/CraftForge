@@ -605,6 +605,8 @@
     <string name="battery_service_off_text">Вона записується, поки працює фонова служба. Натисніть, щоб увімкнути.</string>
     <string name="battery_clear">Видалити історію</string>
     <string name="battery_clear_text">Вона зберігається лише на цьому телефоні.</string>
+    <string name="auto_disabled_title">Автоматичні профілі вимкнено</string>
+    <string name="auto_disabled_text">Телефон двічі перезавантажився невдовзі після автоматичного перемикання профілю. Перевірте вибрані профілі й увімкніть перемикання знову.</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>
