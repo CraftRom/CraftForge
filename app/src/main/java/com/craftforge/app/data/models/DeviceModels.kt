@@ -9,10 +9,10 @@ data class StorageData(
 )
 
 data class BatteryData(
-    val levelPercent: Int,
+    val levelPercent: Int?,
     val voltageMv: Int,
     val batteryChargePower: Double,
-    val temperature: Int,
+    val temperature: Int?,
     val isCharging: Boolean
 )
 

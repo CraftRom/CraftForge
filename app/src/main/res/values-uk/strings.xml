@@ -420,6 +420,7 @@
     <string name="value_health_over_voltage">Зависока напруга</string>
     <string name="value_health_failure">Збій</string>
     <string name="value_health_cold">Переохолодження</string>
+    <string name="value_source_dock">Док-станція</string>
     <string name="value_source_wireless">Бездротове</string>
     <string name="value_source_battery">Батарея</string>
     <string name="value_rom_custom">Кастомна прошивка</string>

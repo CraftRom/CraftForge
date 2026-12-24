@@ -166,13 +166,13 @@ fun StorageInfoBlock(data: StorageData, styles: InfoCardStyles = infoCardStyles(
 
 @Composable
 fun BatteryInfoBlock(data: BatteryData, styles: InfoCardStyles = infoCardStyles()) {
-    val progress = data.levelPercent / 100f
+    val progress = (data.levelPercent ?: 0) / 100f
     InfoBlock(title = stringResource(R.string.detail_tab_battery), icon = Icons.Default.BatteryChargingFull, styles = styles) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             InfoProgressBar(progress = progress, styles = styles, modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "${data.levelPercent}%",
+                text = data.levelPercent?.let { "$it%" } ?: "—",
                 fontSize = styles.titleFontSize,
                 fontWeight = FontWeight.Bold,
                 color = styles.valueTextColor
@@ -180,8 +180,8 @@ fun BatteryInfoBlock(data: BatteryData, styles: InfoCardStyles = infoCardStyles(
         }
         Spacer(modifier = Modifier.height(2.dp))
         val details = buildList {
-            add(stringResource(R.string.block_battery_voltage, data.voltageMv))
-            if (data.temperature != -1) add(stringResource(R.string.block_battery_temp, data.temperature))
+            if (data.voltageMv > 0) add(stringResource(R.string.block_battery_voltage, data.voltageMv))
+            data.temperature?.let { add(stringResource(R.string.block_battery_temp, it)) }
             if (data.isCharging && data.batteryChargePower > 0.0) {
                 add(stringResource(R.string.block_battery_charging, data.batteryChargePower))
             }
