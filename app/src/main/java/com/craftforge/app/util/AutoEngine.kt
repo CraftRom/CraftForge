@@ -18,7 +18,10 @@ class AutoEngine(
     /** Поки користувач не відповів, чи залишити зміну, профіль не чіпаємо. */
     private val isTrialPending: Flow<Boolean>,
     private val onSwitched: (AutoChoice?) -> Unit = {},
-    private val settleMs: Long = SETTLE_MS
+    /** Не давати процесору заснути: з вимкненим екраном очікування й запис інакше обірвалися б на півдорозі. */
+    private val keepAwake: (Boolean) -> Unit = {},
+    private val settleMs: Long = SETTLE_MS,
+    private val retryMs: Long = RETRY_MS
 ) {
     suspend fun run() {
         val choices = combine(states, auto.rules) { state, rules -> rules.choose(state) { profiles.resolve(it) != null } }
@@ -26,23 +29,38 @@ class AutoEngine(
             .collectLatest { (choice, busy) ->
                 auto.wanted = choice
                 if (busy) return@collectLatest
-                // Екран чи застосунок часто змінюються на мить, а кожне перемикання — це десятки записів.
-                delay(settleMs)
-                withContext(NonCancellable) { switchTo(choice) }
+                while (!settleAndSwitch(choice)) delay(retryMs)
             }
     }
 
-    private suspend fun switchTo(choice: AutoChoice?) {
-        if (choice != null && choice == auto.held) return
+    private suspend fun settleAndSwitch(choice: AutoChoice?): Boolean {
+        val isNeeded = choice != auto.active.value?.choice && (choice == null || choice != auto.held)
+        if (isNeeded) keepAwake(true)
+        try {
+            // Екран чи застосунок часто змінюються на мить, а кожне перемикання — це десятки записів.
+            delay(settleMs)
+            return withContext(NonCancellable) { switchTo(choice) }
+        } finally {
+            if (isNeeded) keepAwake(false)
+        }
+    }
+
+    /** @return false, якщо зараз перемкнути не можна й варто спробувати ще раз. */
+    private suspend fun switchTo(choice: AutoChoice?): Boolean {
+        if (choice != null && choice == auto.held) return true
         auto.held = null
         val now = auto.active.value
-        if (choice == now?.choice || !RootManager.hasRoot()) return
+        if (choice == now?.choice) return true
+        if (!RootManager.hasRoot()) return false
         val tweaks = choice?.let { profiles.resolve(it.profile, create = true) }
-        if (choice != null && tweaks == null) return
-        if (TweakApplier.switchAuto(prefs, auto, choice, tweaks.orEmpty()) != null) onSwitched(choice)
+        if (choice != null && tweaks == null) return true
+        TweakApplier.switchAuto(prefs, auto, choice, tweaks.orEmpty()) ?: return false
+        onSwitched(choice)
+        return true
     }
 
     private companion object {
         const val SETTLE_MS = 2_000L
+        const val RETRY_MS = 30_000L
     }
 }

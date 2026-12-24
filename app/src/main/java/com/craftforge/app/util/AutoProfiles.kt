@@ -95,6 +95,12 @@ class AutoProfiles internal constructor(private val store: SharedPreferences, pr
         end()
     }
 
+    /** Служба зупиняється: наступний запуск оцінює умови наново. */
+    internal fun forget() {
+        wanted = null
+        held = null
+    }
+
     /**
      * Після перезавантаження ядро має типові значення, а умови могли змінитися, тож починаємо з вибору
      * користувача. Викликати до того, як хтось прочитає збережені твіки.

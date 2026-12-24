@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- Щоб перемикання профілю після вимкнення екрана не обірвалося на півдорозі. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Профілі для окремих застосунків. Доступ дає сам користувач у налаштуваннях системи. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 

@@ -159,6 +159,45 @@ class AutoProfilesTest {
     }
 
     @Test
+    fun `switch is retried until root answers`() {
+        RootManager.resetForTests(emptyList())
+        auto.setRules(AutoRules(true, charging = game))
+        states.value = idle.copy(isCharging = true)
+        scope.launch { AutoEngine(tweaks, auto, profiles, states, trial, settleMs = 20, retryMs = 50).run() }
+        Thread.sleep(400)
+        assertEquals(own, saved())
+        RootManager.resetForTests(listOf(createFakeSu(tmp.newFolder())))
+        await("not retried") { saved()["saved_test_a"] == "9" }
+    }
+
+    @Test
+    fun `processor is kept awake only while switching`() {
+        val calls = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        auto.setRules(AutoRules(true, screenOff = night))
+        scope.launch { AutoEngine(tweaks, auto, profiles, states, trial, keepAwake = { calls += it }, settleMs = 50).run() }
+        Thread.sleep(300)
+        assertTrue(calls.isEmpty())
+        states.value = idle.copy(isScreenOn = false)
+        await("not switched") { saved()["saved_test_b"] == "1" && calls.size == 2 }
+        states.value = idle.copy(isScreenOn = false, batteryPercent = 79)
+        Thread.sleep(300)
+        assertEquals(listOf(true, false), calls)
+    }
+
+    @Test
+    fun `manual choice does not outlive the service`() {
+        auto.setRules(AutoRules(true, charging = game))
+        states.value = idle.copy(isCharging = true)
+        val first = startEngine()
+        await("not switched") { auto.active.value != null }
+        runBlocking { TweakApplier.switchTo(tweaks, own, auto) }
+        first.cancel()
+        auto.forget()
+        startEngine()
+        await("not switched again") { saved()["saved_test_a"] == "9" }
+    }
+
+    @Test
     fun `reboot starts from the own tweaks, app restart does not`() {
         runBlocking { TweakApplier.switchAuto(tweaks, auto, AutoChoice(AutoTrigger.CHARGING, night), profiles.resolve(night)!!) }
         assertEquals("1", saved()["saved_test_b"])
