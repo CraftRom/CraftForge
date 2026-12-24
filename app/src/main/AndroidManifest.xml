@@ -46,10 +46,172 @@
         <package android:name="com.xiaomi.misettings" />
         <package android:name="com.xiaomi.mtb" />
         <intent>
+            <action android:name="android.intent.action.POWER_USAGE_SUMMARY" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ACCESSIBILITY_COLOR_MOTION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ACCESSIBILITY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ACTION_POWER_MENU_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ADAPTIVE_BRIGHTNESS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ADVANCED_MEMORY_PROTECTION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ALL_APPS_NOTIFICATION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APN_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DEVELOPMENT_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APP_MEMORY_USAGE" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.AUTO_ROTATE_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.CELLULAR_NETWORK_SECURITY" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.COLOR_MODE_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.CONVERSATION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.DARK_THEME_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.DATA_SAVER_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.DREAM_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.FLASH_NOTIFICATIONS_SETTINGS" />
+        </intent>
+        <intent>
             <action android:name="android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS" />
         </intent>
         <intent>
+            <action android:name="android.settings.LOCATION_SCANNING_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_APP_LONG_RUNNING_JOBS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_CLONED_APPS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_DOMAIN_URLS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_USER_ASPECT_RATIO_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.NIGHT_DISPLAY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.NOTIFICATION_BUBBLE_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.NOTIFICATION_BUNDLES" />
+        </intent>
+        <intent>
             <action android:name="android.settings.NOTIFICATION_HISTORY" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.NOTIFICATION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.PRIVACY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.REDUCE_BRIGHT_COLORS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.REGIONAL_PREFERENCES_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.REQUEST_SCHEDULE_EXACT_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SPECIAL_ACCESS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.TEXT_READING_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.TURN_SCREEN_ON_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.USAGE_ACCESS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.USER_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.WEBVIEW_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.WIFI_SAVED_NETWORK_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.WIRELESS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ZEN_MODE_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.action.DOUBLE_TAP_POWER_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.action.MANAGE_WRITE_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.action.ONE_HANDED_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.settings.ACCESSIBILITY_COLOR_SPACE_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.settings.BATTERY_SAVER_SCHEDULE_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.settings.GESTURE_NAVIGATION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.settings.NAVIGATION_MODE_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.settings.TRUSTED_CREDENTIALS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.settings.TTS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.settings.battery.action.POWER_USAGE_ADVANCED" />
         </intent>
     </queries>
 
