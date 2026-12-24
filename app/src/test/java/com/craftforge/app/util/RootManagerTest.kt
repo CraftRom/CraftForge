@@ -94,4 +94,50 @@ class RootManagerTest {
         assertEquals("c", RootManager.readNode(node.path))
         assertNull(RootManager.readNode("/nope"))
     }
+
+    private fun node(value: String) = tmp.newFile().apply { writeText(value) }
+
+    @Test
+    fun `read only node is not writable even for root`() {
+        val node = node("1").apply { setReadOnly() }
+        assertFalse(RootManager.nodeWritable(node.path))
+        node.setWritable(true)
+        assertTrue(RootManager.nodeWritable(node.path, forceRefresh = true))
+        assertFalse(RootManager.nodeWritable("/nope"))
+    }
+
+    @Test
+    fun `a rejected node restores the whole group`() {
+        val first = node("mq-deadline [none] bfq")
+        val second = node("1")
+        val results = RootManager.writeGroup(listOf(second.path to "0", first.path to "x", "/dev/null" to "1"))
+        assertFalse(results.last().ok)
+        assertEquals("1", second.readText())
+        assertEquals("none", first.readText())
+    }
+
+    @Test
+    fun `frequency held lower by the system is accepted and an ignored write is not`() {
+        val min = node("300000")
+        // Ядро приймає запис, але показує нижчу межу від теплового захисту.
+        assertTrue(RootManager.writeFrequency(FreqWrite(isMax = true, 2_800_000), min.path, node("2800000").path).ok)
+        assertTrue(FrequencyLimits.isHeldBySystem(FreqWrite(isMax = true, 2_800_000), 2_400_000, 300_000))
+        assertFalse(FrequencyLimits.isHeldBySystem(FreqWrite(isMax = true, 1_000_000), 2_400_000, 300_000))
+        assertTrue(FrequencyLimits.isHeldBySystem(FreqWrite(isMax = false, 1_800_000), 1_500_000, 1_500_000))
+        assertFalse(FrequencyLimits.isHeldBySystem(FreqWrite(isMax = false, 1_800_000), 300_000, 2_800_000))
+    }
+
+    @Test
+    fun `root can be granted after a refusal without waiting`() {
+        val granted = fakeSu()
+        val su = File(tmp.root, "late-su")
+        RootManager.resetForTests(listOf(su.path))
+        assertNull(RootManager.rootState)
+        assertFalse(RootManager.hasRoot())
+        assertEquals(false, RootManager.rootState)
+        File(granted).copyTo(su).setExecutable(true)
+        assertFalse(RootManager.hasRoot())
+        assertTrue(RootManager.hasRoot(retryNow = true))
+        assertEquals(true, RootManager.rootState)
+    }
 }

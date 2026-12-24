@@ -100,9 +100,8 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         isRooted = isRooted,
                         styles = styles,
                         onValueSelected = { selected ->
-                            val previous = currentTcp
                             currentTcp = selected
-                            writer.write(resources.getString(R.string.net_tcp), listOfNotNull(tcpPath), selected, "saved_tcp") { currentTcp = previous }
+                            writer.write(resources.getString(R.string.net_tcp), listOfNotNull(tcpPath), selected, "saved_tcp") { currentTcp = it }
                         }
                     )
                 }
@@ -124,7 +123,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             onCheckedChange = { isChecked ->
                                 isTcpFastOpenEnabled = isChecked
                                 val value = if (isChecked) "3" else "1"
-                                writer.write(resources.getString(R.string.net_tfo), listOfNotNull(tcpFastOpenPath), value, "saved_tcp_fastopen") { isTcpFastOpenEnabled = !isChecked }
+                                writer.write(resources.getString(R.string.net_tfo), listOfNotNull(tcpFastOpenPath), value, "saved_tcp_fastopen") { isTcpFastOpenEnabled = it == "3" }
                             }
                         )
                         rowShown = true
@@ -141,7 +140,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             onCheckedChange = { isChecked ->
                                 isTcpEcnEnabled = isChecked
                                 val value = if (isChecked) "1" else "0"
-                                writer.write(resources.getString(R.string.net_ecn), listOfNotNull(tcpEcnPath), value, "saved_tcp_ecn") { isTcpEcnEnabled = !isChecked }
+                                writer.write(resources.getString(R.string.net_ecn), listOfNotNull(tcpEcnPath), value, "saved_tcp_ecn") { isTcpEcnEnabled = it == "1" }
                             }
                         )
                         rowShown = true
@@ -158,7 +157,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             onCheckedChange = { isChecked ->
                                 isWindowScalingEnabled = isChecked
                                 val value = if (isChecked) "1" else "0"
-                                writer.write(resources.getString(R.string.net_window), listOfNotNull(windowScalingPath), value, "saved_tcp_window") { isWindowScalingEnabled = !isChecked }
+                                writer.write(resources.getString(R.string.net_window), listOfNotNull(windowScalingPath), value, "saved_tcp_window") { isWindowScalingEnabled = it == "1" }
                             }
                         )
                     }
@@ -174,11 +173,11 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         subtitle = stringResource(R.string.net_ipv6_off_subtitle),
                         checked = isIpv6Disabled,
                         styles = styles,
-                            enabled = isRooted,
+                        enabled = isRooted,
                         onCheckedChange = { isChecked ->
                             isIpv6Disabled = isChecked
                             val value = if (isChecked) "1" else "0"
-                            writer.write(resources.getString(R.string.net_ipv6_off), listOfNotNull(ipv6AllPath, ipv6DefaultPath), value, "saved_disable_ipv6") { isIpv6Disabled = !isChecked }
+                            writer.write(resources.getString(R.string.net_ipv6_off), listOfNotNull(ipv6AllPath, ipv6DefaultPath), value, "saved_disable_ipv6") { isIpv6Disabled = it == "1" }
                         }
                     )
                 }

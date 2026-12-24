@@ -1,5 +1,8 @@
 package com.craftforge.app.ui.viewmodel
 
+import kotlinx.coroutines.launch
+import com.craftforge.app.util.RootManager
+import androidx.lifecycle.viewModelScope
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -49,8 +52,26 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
      * після зміни мови застосунку статична частина збирається наново.
      */
     suspend fun observe() = withContext(Dispatchers.IO) {
+        // Окремо від екрана: поки root-менеджер чекає на відповідь, решту даних уже видно.
+        if (RootManager.rootState == null) viewModelScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
+
+        while (isActive) {
+            val loopStartedAt = SystemClock.elapsedRealtime()
+            refreshStaticInfoIfNeeded()
+            runCatching {
+                staticInfoCache?.let { staticInfo ->
+                    updateDynamicData(staticInfo, provider.getDynamicDeviceInfo())
+                }
+            }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
+            val spent = SystemClock.elapsedRealtime() - loopStartedAt
+            delay((refreshIntervalMs - spent).coerceAtLeast(400L))
+        }
+    }
+
+    /** Незмінні дані збираємо один раз, а наново — після зміни мови або коли стало відомо про root. */
+    private fun refreshStaticInfoIfNeeded() {
         val languages = appContext.resources.configuration.locales.toLanguageTags()
-        if (staticInfoCache == null || languages != loadedLanguages) {
+        if (staticInfoCache == null || languages != loadedLanguages || provider.rootState != RootManager.rootState) {
             runCatching {
                 provider = DeviceInfoProvider(appContext)
                 provider.warmUpBackgroundCaches()
@@ -59,17 +80,6 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 staticInfoCache = staticInfo
                 loadedLanguages = languages
             }.onFailure { Log.e(TAG, "Unable to read device info", it) }
-        }
-
-        while (isActive) {
-            val loopStartedAt = SystemClock.elapsedRealtime()
-            runCatching {
-                staticInfoCache?.let { staticInfo ->
-                    updateDynamicData(staticInfo, provider.getDynamicDeviceInfo())
-                }
-            }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
-            val spent = SystemClock.elapsedRealtime() - loopStartedAt
-            delay((refreshIntervalMs - spent).coerceAtLeast(400L))
         }
     }
 
@@ -124,7 +134,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             ),
             section(
                 R.string.info_sec_security,
-                item(R.string.info_root_access, yesNo(info.isRooted, R.string.value_root_granted, R.string.common_none)),
+                item(R.string.info_root_access, info.isRooted?.let { yesNo(it, R.string.value_root_granted, R.string.common_none) } ?: str(R.string.value_root_checking)),
                 item(R.string.info_root_manager, info.rootStatus),
                 item(R.string.info_widevine_vendor, info.widevineVendor),
                 item(R.string.info_widevine_version, info.widevineVersion),

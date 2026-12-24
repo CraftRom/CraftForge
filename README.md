@@ -18,6 +18,7 @@
 - **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, and IPv6 settings.
 - **Hidden Settings**: Opens MIUI / HyperOS and Android screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).
 - **HyperOS Flags** (root): Advanced textures, flagship visual level, stacked recents and the gesture bar, with the previous values restored when switched off.
+- **Diagnostics Export**: Shares a text report about the kernel nodes of the device, without personal data, so that new chips can be supported.
 - **Silent Boot Service**: A lightweight, invisible background service that seamlessly reapplies your custom configurations on every device reboot.
 - **Bootloop Guard**: If the device restarts repeatedly right after tweaks are applied, *Apply on Boot* is switched off automatically and you get a notification.
 - **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.

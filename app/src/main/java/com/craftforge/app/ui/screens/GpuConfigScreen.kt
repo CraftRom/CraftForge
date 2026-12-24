@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
@@ -92,7 +94,9 @@ private fun GpuStatusCard(title: String, subtitle: String, value: String, isRoot
 @Composable
 private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuState) -> GpuState) -> Unit) {
     val writer = rememberTweakWriter()
-    val prefs = TweakPrefs.open(LocalContext.current)
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val prefs = TweakPrefs.open(context)
     val maxFrequencyText = stringResource(R.string.common_max_frequency)
     val minFrequencyText = stringResource(R.string.common_min_frequency)
     val frequencyLabels = remember(gpu.frequencies) {
@@ -102,15 +106,21 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
     fun setFrequency(label: String, isMax: Boolean) {
         val exact = FrequencyLimits.fromLabel(label, gpu.frequencies, gpu.unitsPerMhz) ?: return
         var applied = gpu
+        var limited = false
+        val title = if (isMax) maxFrequencyText else minFrequencyText
         fun showLimits(real: GpuState) = onChange { it.copy(minFreq = real.minFreq, maxFreq = real.maxFreq) }
         writer.run(
-            label = if (isMax) maxFrequencyText else minFrequencyText,
+            label = title,
             prefKey = if (isMax) "saved_gpu_max_freq" else "saved_gpu_min_freq",
             prefValue = exact.toString(),
             onFailure = { showLimits(applied) },
             onSuccess = {
                 TweakPrefs.saveFrequencyLimit(prefs, "saved_gpu_min_freq", "saved_gpu_max_freq", isMax, exact)
                 showLimits(applied)
+                if (limited) {
+                    val real = FrequencyLimits.label(if (isMax) applied.maxFreq else applied.minFreq, applied.unitsPerMhz)
+                    Toast.makeText(context.applicationContext, resources.getString(R.string.tweak_limited, title, real), Toast.LENGTH_LONG).show()
+                }
             }
         ) {
             val results = GpuController.setFrequencies(
@@ -120,6 +130,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
             )
             // Інша межа могла зміститися, тому показуємо те, що насправді в ядрі.
             GpuController.read()?.let { applied = it }
+            limited = results.any { it.limited }
             results
         }
     }
@@ -144,7 +155,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 styles = styles
             ) { selected ->
                 onChange { it.copy(governor = selected) }
-                writer.write(governorTitle, listOf(gpu.device.governorPath), selected, "saved_gpu_governor") { onChange { it.copy(governor = gpu.governor) } }
+                writer.write(governorTitle, listOf(gpu.device.governorPath), selected, "saved_gpu_governor") { actual -> onChange { it.copy(governor = actual) } }
             }
         }
         if (frequencyLabels.isNotEmpty()) {
@@ -185,7 +196,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                         listOf(GpuController.ADRENO_IDLER_PATH),
                         if (checked) "Y" else "N",
                         "saved_adreno_idler"
-                    ) { onChange { it.copy(adrenoIdler = gpu.adrenoIdler) } }
+                    ) { actual -> onChange { it.copy(adrenoIdler = NodeValues.toBooleanOrNull(actual) == true) } }
                 }
             }
             gpu.idleTimerMs?.let { timer ->
@@ -201,7 +212,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 ) { selected ->
                     val value = selected.removeSuffix(" ms")
                     onChange { it.copy(idleTimerMs = value) }
-                    writer.write(timerTitle, listOf(gpu.device.idleTimerPath), value, "saved_gpu_idle_timer") { onChange { it.copy(idleTimerMs = gpu.idleTimerMs) } }
+                    writer.write(timerTitle, listOf(gpu.device.idleTimerPath), value, "saved_gpu_idle_timer") { actual -> onChange { it.copy(idleTimerMs = actual) } }
                 }
             }
         }
@@ -226,7 +237,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
             ) { selected ->
                 val level = selected.substringBefore(" ")
                 onChange { it.copy(adrenoBoost = level) }
-                writer.write(boostTitle, listOf(gpu.device.adrenoBoostPath), level, "saved_adrenoboost") { onChange { it.copy(adrenoBoost = gpu.adrenoBoost) } }
+                writer.write(boostTitle, listOf(gpu.device.adrenoBoostPath), level, "saved_adrenoboost") { actual -> onChange { it.copy(adrenoBoost = actual) } }
             }
         }
     }

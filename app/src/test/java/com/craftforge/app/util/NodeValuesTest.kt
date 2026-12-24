@@ -57,4 +57,13 @@ class NodeValuesTest {
         assertEquals(emptyList<Int>(), NodeValues.parseCpuList("\n"))
         assertEquals(emptyList<Int>(), NodeValues.parseCpuList("3-"))
     }
+
+    @Test
+    fun `one value fills every column of a multi cluster node`() {
+        assertEquals("90 90", NodeValues.broadcast("90", "95\t85"))
+        assertEquals("90", NodeValues.broadcast("90", "95"))
+        assertEquals("schedutil", NodeValues.broadcast("schedutil", "walt performance"))
+        assertEquals("90", NodeValues.collapse("90\t90"))
+        assertEquals("95 85", NodeValues.collapse("95\t85"))
+    }
 }

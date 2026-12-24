@@ -21,7 +21,9 @@ class ZramManagerTest {
         val usedKb: Long = 1_000,
         val availableKb: Long = 2_000_000,
         val rejectAlgorithm: String? = null,
-        val failSwapOff: Boolean = false
+        val failSwapOff: Boolean = false,
+        /** swapoff перевищив час, але завершився сам через стільки перевірок. */
+        var lateSwapOff: Int = -1
     ) : ZramBackend {
         val commands = mutableListOf<String>()
         private var formatted = true
@@ -34,8 +36,11 @@ class ZramManagerTest {
             ZramManager.DISKSIZE_PATH -> "$diskSize"
             ZramManager.BACKING_DEV_PATH -> backing
             ZramManager.MEMINFO_PATH -> "MemTotal: 8000000 kB\nMemAvailable:    $availableKb kB"
-            ZramManager.SWAPS_PATH -> "Filename Type Size Used Priority\n" +
+            ZramManager.SWAPS_PATH -> {
+                if (lateSwapOff > 0 && commands.isNotEmpty() && --lateSwapOff == 0) swapOn = false
+                "Filename Type Size Used Priority\n" +
                 if (swapOn) "/dev/block/zram0  partition\t4194300\t$usedKb\t$priority" else ""
+            }
             else -> null
         }
 
@@ -58,7 +63,7 @@ class ZramManagerTest {
         override fun exec(cmd: String, timeoutSec: Long): RootManager.CmdResult {
             commands += cmd
             when {
-                cmd.startsWith("swapoff") -> if (failSwapOff) return error("cannot allocate memory") else swapOn = false
+                cmd.startsWith("swapoff") -> if (lateSwapOff >= 0) return error(RootManager.ERR_TIMEOUT) else if (failSwapOff) return error("cannot allocate memory") else swapOn = false
                 cmd.startsWith("mkswap") -> formatted = true
                 cmd.startsWith("swapon") -> {
                     if (!formatted || "-p -" in cmd) return error("invalid argument")
@@ -79,7 +84,7 @@ class ZramManagerTest {
     }
 
     private fun apply(kernel: FakeKernel, algorithm: String) =
-        runBlocking { ZramManager(kernel).applyCompressionAlgorithm(algorithm) }
+        runBlocking { ZramManager(kernel, swapOffPollMs = 1).applyCompressionAlgorithm(algorithm) }
 
     @Test
     fun `switches algorithm and restores size, backing device and swap`() {
@@ -145,5 +150,19 @@ class ZramManagerTest {
         resume.complete(Unit)
         job.cancelAndJoin()
         kernel.assertIntact("zstd")
+    }
+
+    @Test
+    fun `swap that disappears after the timeout is turned back on`() {
+        val kernel = FakeKernel(lateSwapOff = 3)
+        assertTrue(apply(kernel, "zstd").ok)
+        kernel.assertIntact("zstd")
+    }
+
+    @Test
+    fun `swapoff that never finishes is reported and nothing is rebuilt`() {
+        val kernel = FakeKernel(lateSwapOff = 0)
+        assertEquals("swapoff_timeout", apply(kernel, "zstd").err)
+        kernel.assertIntact("lz4")
     }
 }
