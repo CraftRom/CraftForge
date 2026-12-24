@@ -12,6 +12,27 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
+    <!-- Приховані налаштування: без цього Android 11+ не покаже, чи є ці екрани на пристрої. -->
+    <queries>
+        <package android:name="com.android.phone" />
+        <package android:name="com.android.settings" />
+        <package android:name="com.mediatek.engineermode" />
+        <package android:name="com.miui.aod" />
+        <package android:name="com.miui.cit" />
+        <package android:name="com.miui.notification" />
+        <package android:name="com.miui.powerkeeper" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.miui.securitycore" />
+        <package android:name="com.xiaomi.misettings" />
+        <package android:name="com.xiaomi.mtb" />
+        <intent>
+            <action android:name="android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.NOTIFICATION_HISTORY" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

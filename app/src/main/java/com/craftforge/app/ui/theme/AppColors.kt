@@ -36,6 +36,19 @@ object AppColors {
     val TextPrimaryLight = Color(0xFF191C20)  // М'який чорний (off-black)
     val TextSecondaryLight = Color(0xFF44474E) // Глибокий сірий
 
+    // Контейнери: без них Material 3 підставляє власні фіолетові відтінки
+    val PrimaryContainerDark = Color(0xFF284777)
+    val OnPrimaryContainerDark = Color(0xFFD6E3FF)
+    val SecondaryContainerDark = Color(0xFF3B4858)
+    val OnSecondaryContainerDark = Color(0xFFD7E3F7)
+    val SurfaceHighDark = Color(0xFF282A2F)
+
+    val PrimaryContainerLight = Color(0xFFD6E3FF)
+    val OnPrimaryContainerLight = Color(0xFF284777)
+    val SecondaryContainerLight = Color(0xFFD7E3F7)
+    val OnSecondaryContainerLight = Color(0xFF3B4858)
+    val SurfaceHighLight = Color(0xFFE7E8EE)
+
     // Utility (Для рамок, роздільників та ліній)
     val OutlineDark = Color(0xFF44474E)
     val OutlineLight = Color(0xFF74777F)

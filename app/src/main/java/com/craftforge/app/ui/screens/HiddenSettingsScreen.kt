@@ -1,0 +1,243 @@
+package com.craftforge.app.ui.screens
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import com.craftforge.app.R
+import com.craftforge.app.data.DeviceFacts
+import com.craftforge.app.data.HiddenAccess
+import com.craftforge.app.data.HiddenSettingsCatalog
+import com.craftforge.app.data.HiddenSettingsResolver
+import com.craftforge.app.data.ResolvedHiddenSetting
+import com.craftforge.app.data.RomMatch
+import com.craftforge.app.ui.theme.InfoCardStyles
+import com.craftforge.app.ui.theme.RootRequiredCard
+import com.craftforge.app.ui.theme.SettingsBadgeRow
+import com.craftforge.app.ui.theme.SettingsDivider
+import com.craftforge.app.ui.theme.SettingsNavigationRow
+import com.craftforge.app.ui.theme.SettingsRow
+import com.craftforge.app.ui.theme.SettingsSwitchRow
+import com.craftforge.app.ui.theme.StyledBlockCard
+import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.FlagState
+import com.craftforge.app.util.HyperOsFlag
+import com.craftforge.app.util.HyperOsFlagController
+import com.craftforge.app.util.SystemProps
+import com.craftforge.app.util.TweakPrefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Екрани, які відкриваються без root, і сервісні коди. */
+@Composable
+fun HiddenSettingsScreen(onBack: () -> Unit) {
+    val styles = infoCardStyles()
+    ConfigScreenLayout(title = stringResource(R.string.hidden_title), styles = styles, onBack = onBack) {
+        HiddenSettingsList(HiddenAccess.DIRECT, stringResource(R.string.hidden_note), styles) {
+            item { ServiceCodesCard(styles) }
+        }
+    }
+}
+
+/** Захищені екрани та системні прапорці, для яких потрібен root. */
+@Composable
+fun HiddenRootSettingsScreen(isRooted: Boolean, onBack: () -> Unit) {
+    val styles = infoCardStyles()
+    ConfigScreenLayout(title = stringResource(R.string.hidden_root_title), styles = styles, onBack = onBack) {
+        if (!isRooted) {
+            RootRequiredCard(styles)
+        } else {
+            val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
+            HiddenSettingsList(HiddenAccess.ROOT, stringResource(R.string.hidden_root_note), styles) {
+                item { HyperOsFlagsCard(rom, styles) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HiddenSettingsList(
+    access: HiddenAccess,
+    note: String,
+    styles: InfoCardStyles,
+    extra: LazyListScope.() -> Unit
+) {
+    val context = LocalContext.current
+    val resolver = remember(context) { HiddenSettingsResolver(context) }
+    var settings by remember { mutableStateOf<List<ResolvedHiddenSetting>?>(null) }
+    val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
+
+    LaunchedEffect(resolver, access) {
+        settings = withContext(Dispatchers.IO) { resolver.resolve().filter { it.access == access } }
+    }
+
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        item {
+            StyledBlockCard(title = "", styles = styles) {
+                SettingsBadgeRow(
+                    title = stringResource(R.string.hidden_system),
+                    subtitle = note,
+                    value = rom?.let { "${it.name} ${it.version}" } ?: "Android ${Build.VERSION.RELEASE}",
+                    isRooted = true,
+                    styles = styles
+                )
+            }
+        }
+        val found = settings
+        when {
+            found == null -> item {
+                LinearProgressIndicator(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+            }
+            found.isEmpty() -> item {
+                StyledBlockCard(title = "", styles = styles) {
+                    SettingsRow(stringResource(R.string.hidden_empty), stringResource(R.string.hidden_empty_text), styles = styles)
+                }
+            }
+            else -> items(found.groupBy { it.setting.category }.toList(), key = { it.first.name }) { (category, rows) ->
+                StyledBlockCard(title = stringResource(category.title), styles = styles) {
+                    rows.forEachIndexed { index, row ->
+                        if (index > 0) SettingsDivider(styles)
+                        SettingsNavigationRow(
+                            title = stringResource(row.setting.title),
+                            subtitle = stringResource(row.setting.description),
+                            styles = styles
+                        ) { openHidden(context, resolver, row) }
+                    }
+                }
+            }
+        }
+        extra()
+    }
+}
+
+private fun openHidden(context: Context, resolver: HiddenSettingsResolver, target: ResolvedHiddenSetting) {
+    tweakScope.launch {
+        val error = if (target.access == HiddenAccess.ROOT) {
+            withContext(Dispatchers.IO) { resolver.open(target) }
+        } else {
+            resolver.open(target)
+        } ?: return@launch
+        val text = context.getString(R.string.hidden_open_failed, context.getString(target.setting.title), error)
+        Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
+    }
+}
+
+@Composable
+private fun ServiceCodesCard(styles: InfoCardStyles) {
+    val context = LocalContext.current
+    StyledBlockCard(title = stringResource(R.string.hidden_codes), styles = styles) {
+        Text(
+            text = stringResource(R.string.hidden_codes_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = styles.mutedTextColor,
+            modifier = Modifier.padding(16.dp)
+        )
+        HiddenSettingsCatalog.codes.forEach { code ->
+            SettingsDivider(styles)
+            SettingsNavigationRow(title = stringResource(code.title), subtitle = code.code, styles = styles) {
+                dial(context, code.code)
+            }
+        }
+    }
+}
+
+private fun dial(context: Context, code: String) {
+    // Без кодування символ # обрізав би номер.
+    val intent = Intent(Intent.ACTION_DIAL, "tel:${Uri.encode(code)}".toUri())
+    runCatching { context.startActivity(intent) }
+        .onFailure { Toast.makeText(context, R.string.hidden_no_dialer, Toast.LENGTH_LONG).show() }
+}
+
+private val flagOrder = Mutex()
+
+@Composable
+private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles) {
+    val flags = remember(rom) { HyperOsFlag.availableOn(rom) }
+    if (flags.isEmpty()) return
+
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val controller = remember(context) { HyperOsFlagController(TweakPrefs.open(context)) }
+    val states = remember { mutableStateMapOf<HyperOsFlag, FlagState>() }
+    val busy = remember { mutableStateMapOf<HyperOsFlag, Boolean>() }
+    var pending by rememberSaveable { mutableStateOf<HyperOsFlag?>(null) }
+
+    LaunchedEffect(controller) {
+        val loaded = withContext(Dispatchers.IO) { flagOrder.withLock { flags.associateWith(controller::state) } }
+        states.putAll(loaded)
+    }
+
+    fun change(flag: HyperOsFlag, enable: Boolean) {
+        busy[flag] = true
+        // Перемикання має завершитися, навіть якщо вийти з екрана.
+        tweakScope.launch {
+            val (result, state) = withContext(Dispatchers.IO) {
+                flagOrder.withLock {
+                    val result = if (enable) controller.enable(flag) else controller.disable(flag)
+                    result to controller.state(flag)
+                }
+            }
+            states[flag] = state
+            busy[flag] = false
+            if (!result.ok) {
+                val text = resources.getString(R.string.tweak_apply_failed, resources.getString(flag.title), result.err)
+                Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    StyledBlockCard(title = stringResource(R.string.hidden_flags), styles = styles) {
+        flags.forEachIndexed { index, flag ->
+            if (index > 0) SettingsDivider(styles)
+            val state = states[flag]
+            SettingsSwitchRow(
+                title = stringResource(flag.title),
+                subtitle = stringResource(if (state == FlagState.NATIVE) R.string.hidden_flag_native else flag.description),
+                checked = state == FlagState.ON || state == FlagState.NATIVE,
+                enabled = state != null && state != FlagState.NATIVE && busy[flag] != true,
+                styles = styles
+            ) { enable -> if (enable) pending = flag else change(flag, enable = false) }
+        }
+    }
+
+    pending?.let { flag ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text(stringResource(R.string.hidden_flag_confirm_title)) },
+            text = { Text(stringResource(flag.description) + "\n\n" + stringResource(R.string.hidden_flag_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = { pending = null; change(flag, enable = true) }) { Text(stringResource(R.string.hidden_flag_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
+}

@@ -8,7 +8,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -329,7 +328,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     // ----------------------------
     ConfigScreenLayout(title = stringResource(R.string.cpu_screen_title), styles = styles, onBack = onBack) {
         if (!isRooted) {
-            StyledBlockCard(styles = styles, title = stringResource(R.string.common_locked)) {}
+            RootRequiredCard(styles)
             return@ConfigScreenLayout
         }
 
@@ -376,7 +375,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     styles = styles
                 )
 
-                HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                SettingsDivider(styles)
 
                 SettingsDropdownRow(
                     title = stringResource(R.string.cpu_governor_all),
@@ -447,7 +446,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     )
 
                     if (freqList.isNotEmpty()) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
 
                         SettingsDropdownRow(
                             title = stringResource(R.string.common_max_frequency),
@@ -478,7 +477,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             }
                         )
 
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
 
                         SettingsDropdownRow(
                             title = stringResource(R.string.common_min_frequency),
@@ -512,7 +511,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                     val togglableCores = cluster.cores.filter { it.onlinePath != null }
                     if (togglableCores.isNotEmpty()) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
 
                         togglableCores.forEach { core ->
                             val online = coreOnline[core.id] ?: true
@@ -539,7 +538,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
             // =================================================
@@ -574,7 +572,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (support.schedBoost) {
-                        if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (schedulerRowShown) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.cpu_sched_boost),
                             subtitle = stringResource(R.string.cpu_sched_boost_subtitle),
@@ -602,7 +600,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (support.migrate) {
-                        if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (schedulerRowShown) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.cpu_migrate),
                             subtitle = stringResource(R.string.cpu_migrate_subtitle),
@@ -643,7 +641,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (support.initTaskUtil) {
-                        if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (schedulerRowShown) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.cpu_init_util),
                             subtitle = stringResource(R.string.cpu_init_util_subtitle),
@@ -675,7 +673,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (support.autoGroup) {
-                        if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (schedulerRowShown) SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.cpu_autogroup),
                             subtitle = stringResource(R.string.cpu_autogroup_subtitle),
@@ -700,7 +698,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (support.capMarginUp) {
-                        if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (schedulerRowShown) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.cpu_capacity_margin),
                             subtitle = stringResource(R.string.cpu_capacity_margin_subtitle),
@@ -727,7 +725,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
             // =================================================
@@ -766,7 +763,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (support.interactiveHispeed && anyFreqList.isNotEmpty()) {
-                        if (tunableRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (tunableRowShown) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.cpu_hispeed),
                             subtitle = stringResource(R.string.cpu_hispeed_subtitle),
@@ -794,7 +791,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (support.touchBoost) {
-                        if (tunableRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (tunableRowShown) SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.cpu_touchboost),
                             subtitle = stringResource(R.string.cpu_touchboost_subtitle),
@@ -818,7 +815,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
             // =================================================
@@ -854,7 +850,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (support.powerCollapse) {
-                        if (powerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (powerRowShown) SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.cpu_power_collapse),
                             subtitle = stringResource(R.string.cpu_power_collapse_subtitle),
@@ -883,7 +879,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             // SECTION 5: Thermal
             // =================================================
             if (thermal != null && support.thermal) {
-                Spacer(modifier = Modifier.height(12.dp))
                 StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_thermal_section)) {
                     SettingsSwitchRow(
                         title = stringResource(R.string.cpu_thermal),

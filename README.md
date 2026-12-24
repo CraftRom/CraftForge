@@ -16,13 +16,15 @@
 - **GPU Tuning**: Governor and frequency limits for Qualcomm Adreno (KGSL) and other GPUs exposed through devfreq (e.g. Mali), plus Adreno Boost and Adreno Idler where the kernel supports them.
 - **Advanced Memory & I/O**: Manage ZRAM algorithms, Swappiness, Multi-Gen LRU (MGLRU), Dirty Cache Ratios, and Storage I/O Queues (supports both UFS and eMMC).
 - **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, and IPv6 settings.
+- **Hidden Settings**: Opens MIUI / HyperOS and Android screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).
+- **HyperOS Flags** (root): Advanced textures, flagship visual level, stacked recents and the gesture bar, with the previous values restored when switched off.
 - **Silent Boot Service**: A lightweight, invisible background service that seamlessly reapplies your custom configurations on every device reboot.
 - **Bootloop Guard**: If the device restarts repeatedly right after tweaks are applied, *Apply on Boot* is switched off automatically and you get a notification.
 - **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.
 
 ## ⚠️ Disclaimer
 
-**Root access (Magisk / KernelSU / APatch) is strictly required.** Modifying kernel parameters can lead to system instability, bootloops, or hardware degradation if used incorrectly. The developers are not responsible for any damage caused to your device. Use at your own risk!
+**Kernel tweaks require root access (Magisk / KernelSU / APatch).** Device information and part of the hidden settings work without it. Modifying kernel parameters can lead to system instability, bootloops, or hardware degradation if used incorrectly. The developers are not responsible for any damage caused to your device. Use at your own risk!
 
 ## 🚀 Installation
 

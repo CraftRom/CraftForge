@@ -1,13 +1,10 @@
 package com.craftforge.app.ui.screens
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,7 +17,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.ui.theme.InfoCardStyles
+import com.craftforge.app.ui.theme.RootRequiredCard
 import com.craftforge.app.ui.theme.SettingsBadgeRow
+import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsDropdownRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
@@ -59,7 +58,7 @@ fun GpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         ) {
             val state = uiState
             when {
-                !isRooted -> GpuStatusCard("GPU", "", stringResource(R.string.common_locked), isRooted = false, styles)
+                !isRooted -> RootRequiredCard(styles)
                 state is GpuUiState.Ready -> GpuControls(state.gpu, styles) { change ->
                     // Зміна накладається на поточний стан: відкат одного твіка не має скасувати інший.
                     (uiState as? GpuUiState.Ready)?.let { uiState = GpuUiState.Ready(change(it.gpu)) }
@@ -134,7 +133,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
             styles = styles
         )
         if (gpu.governors.isNotEmpty()) {
-            RowDivider(styles)
+            SettingsDivider(styles)
             val governorTitle = stringResource(R.string.gpu_governor)
             SettingsDropdownRow(
                 title = governorTitle,
@@ -149,7 +148,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
             }
         }
         if (frequencyLabels.isNotEmpty()) {
-            RowDivider(styles)
+            SettingsDivider(styles)
             SettingsDropdownRow(
                 title = maxFrequencyText,
                 subtitle = stringResource(R.string.gpu_max_freq_subtitle),
@@ -158,7 +157,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 isRooted = true,
                 styles = styles
             ) { setFrequency(it, isMax = true) }
-            RowDivider(styles)
+            SettingsDivider(styles)
             SettingsDropdownRow(
                 title = minFrequencyText,
                 subtitle = stringResource(R.string.gpu_min_freq_subtitle),
@@ -169,7 +168,6 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
             ) { setFrequency(it, isMax = false) }
         }
     }
-    Spacer(modifier = Modifier.height(12.dp))
 
     if (gpu.adrenoIdler != null || gpu.idleTimerMs != null) {
         StyledBlockCard(styles = styles, title = stringResource(R.string.gpu_idle_section)) {
@@ -191,7 +189,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 }
             }
             gpu.idleTimerMs?.let { timer ->
-                if (gpu.adrenoIdler != null) RowDivider(styles)
+                if (gpu.adrenoIdler != null) SettingsDivider(styles)
                 val timerTitle = stringResource(R.string.gpu_idle_timer)
                 SettingsDropdownRow(
                     title = timerTitle,
@@ -207,7 +205,6 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                 }
             }
         }
-        Spacer(modifier = Modifier.height(12.dp))
     }
 
     gpu.adrenoBoost?.let { boost ->
@@ -233,9 +230,4 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
             }
         }
     }
-}
-
-@Composable
-private fun RowDivider(styles: InfoCardStyles) {
-    HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
 }
