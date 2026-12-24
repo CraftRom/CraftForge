@@ -18,7 +18,6 @@ import android.telephony.TelephonyManager
 import android.view.Display
 import android.view.WindowManager
 import com.craftforge.app.R
-import com.craftforge.app.data.models.BatteryData
 import com.craftforge.app.util.DataDisk
 import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.RootManager
@@ -54,8 +53,6 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
     private var cachedDisplayRefreshRate: Int? = null
     @Volatile
     private var cachedDisplayRefreshRateAtMs: Long = 0L
-
-    fun getBatteryDashboardData(): BatteryData = battery.dashboardData()
 
     fun getStaticDeviceInfo(): StaticDeviceInfo {
 

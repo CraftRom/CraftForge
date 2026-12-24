@@ -14,6 +14,7 @@ import com.craftforge.app.data.DeviceInfoItem
 import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.data.DeviceInfoSection
 import com.craftforge.app.data.DynamicDeviceInfo
+import com.craftforge.app.data.LiveStats
 import com.craftforge.app.data.MobileNetworkMonitor
 import com.craftforge.app.data.StaticDeviceInfo
 import com.craftforge.app.util.RootManager
@@ -33,7 +34,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private var loadedLanguages: String? = null
     private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 2_200L else 1_200L
 
-    val headData = mutableStateOf<List<DeviceInfoItem>>(emptyList())
+    val live = mutableStateOf(LiveStats())
+    val overviewData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
     val systemData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
     val cpuGpuData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
     val memoryData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
@@ -41,14 +43,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     val displayCameraData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
     val connectivityData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
 
-    val cpuHistoryData = mutableStateOf<List<List<Float>>>(emptyList())
-    val cpuMaxFreq = mutableStateOf(1f)
-
     private var staticInfoCache: StaticDeviceInfo? = null
-
-    private val maxHistoryPoints = 60
-    private val coreHistoryMap = mutableMapOf<Int, MutableList<Float>>()
-    private var maxObservedFreq = 1f
 
     /**
      * Оновлює дані, лише поки корутина активна (екран видно). Підписи беруться з ресурсів, тому
@@ -62,11 +57,12 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         try {
             while (isActive) {
                 val loopStartedAt = SystemClock.elapsedRealtime()
-                refreshStaticInfoIfNeeded()
                 runCatching {
-                    staticInfoCache?.let { staticInfo ->
-                        updateDynamicData(staticInfo, provider.getDynamicDeviceInfo())
-                    }
+                    val dynamic = provider.getDynamicDeviceInfo()
+                    // Графіки не чекають на незмінні дані: перше їх збирання триває помітно довше.
+                    live.value = live.value.next(dynamic, provider.getStorageBytes(), staticInfoCache?.cpuMaxFrequencies.orEmpty())
+                    refreshStaticInfoIfNeeded()
+                    staticInfoCache?.let { updateDynamicData(it, dynamic) }
                 }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
                 val spent = SystemClock.elapsedRealtime() - loopStartedAt
                 delay((refreshIntervalMs - spent).coerceAtLeast(400L))
@@ -91,14 +87,17 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     }
 
     private fun initializeStaticData(info: StaticDeviceInfo) {
-        headData.value = listOfNotNull(
+        overviewData.value = listOf(section(R.string.info_device, *listOfNotNull(
             item(R.string.info_device, info.deviceName),
             info.customName.takeIf { it.isNotEmpty() }?.let { item(R.string.info_custom_name, it) },
             item(R.string.info_model, info.model),
             item(R.string.info_manufacturer, info.manufacturer),
             item(R.string.info_brand, info.brand),
-            item(R.string.info_codename, info.deviceCodename)
-        )
+            item(R.string.info_codename, info.deviceCodename),
+            item(R.string.info_soc_model, info.socModel),
+            item(R.string.info_android_version, "${info.androidVersion} (API ${info.apiLevel})"),
+            item(R.string.info_rom, info.miuiVersion)
+        ).toTypedArray()))
 
         systemData.value = listOf(
             section(
@@ -152,29 +151,9 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_drm_algorithms, info.widevineAlgorithms)
             )
         )
-
-        info.cpuMaxFrequencies.maxOrNull()?.toFloat()?.takeIf { it > 0f }?.let { maxFreq ->
-            maxObservedFreq = maxFreq
-            cpuMaxFreq.value = maxFreq
-        }
     }
 
     private fun updateDynamicData(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo) {
-        val freqs = dynamic.cpuFrequencies
-        val currentMax = freqs.maxOrNull()?.toFloat() ?: 1f
-        if (currentMax > maxObservedFreq) {
-            maxObservedFreq = currentMax
-            cpuMaxFreq.value = maxObservedFreq
-        }
-
-        freqs.forEachIndexed { index, freq ->
-            val list = coreHistoryMap.getOrPut(index) { mutableListOf() }
-            val percentage = if (maxObservedFreq > 0f) (freq.toFloat() / maxObservedFreq) * 100f else 0f
-            list.add(percentage)
-            if (list.size > maxHistoryPoints) list.removeAt(0)
-        }
-        cpuHistoryData.value = coreHistoryMap.toSortedMap().values.map { it.toList() }
-
         val ramUsedPercent = percent(dynamic.ramUsedMb, static.ramTotalMb)
         val storageUsedGb = (static.internalTotalGb - dynamic.internalFreeGb).coerceAtLeast(0)
         val storageUsedPercent = percent(storageUsedGb, static.internalTotalGb)

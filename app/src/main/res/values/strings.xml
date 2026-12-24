@@ -290,17 +290,12 @@
     <string name="detail_tab_battery">Battery</string>
     <string name="detail_tab_display">Display &amp; Cam</string>
     <string name="detail_tab_connectivity">Connectivity</string>
-    <string name="detail_core_usage">Per-core frequency (60 samples)</string>
+    <string name="detail_core_usage">Core Frequency</string>
 
     <string name="block_ram">Random Access Memory</string>
-    <string name="block_ram_total">RAM: %1$d MB total</string>
-    <string name="block_ram_used" formatted="false">%1$d MB used (%2$d%%)</string>
-    <string name="block_ram_free">%1$d MB free</string>
+    <string name="block_ram_used">%1$d of %2$d MB used</string>
     <string name="block_storage">Internal Storage</string>
-    <string name="block_storage_free">Free: %1$.1f GB / %2$.1f GB</string>
-    <string name="block_battery_voltage">Voltage: %1$d mV</string>
-    <string name="block_battery_temp">Temp: %1$d°C</string>
-    <string name="block_battery_charging">Charging: %1$.1f W</string>
+    <string name="block_storage_free">Free: %1$.1f of %2$.1f GB</string>
 
     <string name="info_sec_rom">Android &amp; ROM</string>
     <string name="info_sec_build">Build &amp; ABI</string>
@@ -533,6 +528,18 @@
     <string name="profile_import_failed">This file has no suitable CraftForge profile</string>
     <string name="tile_label">CraftForge profile</string>
     <string name="tweaks_reset_restored">Saved tweaks were reset and the original kernel values restored.</string>
+    <string name="detail_now">Right Now</string>
+    <string name="detail_storage">Storage</string>
+    <string name="detail_ram" translatable="false">RAM</string>
+    <string name="battery_power">Battery Power</string>
+    <string name="battery_temperature">Battery Temperature</string>
+    <string name="core_offline">Offline</string>
+    <string name="core_max">max. %1$d MHz</string>
+    <string name="info_copy">Copy</string>
+    <string name="info_copied">Copied</string>
+    <string name="info_show_all">Show all (%1$d)</string>
+    <string name="info_show_less">Show less</string>
+    <string name="chart_min_max">min. %1$s · max. %2$s</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">These settings need root access. Allow it in Magisk, KernelSU or APatch and reopen the screen.</string>
     <string name="tweaks_hidden_section">Hidden settings</string>

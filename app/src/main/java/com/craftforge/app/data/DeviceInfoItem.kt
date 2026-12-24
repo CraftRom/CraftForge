@@ -1,15 +1,11 @@
 package com.craftforge.app.data
 
-/**
- * Модель даних для одного рядка інформації про пристрій
- */
-data class DeviceInfoItem(
-    val label: String,
-    val value: String,
-    val isError: Boolean = false
-)
+import androidx.compose.runtime.Immutable
 
-data class DeviceInfoSection(
-    val title: String,
-    val items: List<DeviceInfoItem>
-)
+/** Один рядок інформації про пристрій. */
+@Immutable
+data class DeviceInfoItem(val label: String, val value: String)
+
+/** Незмінна: картка, у якій нічого не змінилося, не перемальовується з кожним виміром. */
+@Immutable
+data class DeviceInfoSection(val title: String, val items: List<DeviceInfoItem>)

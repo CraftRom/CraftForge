@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.InfoSectionCard
 import com.craftforge.app.ui.theme.*
 import com.craftforge.app.util.CpuCluster
 import com.craftforge.app.util.CpuTopology
@@ -292,9 +293,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 .padding(bottom = 32.dp)
         ) {
 
-            InfoCardUniversal(
+            InfoSectionCard(
                 title = stringResource(R.string.cpu_profile_title),
-                info = listOf(
+                rows = listOf(
                     stringResource(R.string.cpu_profile_rom) to known(runtimeProfile.romFamily),
                     stringResource(R.string.cpu_profile_vendor) to known(runtimeProfile.vendorFamily),
                     stringResource(R.string.cpu_profile_soc) to known(runtimeProfile.socFamily),
