@@ -113,12 +113,6 @@ object KernelControlEngine {
     }
 
 
-    private fun getProp(name: String): String = runCatching {
-        val cls = Class.forName("android.os.SystemProperties")
-        val m = cls.getMethod("get", String::class.java, String::class.java)
-        (m.invoke(null, name, "") as? String).orEmpty().trim()
-    }.getOrDefault("")
-
     private fun read(path: String): String? = RootManager.readNode(path)
     private fun existingNodePath(vararg candidates: String): String? =
         candidates.firstOrNull { candidate -> RootManager.nodeExists(candidate) }
@@ -258,16 +252,16 @@ object KernelControlEngine {
         val fingerprint = Build.FINGERPRINT.orEmpty().lowercase()
         val kernelVersion = RootManager.readNodeViaRoot("cat /proc/version")?.lowercase().orEmpty()
 
-        val romFamily = DeviceFacts.detectRom(::getProp)?.name ?: when {
+        val romFamily = DeviceFacts.detectRom(SystemProps::get)?.name ?: when {
             vendor.equals("Google", ignoreCase = true) || fingerprint.contains("pixel") -> "Pixel UI"
-            fingerprint.contains("aosp") || getProp("ro.build.flavor").contains("aosp", ignoreCase = true) -> "AOSP-like"
+            fingerprint.contains("aosp") || SystemProps.get("ro.build.flavor").contains("aosp", ignoreCase = true) -> "AOSP-like"
             else -> vendor.ifBlank { "Android" }
         }
 
         val socFamily = DeviceFacts.socFamily(Build.SOC_MANUFACTURER.orEmpty(), Build.HARDWARE.orEmpty(), Build.BOARD.orEmpty())
 
         val kernelFlavor = when {
-            kernelVersion.contains("-gki") || kernelVersion.contains("android") -> "GKI-like"
+            kernelVersion.contains("-gki") || DeviceFacts.isAndroidCommonKernel(kernelVersion) -> "GKI-like"
             kernelVersion.isNotBlank() -> kernelVersion.substringBefore("#").take(48)
             else -> "Unknown"
         }
