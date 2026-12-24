@@ -87,6 +87,25 @@ class HyperOsFlagsTest {
         assertEquals(FlagState.NATIVE, controller.state(HyperOsFlag.GESTURE_LINE))
     }
 
+    @Test
+    fun `settings flags work through a shell without root`() {
+        RootManager.resetForTests(emptyList())
+        val values = mutableMapOf<String, String>()
+        val shell = HyperOsFlagController(TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()), BootRescue(folder.root.path), exec = {
+            val words = it.split(" ")
+            when (words[1]) {
+                "put" -> values[words[3]] = words[4].trim('\'')
+                "delete" -> values.remove(words[3])
+            }
+            RootManager.CmdResult(0, if (words[1] == "get") values[words[3]] ?: "null" else "", "")
+        })
+        assertEquals(listOf(HyperOsFlag.GESTURE_LINE, HyperOsFlag.STACKED_RECENTS), HyperOsFlag.entries.filter { it.worksWithShell })
+        assertTrue(shell.enable(HyperOsFlag.GESTURE_LINE).ok)
+        assertEquals("1", values["hide_gesture_line"])
+        assertTrue(shell.disable(HyperOsFlag.GESTURE_LINE).ok)
+        assertTrue(values.isEmpty())
+    }
+
     /** Запускає скрипт завантаження з підставними командами; повертає, чи просив він перезавантажити. */
     private fun boot(completed: Boolean, crashing: Boolean = false): Boolean {
         val script = File(folder.root, "adb/service.d/craftforge-rescue.sh")

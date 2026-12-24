@@ -22,3 +22,6 @@
 
 # Зберігаємо номери рядків для стектрейсів
 -keepattributes SourceFile,LineNumberTable
+
+# Shizuku створює службу за назвою класу у своєму процесі.
+-keep class com.craftforge.app.shell.ShellService { <init>(...); }

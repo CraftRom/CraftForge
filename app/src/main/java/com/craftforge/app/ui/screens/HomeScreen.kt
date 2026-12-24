@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,15 +31,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.craftforge.app.BuildConfig
 import com.craftforge.app.R
 import com.craftforge.app.data.DeviceFacts
 import com.craftforge.app.data.LiveStats
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.update.Updater
 import com.craftforge.app.ui.components.InfoSectionCard
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
-import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.AutoProfiles
@@ -53,11 +58,15 @@ import kotlinx.coroutines.withContext
 private const val STATUS_REFRESH_MS = 2_000L
 
 @Composable
-fun HomeScreen(live: State<LiveStats>, onDetails: () -> Unit, onAppearance: () -> Unit, onProfiles: () -> Unit) {
+fun HomeScreen(
+    live: State<LiveStats>, onDetails: () -> Unit, onAppearance: () -> Unit, onProfiles: () -> Unit, onAccess: () -> Unit, onUpdate: () -> Unit
+) {
     val styles = infoCardStyles()
     val unknown = stringResource(R.string.common_unknown)
     val context = LocalContext.current
     val status = rememberTweakStatus()
+    val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
+    val update by remember { Updater.get(context) }.state.collectAsStateWithLifecycle()
     val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
     val android = "Android ${Build.VERSION.RELEASE}"
     val stats = live.value
@@ -82,11 +91,12 @@ fun HomeScreen(live: State<LiveStats>, onDetails: () -> Unit, onAppearance: () -
         item(key = "now") { NowCard(stats, styles, MaterialTheme.colorScheme.error) }
         item(key = "tweaks") {
             StyledBlockCard(title = stringResource(R.string.home_status), styles = styles) {
-                SettingsRow(
+                SettingsNavigationRow(
                     title = stringResource(R.string.info_root_access),
-                    subtitle = stringResource(rootText(status.root)),
+                    subtitle = if (status.root == false && shizuku == ShizukuState.READY) stringResource(R.string.home_shizuku) else stringResource(rootText(status.root)),
                     icon = Icons.Default.AdminPanelSettings,
-                    styles = styles
+                    styles = styles,
+                    onClick = onAccess
                 )
                 SettingsDivider(styles)
                 SettingsNavigationRow(
@@ -116,6 +126,15 @@ fun HomeScreen(live: State<LiveStats>, onDetails: () -> Unit, onAppearance: () -
                     icon = Icons.Default.Palette,
                     styles = styles,
                     onClick = onAppearance
+                )
+                SettingsDivider(styles)
+                val newer = update.newer().firstOrNull()
+                SettingsNavigationRow(
+                    title = stringResource(R.string.update_title),
+                    subtitle = if (newer != null) stringResource(R.string.update_home_new, newer.tag) else stringResource(R.string.update_home, BuildConfig.VERSION_NAME),
+                    icon = Icons.Default.SystemUpdate,
+                    styles = styles,
+                    onClick = onUpdate
                 )
             }
         }

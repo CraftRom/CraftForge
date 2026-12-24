@@ -31,6 +31,7 @@ import com.craftforge.app.ui.screens.DeviceDetailScreen
 import com.craftforge.app.ui.screens.HomeScreen
 import com.craftforge.app.ui.screens.TweakPage
 import com.craftforge.app.ui.screens.TweaksRoute
+import com.craftforge.app.ui.screens.UpdateScreen
 import com.craftforge.app.ui.theme.Appearance
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.util.TweakTrial
@@ -81,10 +82,13 @@ fun CraftForgeApp(
                             live = deviceInfo.live,
                             onDetails = dropUnlessResumed { navController.navigate(DETAILS_ROUTE) },
                             onAppearance = dropUnlessResumed { navController.navigate(APPEARANCE_ROUTE) },
-                            onProfiles = dropUnlessResumed { navController.navigate(TweaksRoute.PROFILES.path) }
+                            onProfiles = dropUnlessResumed { navController.navigate(TweaksRoute.PROFILES.path) },
+                            onAccess = dropUnlessResumed { navController.navigate(TweaksRoute.ACCESS.path) },
+                            onUpdate = dropUnlessResumed { navController.navigate(UPDATE_ROUTE) }
                         )
                     }
                     composable(DETAILS_ROUTE) { DeviceDetailScreen(deviceInfo, onBack = navController.back()) }
+                    composable(UPDATE_ROUTE) { UpdateScreen(onBack = navController.back()) }
                     composable(APPEARANCE_ROUTE) { AppearanceScreen(appearance, onAppearance, onBack = navController.back()) }
                 }
                 navigation(startDestination = AppDestinations.TWEAKS.route, route = AppDestinations.TWEAKS.graph) {

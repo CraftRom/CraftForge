@@ -45,15 +45,15 @@ class BackgroundAccessTest {
         """.trimIndent()
         RootManager.resetForTests(listOf(createFakeSu(folder.root, prelude)))
         shadowOf(app.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(app.packageName, true)
-        assertFalse("not MIUI", access.isLimited(isRooted = true))
+        assertFalse("not MIUI", access.isLimited(isPrivileged = true))
 
         shadowOf(app.packageManager).installPackage(PackageInfo().apply { packageName = "com.miui.securitycenter" })
-        assertTrue(access.isLimited(isRooted = true))
-        access.allowWithRoot()
-        assertFalse(access.isLimited(isRooted = true))
+        assertTrue(access.isLimited(isPrivileged = true))
+        access.allow()
+        assertFalse(access.isLimited(isPrivileged = true))
         assertEquals(1, log.readLines().count { it == "deviceidle whitelist +${app.packageName}" })
     }
 
     @Test
-    fun `battery limit is reported without root`() = assertTrue(access.isLimited(isRooted = false))
+    fun `battery limit is reported without root`() = assertTrue(access.isLimited(isPrivileged = false))
 }

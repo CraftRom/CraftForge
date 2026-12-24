@@ -11,6 +11,9 @@ import com.craftforge.app.data.DeviceFacts
 import com.craftforge.app.data.GlInfoReader
 import com.craftforge.app.data.HiddenSettingsResolver
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.shell.PrivilegeLevel
+import com.craftforge.app.shell.Privileged
+import com.craftforge.app.shell.ShizukuAccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -40,6 +43,11 @@ class DiagnosticsReport internal constructor(private val root: String) {
         val isRooted = RootManager.hasRoot(retryNow = true)
         section("Root")
         appendLine(if (isRooted) "granted" else "no root access")
+        RootTool.detect(context)?.let { tool ->
+            appendLine("tool: ${tool.name} ${tool.version} (${tool.code})")
+            tool.managers.forEach { appendLine("manager: ${it.name} ${it.version}") }
+        }
+        appendLine("shizuku: ${ShizukuAccess.state.value}, uid ${ShizukuAccess.uid ?: "-"}")
         RootManager.suFailures.forEach(::appendLine)
         // Без розблокованого завантажувача root на телефоні бути не може.
         listOf("ro.boot.flash.locked", "ro.boot.vbmeta.device_state", "ro.boot.verifiedbootstate").forEach { name ->
@@ -50,7 +58,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         val prefs = TweakPrefs.open(context)
         appendLine("service: ${if (TweaksService.isRunning) "running" else "stopped"}")
         appendLine("apply on boot: ${prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)}")
-        appendLine("limited by the system: ${BackgroundAccess(context).isLimited(isRooted)}")
+        appendLine("limited by the system: ${BackgroundAccess(context).isLimited(Privileged.level() != PrivilegeLevel.NONE)}")
         appendLine("notifications: ${NotificationManagerCompat.from(context).areNotificationsEnabled()}")
 
         section("Saved tweaks")

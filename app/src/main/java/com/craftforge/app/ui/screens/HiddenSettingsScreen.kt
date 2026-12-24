@@ -46,6 +46,10 @@ import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.craftforge.app.shell.Privileged
+import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.util.FlagState
 import com.craftforge.app.util.HyperOsFlag
 import com.craftforge.app.util.HyperOsFlagController
@@ -70,15 +74,21 @@ fun HiddenSettingsScreen(onBack: () -> Unit) {
 
 /** Захищені екрани та системні прапорці, для яких потрібен root. */
 @Composable
-fun HiddenRootSettingsScreen(isRooted: Boolean, onBack: () -> Unit) {
+fun HiddenRootSettingsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) {
     val styles = infoCardStyles()
+    val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
     ConfigScreenLayout(title = stringResource(R.string.hidden_root_title), styles = styles, onBack = onBack) {
-        if (!isRooted) {
+        if (!isRooted && shizuku != ShizukuState.READY) {
             RootRequiredCard(styles)
+            StyledBlockCard(title = "", styles = styles) {
+                SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.hidden_use_shizuku_text), styles, onClick = onAccess)
+            }
         } else {
             val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
-            HiddenSettingsList(HiddenAccess.ROOT, stringResource(R.string.hidden_root_note), styles) {
-                item { HyperOsFlagsCard(rom, styles) }
+            HiddenSettingsList(
+                HiddenAccess.ROOT, stringResource(if (isRooted) R.string.hidden_root_note else R.string.hidden_shizuku_note), styles, onlyShell = !isRooted
+            ) {
+                item { HyperOsFlagsCard(rom, styles, onlyShell = !isRooted) }
             }
         }
     }
@@ -89,6 +99,7 @@ private fun HiddenSettingsList(
     access: HiddenAccess,
     note: String,
     styles: InfoCardStyles,
+    onlyShell: Boolean = false,
     extra: LazyListScope.() -> Unit
 ) {
     val context = LocalContext.current
@@ -96,8 +107,8 @@ private fun HiddenSettingsList(
     var settings by remember { mutableStateOf<List<ResolvedHiddenSetting>?>(null) }
     val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
 
-    LaunchedEffect(resolver, access) {
-        settings = withContext(Dispatchers.IO) { resolver.resolve().filter { it.access == access } }
+    LaunchedEffect(resolver, access, onlyShell) {
+        settings = withContext(Dispatchers.IO) { resolver.resolve().filter { it.access == access && (!onlyShell || it.worksWithShell) } }
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -117,6 +128,8 @@ private fun HiddenSettingsList(
             found == null -> item {
                 LinearProgressIndicator(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
             }
+            // Самі прапорці теж корисні, тож відсутність екранів окремо не пояснюємо.
+            found.isEmpty() && onlyShell -> Unit
             found.isEmpty() -> item {
                 StyledBlockCard(title = "", styles = styles) {
                     SettingsRow(stringResource(R.string.hidden_empty), stringResource(R.string.hidden_empty_text), styles = styles)
@@ -180,13 +193,13 @@ private fun dial(context: Context, code: String) {
 private val flagOrder = Mutex()
 
 @Composable
-private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles) {
-    val flags = remember(rom) { HyperOsFlag.availableOn(rom) }
+private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: Boolean) {
+    val flags = remember(rom, onlyShell) { HyperOsFlag.availableOn(rom).filter { !onlyShell || it.worksWithShell } }
     if (flags.isEmpty()) return
 
     val context = LocalContext.current
     val resources = LocalResources.current
-    val controller = remember(context) { HyperOsFlagController(TweakPrefs.open(context)) }
+    val controller = remember(context) { HyperOsFlagController(TweakPrefs.open(context), exec = { Privileged.exec(it) }) }
     val states = remember { mutableStateMapOf<HyperOsFlag, FlagState>() }
     val busy = remember { mutableStateMapOf<HyperOsFlag, Boolean>() }
     var pending by rememberSaveable { mutableStateOf<HyperOsFlag?>(null) }

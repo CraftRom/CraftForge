@@ -20,5 +20,6 @@ enum class AppDestinations(
 }
 
 const val DETAILS_ROUTE = "home/details"
+const val UPDATE_ROUTE = "home/update"
 const val APPEARANCE_ROUTE = "home/appearance"
 val TweaksRoute.path: String get() = "tweaks/${name.lowercase()}"

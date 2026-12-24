@@ -1,0 +1,133 @@
+package com.craftforge.app.util
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Process
+import android.provider.Settings
+import android.webkit.WebView
+import com.craftforge.app.shell.Privileged
+import com.craftforge.app.shell.ShizukuAccess
+
+enum class AppState { ENABLED, DISABLED, REMOVED }
+
+/**
+ * @param isHidden застосунку немає на робочому столі.
+ * @param isProtected без нього телефон може не запуститися, тож змінювати його не даємо.
+ */
+data class SystemApp(val packageName: String, val name: String, val state: AppState, val isHidden: Boolean, val isProtected: Boolean)
+
+enum class AppAction(internal val result: AppState, private val command: String) {
+    DISABLE(AppState.DISABLED, "pm disable-user --user %d %s"),
+    ENABLE(AppState.ENABLED, "pm enable --user %d %s"),
+
+    /** Файл лишається в системі, а дані — у користувача, тож [RESTORE] повертає застосунок без інтернету. */
+    REMOVE(AppState.REMOVED, "pm uninstall -k --user %d %s"),
+    RESTORE(AppState.ENABLED, "cmd package install-existing --user %d %s");
+
+    internal fun commandFor(user: Int, packageName: String) = command.format(user, RootManager.shellQuote(packageName))
+}
+
+/** Передвстановлені застосунки, зокрема ті, яких HyperOS не показує. Викликати поза головним потоком. */
+class SystemApps(context: Context) {
+    private val app = context.applicationContext
+    private val packages = app.packageManager
+
+    fun list(): List<SystemApp> {
+        val withIcon = launchable()
+        val required = requiredNow()
+        return installed()
+            // Накладки без коду — це лише оформлення, вимикати їх окремо немає сенсу.
+            .filter { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 && it.flags and ApplicationInfo.FLAG_HAS_CODE != 0 }
+            .map { info ->
+                SystemApp(
+                    info.packageName, info.loadLabel(packages).toString(), stateOf(info),
+                    isHidden = info.packageName !in withIcon,
+                    isProtected = isProtected(info, required)
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    /** @return null у разі успіху або причину відмови. */
+    fun change(packageName: String, action: AppAction): String? {
+        val before = info(packageName) ?: return "package not found"
+        val isTakenAway = action == AppAction.DISABLE || action == AppAction.REMOVE
+        if (isTakenAway && isProtected(before, requiredNow())) return "protected"
+        val result = Privileged.exec(action.commandFor(Process.myUid() / USER_RANGE, packageName) + " 2>&1")
+        // pm часто завершується з кодом 0, навіть коли прошивка відмовила.
+        if (info(packageName)?.let(::stateOf) == action.result) return null
+        return result.out.lineSequence().firstOrNull { it.isNotBlank() }?.take(200) ?: result.err.ifBlank { "code ${result.code}" }
+    }
+
+    private fun installed(): List<ApplicationInfo> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packages.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(FLAGS.toLong()))
+        } else {
+            packages.getInstalledApplications(FLAGS)
+        }
+
+    private fun info(name: String): ApplicationInfo? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packages.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(FLAGS.toLong()))
+        } else {
+            packages.getApplicationInfo(name, FLAGS)
+        }
+    }.getOrNull()
+
+    private fun stateOf(info: ApplicationInfo) = when {
+        info.flags and ApplicationInfo.FLAG_INSTALLED == 0 -> AppState.REMOVED
+        !info.enabled -> AppState.DISABLED
+        else -> AppState.ENABLED
+    }
+
+    private fun launchable(): Set<String> = packages
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_DISABLED_COMPONENTS)
+        .mapTo(mutableSetOf()) { it.activityInfo.packageName }
+
+    /** Те, чим телефон користується просто зараз: на різних прошивках це різні застосунки. */
+    private fun requiredNow(): Set<String> = buildSet {
+        add(app.packageName)
+        add(ShizukuAccess.PACKAGE)
+        fun secure(name: String) = Settings.Secure.getString(app.contentResolver, name)?.substringBefore('/')?.let(::add)
+        secure(Settings.Secure.DEFAULT_INPUT_METHOD)
+        runCatching { WebView.getCurrentWebViewPackage()?.packageName }.getOrNull()?.let(::add)
+        packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).forEach { add(it.activityInfo.packageName) }
+        listOf(Intent(Intent.ACTION_DIAL), Intent(Settings.ACTION_SETTINGS))
+            .forEach { intent -> intent.resolveActivity(packages)?.packageName?.let(::add) }
+    }
+
+    private fun isProtected(info: ApplicationInfo, required: Set<String>): Boolean =
+        info.uid % USER_RANGE < Process.FIRST_APPLICATION_UID ||
+            info.flags and ApplicationInfo.FLAG_PERSISTENT != 0 ||
+            info.sourceDir.orEmpty().startsWith("/apex/") ||
+            info.packageName in required ||
+            info.packageName in PROTECTED ||
+            PROTECTED_PREFIXES.any(info.packageName::startsWith)
+
+    internal companion object {
+        const val USER_RANGE = 100_000
+        const val FLAGS = PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS
+
+        val PROTECTED_PREFIXES = listOf(
+            "com.android.providers.", "com.android.networkstack", "com.google.android.networkstack",
+            "com.android.wifi", "com.android.server.", "com.google.android.overlay.", "com.qualcomm.", "com.mediatek."
+        )
+
+        /** Без них HyperOS не завантажується, губить дозволи чи робочий стіл. Джерела — у docs/HIDDEN_SETTINGS.md. */
+        val PROTECTED = setOf(
+            "android", "com.android.systemui", "com.android.settings", "com.android.phone", "com.android.shell", "com.android.keychain",
+            "com.android.packageinstaller", "com.google.android.packageinstaller", "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller", "com.android.provision", "com.android.certinstaller", "com.android.updater",
+            "com.android.localtransport", "com.android.statementservice", "com.android.documentsui", "com.google.android.documentsui",
+            "com.google.android.ext.services", "com.google.android.modulemetadata", "com.google.android.webview", "com.android.webview",
+            "com.google.android.gsf", "com.google.android.gms",
+            "com.miui.home", "com.mi.android.globallauncher", "com.miui.system", "com.miui.rom", "com.miui.core",
+            "com.miui.securitycenter", "com.miui.securitycore", "com.miui.securityadd", "com.lbe.security.miui",
+            "com.miui.packageinstaller", "com.miui.global.packageinstaller", "com.miui.powerkeeper", "com.miui.notification",
+            "com.xiaomi.finddevice", "com.xiaomi.misettings", "com.xiaomi.micloud.sdk", "com.xiaomi.account", "com.xiaomi.powerchecker"
+        )
+    }
+}

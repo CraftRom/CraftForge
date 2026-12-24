@@ -1,0 +1,134 @@
+package com.craftforge.app.update
+
+import android.content.pm.PackageInfo
+import android.content.pm.Signature
+import android.content.pm.SigningInfo
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.net.InetSocketAddress
+import java.security.MessageDigest
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class UpdaterTest {
+
+    private val apk = ByteArray(300_000) { it.toByte() }
+    private val digest = MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
+    private var status = 200
+    private var requests = 0
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/api") { exchange ->
+            requests++
+            val body = json().toByteArray()
+            exchange.sendResponseHeaders(status, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        createContext("/files/") { exchange ->
+            exchange.sendResponseHeaders(200, apk.size.toLong())
+            exchange.responseBody.use { it.write(apk) }
+        }
+        start()
+    }
+    private val base = "http://127.0.0.1:${server.address.port}"
+    private val updater = Updater(RuntimeEnvironment.getApplication(), "$base/api", "$base/files/")
+
+    @After
+    fun tearDown() = server.stop(0)
+
+    private fun entry(tag: String, build: Int, prerelease: Boolean = false, url: String = "$base/files/a.apk", sha: String = digest) = """
+        {"tag_name":"$tag","name":"CraftForge","prerelease":$prerelease,"draft":false,"published_at":"2026-12-24T10:00:00Z","body":"## [1]\\n\\n### New\\n\\n- First",
+         "html_url":"https://github.com/x","assets":[{"name":"notes.txt"},{"name":"CraftForge-$tag-build$build.apk","size":${apk.size},"digest":"sha256:$sha","browser_download_url":"$url"}]}
+    """
+
+    private fun json() = "[" + listOf(
+        entry("v0.2.2", 4), entry("v0.3.0", 7), entry("v0.4.0-rc.1", 8, prerelease = true),
+        entry("v0.9.0", 9, url = "https://evil.example/a.apk"), """{"tag_name":"v9.9.9","assets":[]}"""
+    ).joinToString(",") + "]"
+
+    private fun await(done: (UpdateState) -> Boolean): UpdateState {
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (!done(updater.state.value) && System.nanoTime() < deadline) Thread.sleep(10)
+        return updater.state.value
+    }
+
+    @Test
+    fun `version code matches the release workflow`() {
+        assertEquals(20204, Release.versionCode("CraftForge-v0.2.2-build4.apk"))
+        assertEquals(1_020_317, Release.versionCode("CraftForge-v1.2.3-build117.apk"))
+        assertEquals(40008, Release.versionCode("CraftForge-v0.4.0-rc.1-build8.apk"))
+        assertNull(Release.versionCode("CraftForge-v0.2.2.apk"))
+        assertTrue("10#\$MAJOR * 1000000 + 10#\$MINOR * 10000 + 10#\$PATCH * 100 + BUILD % 100" in java.io.File("../.github/workflows/release.yml").readText())
+    }
+
+    @Test
+    fun `only newer stable releases of this project are offered`() {
+        updater.check()
+        val state = await { it.checkedAt > 0 }
+        assertEquals(listOf("v0.4.0-rc.1", "v0.3.0", "v0.2.2"), state.releases.map { it.tag })
+        assertEquals(listOf("v0.3.0"), state.newer(20204).map { it.tag })
+        assertTrue(state.newer(30007).isEmpty())
+    }
+
+    @Test
+    fun `automatic check runs once a day and stays quiet about errors`() {
+        status = 500
+        updater.checkIfDue(1_000_000_000_000)
+        assertNull(await { requests == 1 && !it.isChecking }.problem)
+        updater.check()
+        assertEquals(UpdateProblem.SERVER, await { requests == 2 && !it.isChecking }.problem)
+        status = 200
+        updater.check()
+        val checked = await { it.checkedAt > 0 && !it.isChecking }.checkedAt
+        updater.checkIfDue(checked + 3_600_000)
+        assertFalse(updater.state.value.isChecking)
+        updater.isAutomatic = false
+        updater.checkIfDue(checked + 90_000_000)
+        assertFalse(updater.state.value.isChecking)
+        assertEquals(3, requests)
+    }
+
+    @Test
+    fun `download is checked and damaged files are not kept`() {
+        val good = Release.parse("[${entry("v0.3.0", 7)}]", base).single()
+        assertArrayEquals(apk, runBlocking { updater.download(good) }.readBytes())
+        for (bad in listOf(good.copy(versionCode = 1, sha256 = "00"), good.copy(versionCode = 2, size = 10L), good.copy(versionCode = 3, size = 900_000L))) {
+            assertTrue(runCatching { runBlocking { updater.download(bad) } }.isFailure)
+        }
+        val folder = java.io.File(RuntimeEnvironment.getApplication().cacheDir, "updates")
+        assertTrue(folder.listFiles().orEmpty().none { it.extension == "part" || it.name == "CraftForge-1.apk" })
+    }
+
+    @Test
+    fun `archive must be a newer version of this app with the same key`() {
+        fun info(name: String, code: Long, key: String) = PackageInfo().apply {
+            packageName = name
+            longVersionCode = code
+            signingInfo = SigningInfo().also { shadowOf(it).setSignatures(arrayOf(Signature(key))) }
+        }
+        val release = Release.parse("[${entry("v0.3.0", 7)}]", base).single()
+        val current = info("app", 20204, "aa")
+        assertNull(Updater.checkArchive(info("app", 30007, "aa"), current, release))
+        assertEquals(UpdateProblem.OTHER_KEY, Updater.checkArchive(info("app", 30007, "bb"), current, release))
+        assertEquals(UpdateProblem.WRONG_APP, Updater.checkArchive(info("other", 30007, "aa"), current, release))
+        assertEquals(UpdateProblem.WRONG_APP, Updater.checkArchive(info("app", 30008, "aa"), current, release))
+        assertEquals(UpdateProblem.WRONG_APP, Updater.checkArchive(info("app", 30007, "aa"), info("app", 30007, "aa"), release))
+    }
+
+    @Test
+    fun `notes lose markdown marks`() = assertEquals(
+        listOf(NoteLine.Heading("🚀 New"), NoteLine.Item("[Breaking] Add x"), NoteLine.Plain("Note: temporary")),
+        parseNotes("## [0.3.0] - 2026\n\n### 🚀 New\n\n- **[Breaking]** Add `x`\n\n> **Note:** temporary\n")
+    )
+}

@@ -3,7 +3,7 @@ package com.craftforge.app.data
 import android.content.Context
 import android.os.Build
 import com.craftforge.app.R
-import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.RootTool
 import java.io.File
 import java.util.Locale
 
@@ -262,15 +262,8 @@ class PlatformReader(context: Context) : InfoReader(context) {
 
     fun detectRootManagerName(rootState: Boolean?): String {
         if (rootState == null) return str(R.string.value_root_checking)
-        val su = (if (rootState) RootManager.resolveSu() else null)
+        val tool = (if (rootState) RootTool.detect(appContext) else null)
             ?: return if (hasSuTraces()) str(R.string.value_root_su_found) else str(R.string.common_none)
-        val version = RootManager.execRoot("${RootManager.shellQuote(su)} -v", timeoutSec = 4).out
-        return when {
-            version.contains("magisk", ignoreCase = true) -> "Magisk"
-            version.contains("kernelsu", ignoreCase = true) || version.contains("ksu", ignoreCase = true) -> "KernelSU"
-            version.contains("apatch", ignoreCase = true) -> "APatch"
-            version.isNotBlank() -> str(R.string.value_rooted_format, version.lineSequence().first())
-            else -> str(R.string.value_rooted)
-        }
+        return listOf(tool.name, tool.version).filter(String::isNotBlank).joinToString(" ")
     }
 }
