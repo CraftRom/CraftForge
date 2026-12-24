@@ -3,12 +3,15 @@ package com.craftforge.app.util
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.craftforge.app.MainActivity
 import com.craftforge.app.R
 
 object KernelOperationNotifier {
@@ -17,6 +20,7 @@ object KernelOperationNotifier {
     private const val BOOT_GUARD_NOTIFICATION_ID = 2003
     private const val TRIAL_NOTIFICATION_ID = 2004
     private const val AUTO_NOTIFICATION_ID = 2005
+    private const val START_NOTIFICATION_ID = 2006
 
     private fun manager(context: Context): NotificationManager {
         return context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -78,6 +82,9 @@ object KernelOperationNotifier {
     fun showAutoDisabled(context: Context) =
         showWarning(context, AUTO_NOTIFICATION_ID, R.string.auto_disabled_title, R.string.auto_disabled_text)
 
+    fun showStartFailed(context: Context) =
+        showWarning(context, START_NOTIFICATION_ID, R.string.start_failed_title, R.string.start_failed_text)
+
     private fun showWarning(context: Context, id: Int, @StringRes title: Int, @StringRes message: Int) {
         if (!canNotify(context)) return
         ensureChannel(context)
@@ -87,6 +94,9 @@ object KernelOperationNotifier {
             .setContentTitle(context.getString(title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(
+                PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            )
             .setAutoCancel(true)
             .build()
         manager(context).notify(id, notification)

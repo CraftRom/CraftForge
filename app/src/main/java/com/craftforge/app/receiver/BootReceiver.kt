@@ -12,6 +12,11 @@ import com.craftforge.app.util.TweakPrefs
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            // Оновлення зупиняє службу, і сама вона вже не повернеться.
+            if (TweaksService.isWanted(context) && !TweaksService.start(context)) KernelOperationNotifier.showStartFailed(context)
+            return
+        }
         if (intent.action !in BOOT_ACTIONS) return
 
         val prefs = TweakPrefs.open(context)
@@ -24,11 +29,9 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
 
-        try {
-            context.startForegroundService(Intent(context, TweaksService::class.java))
-        } catch (e: Exception) {
-            Log.e(TAG, "Unable to start tweaks service", e)
+        if (!TweaksService.start(context)) {
             guard.markStable()
+            KernelOperationNotifier.showStartFailed(context)
         }
     }
 

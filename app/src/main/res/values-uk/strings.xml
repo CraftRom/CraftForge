@@ -530,7 +530,7 @@
     <string name="auto_enable">Перемикати автоматично</string>
     <string name="auto_enable_subtitle">Фонова служба змінює профіль, а коли умова зникає, повертає ваші твіки.</string>
     <string name="auto_boot_hint">Після перезавантаження не запуститься</string>
-    <string name="auto_boot_hint_subtitle">Увімкніть «Застосовувати при старті» в розділі твіків.</string>
+    <string name="auto_boot_hint_subtitle">Натисніть, щоб увімкнути «Застосовувати при старті».</string>
     <string name="auto_conditions">Умови</string>
     <string name="auto_charging">Заряджання</string>
     <string name="auto_charging_subtitle">Поки телефон під\'єднано до живлення.</string>
@@ -607,6 +607,11 @@
     <string name="battery_clear_text">Вона зберігається лише на цьому телефоні.</string>
     <string name="auto_disabled_title">Автоматичні профілі вимкнено</string>
     <string name="auto_disabled_text">Телефон двічі перезавантажився невдовзі після автоматичного перемикання профілю. Перевірте вибрані профілі й увімкніть перемикання знову.</string>
+    <string name="start_failed_title">CraftForge не запустився у фоні</string>
+    <string name="start_failed_text">Система не дозволила запустити службу, тому збережені твіки не застосовано. Відкрийте застосунок, щоб запустити її.</string>
+    <string name="background_limited">Система обмежує роботу у фоні</string>
+    <string name="background_limited_root">Натисніть, щоб зняти обмеження батареї й дозволити автозапуск.</string>
+    <string name="background_limited_text">Службу можуть зупинити або не запустити після перезавантаження. Натисніть, щоб дозволити її в налаштуваннях системи.</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>

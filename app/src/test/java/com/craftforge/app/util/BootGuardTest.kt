@@ -39,6 +39,22 @@ class BootGuardTest {
     }
 
     @Test
+    fun `boots without root do not count but late tweaks are still guarded`() {
+        repeat(5) {
+            assertTrue(guard.onBoot())
+            assertTrue(guard.isPending)
+            guard.disarm()
+            assertFalse(guard.isPending)
+        }
+        repeat(2) {
+            assertTrue(guard.onBoot())
+            guard.disarm()
+            guard.arm()
+        }
+        assertFalse(guard.onBoot())
+    }
+
+    @Test
     fun `re-enabling starts with a clean counter`() {
         repeat(3) { guard.onBoot() }
         prefs.edit(commit = true) { putBoolean(BootGuard.KEY_RUN_ON_BOOT, true) }

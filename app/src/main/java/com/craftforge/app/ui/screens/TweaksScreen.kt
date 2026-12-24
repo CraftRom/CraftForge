@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoMode
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Speed
@@ -46,7 +47,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontFamily
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.craftforge.app.util.BackgroundAccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.DateFormat
 import java.util.Date
@@ -113,13 +116,42 @@ private fun RootCheckScreen(onBack: () -> Unit) {
     }
 }
 
+/** Видно лише тоді, коли система справді обмежує роботу у фоні. */
+@Composable
+private fun BackgroundLimitRow(isRooted: Boolean, styles: InfoCardStyles) {
+    val context = LocalContext.current
+    val access = remember(context) { BackgroundAccess(context) }
+    val scope = rememberCoroutineScope()
+    var isLimited by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(isRooted) {
+        val check = scope.launch { isLimited = withContext(Dispatchers.IO) { access.isLimited(isRooted) } }
+        onPauseOrDispose { check.cancel() }
+    }
+    if (!isLimited) return
+    SettingsDivider(styles)
+    SettingsNavigationRow(
+        title = stringResource(R.string.background_limited),
+        subtitle = stringResource(if (isRooted) R.string.background_limited_root else R.string.background_limited_text),
+        icon = Icons.Default.BatteryAlert,
+        styles = styles
+    ) {
+        scope.launch {
+            isLimited = withContext(Dispatchers.IO) {
+                if (isRooted) access.allowWithRoot()
+                access.isLimited(isRooted)
+            }
+            if (isLimited) access.openSettings(context)
+        }
+    }
+}
+
 @Composable
 fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
     val context = LocalContext.current
     val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
 
-    var runInBg by remember { mutableStateOf(TweaksService.isRunning) }
+    val runInBg by TweaksService.running.collectAsStateWithLifecycle()
     var savedCount by remember { mutableIntStateOf(TweakPrefs.savedCount(prefs)) }
     val scope = rememberCoroutineScope()
     var isExporting by remember { mutableStateOf(false) }
@@ -174,7 +206,6 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                     SettingsSwitchRow(
                         title = stringResource(R.string.tweaks_run_background), subtitle = stringResource(R.string.tweaks_run_background_subtitle), checked = runInBg, styles = styles,
                         onCheckedChange = {
-                            runInBg = it
                             if (it) TweaksService.start(context) else TweaksService.stop(context)
                         }
                     )
@@ -186,6 +217,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                             prefs.edit().putBoolean("run_on_boot", it).apply()
                         }
                     )
+                    if (runInBg || runOnBoot) BackgroundLimitRow(isRooted, styles)
                     SettingsDivider(styles)
                     SettingsSwitchRow(
                         title = stringResource(R.string.trial_setting), subtitle = stringResource(R.string.trial_setting_subtitle), checked = isTrialEnabled, styles = styles,

@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.craftforge.app.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.components.BatteryChart
 import com.craftforge.app.ui.components.LoadingCards
@@ -70,7 +71,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var isWeek by rememberSaveable { mutableStateOf(false) }
-    var isRecording by remember { mutableStateOf(TweaksService.isRunning) }
+    val isRecording by TweaksService.running.collectAsStateWithLifecycle()
     var period by remember { mutableStateOf<BatteryPeriod?>(null) }
     val periodMs = if (isWeek) BatteryHistory.KEEP_MS else BatteryHistory.DAY_MS
 
@@ -99,7 +100,6 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                         styles = styles
                     ) {
                         TweaksService.start(app)
-                        isRecording = true
                     }
                 }
             }

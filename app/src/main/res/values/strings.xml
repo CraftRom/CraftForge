@@ -584,7 +584,7 @@
     <string name="auto_enable">Switch automatically</string>
     <string name="auto_enable_subtitle">The background service changes the profile and returns your own tweaks when the condition ends.</string>
     <string name="auto_boot_hint">Will not start after a reboot</string>
-    <string name="auto_boot_hint_subtitle">Turn on Apply on Boot in the tweaks section.</string>
+    <string name="auto_boot_hint_subtitle">Tap to turn on Apply on Boot.</string>
     <string name="auto_conditions">Conditions</string>
     <string name="auto_charging">Charging</string>
     <string name="auto_charging_subtitle">While the phone is plugged in.</string>
@@ -661,6 +661,11 @@
     <string name="battery_clear_text">It is stored only on this phone.</string>
     <string name="auto_disabled_title">Automatic profiles were turned off</string>
     <string name="auto_disabled_text">The phone restarted twice soon after a profile was switched automatically. Check the profiles you chose, then turn switching on again.</string>
+    <string name="start_failed_title">CraftForge did not start in the background</string>
+    <string name="start_failed_text">The system did not let the service start, so saved tweaks are not applied. Open the app to start it.</string>
+    <string name="background_limited">The system limits background work</string>
+    <string name="background_limited_root">Tap to lift the battery limit and allow autostart.</string>
+    <string name="background_limited_text">The service may be stopped or may not start after a reboot. Tap to allow it in the system settings.</string>
     <!-- hidden:begin -->
     <string name="common_root_required_text">These settings need root access. Allow it in Magisk, KernelSU or APatch and reopen the screen.</string>
     <string name="tweaks_hidden_section">Hidden settings</string>

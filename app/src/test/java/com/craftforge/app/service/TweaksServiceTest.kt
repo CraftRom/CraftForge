@@ -1,5 +1,8 @@
 package com.craftforge.app.service
 
+import android.content.Intent
+import android.provider.Settings
+import com.craftforge.app.receiver.BootReceiver
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -18,7 +21,7 @@ class TweaksServiceTest {
     @Test
     fun `running flag follows the service`() {
         assertFalse(TweaksService.isRunning)
-        val service = Robolectric.buildService(TweaksService::class.java).create()
+        val service = Robolectric.buildService(TweaksService::class.java).create().startCommand(0, 1)
         assertTrue(TweaksService.isRunning)
         service.destroy()
         assertFalse(TweaksService.isRunning)
@@ -32,5 +35,38 @@ class TweaksServiceTest {
         assertNotNull(shadowOf(service.get()).lastForegroundNotification)
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
         service.destroy()
+    }
+
+    @Test
+    fun `tile only keeps the process alive`() {
+        val app = RuntimeEnvironment.getApplication()
+        assertTrue(TweaksService.holdForTile(app))
+        val service = Robolectric.buildService(TweaksService::class.java, shadowOf(app).nextStartedService).create().startCommand(0, 1)
+        assertNotNull(shadowOf(service.get()).lastForegroundNotification)
+        assertFalse(TweaksService.isRunning)
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (!shadowOf(service.get()).isStoppedBySelf && System.nanoTime() < deadline) Thread.sleep(20)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        service.destroy()
+    }
+
+    @Test
+    fun `update restarts the service only if it was wanted in this boot`() {
+        val app = RuntimeEnvironment.getApplication()
+        fun boot(number: Int) = Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, number)
+        fun startedAfterUpdate(): Boolean {
+            while (shadowOf(app).nextStartedService != null) Unit
+            BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+            return shadowOf(app).nextStartedService != null
+        }
+        boot(5)
+        assertFalse(startedAfterUpdate())
+        TweaksService.start(app)
+        assertTrue(startedAfterUpdate())
+        boot(6)
+        assertFalse(startedAfterUpdate())
+        TweaksService.start(app)
+        TweaksService.stop(app)
+        assertFalse(startedAfterUpdate())
     }
 }
