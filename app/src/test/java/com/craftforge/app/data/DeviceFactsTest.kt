@@ -163,6 +163,9 @@ class DeviceFactsTest {
         assertEquals("4G (LTE)", DeviceFacts.mobileNetwork(TelephonyManager.NETWORK_TYPE_LTE, null))
         assertEquals("5G (SA)", DeviceFacts.mobileNetwork(TelephonyManager.NETWORK_TYPE_NR, TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE))
         assertNull(DeviceFacts.mobileNetwork(TelephonyManager.NETWORK_TYPE_UNKNOWN, null))
+        // CDMA: 1xRTT і EV-DO rev. A
+        assertEquals("2G", DeviceFacts.mobileNetwork(7, null))
+        assertEquals("3G", DeviceFacts.mobileNetwork(6, null))
     }
 
     @Test

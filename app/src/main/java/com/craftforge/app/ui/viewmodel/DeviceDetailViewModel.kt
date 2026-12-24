@@ -15,7 +15,7 @@ import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.data.DeviceInfoSection
 import com.craftforge.app.data.DynamicDeviceInfo
 import com.craftforge.app.data.LiveStats
-import com.craftforge.app.data.MobileNetworkMonitor
+import com.craftforge.app.data.NetworkMonitor
 import com.craftforge.app.data.StaticDeviceInfo
 import com.craftforge.app.util.RootManager
 import java.util.concurrent.TimeUnit
@@ -29,8 +29,8 @@ import kotlinx.coroutines.withContext
 class DeviceDetailViewModel(context: Context) : ViewModel() {
 
     private val appContext = context.applicationContext
-    private val mobileNetwork = MobileNetworkMonitor(appContext)
-    private var provider = DeviceInfoProvider(appContext, mobileNetwork)
+    private val networkMonitor = NetworkMonitor(appContext)
+    private var provider = DeviceInfoProvider(appContext, networkMonitor)
     private var loadedLanguages: String? = null
     private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 2_200L else 1_200L
 
@@ -53,7 +53,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         // Окремо від екрана: поки root-менеджер чекає на відповідь, решту даних уже видно.
         if (RootManager.rootState == null) viewModelScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
 
-        mobileNetwork.start()
+        networkMonitor.start()
         try {
             while (isActive) {
                 val loopStartedAt = SystemClock.elapsedRealtime()
@@ -68,7 +68,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 delay((refreshIntervalMs - spent).coerceAtLeast(400L))
             }
         } finally {
-            mobileNetwork.stop()
+            networkMonitor.stop()
         }
     }
 
@@ -77,7 +77,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         val languages = appContext.resources.configuration.locales.toLanguageTags()
         if (staticInfoCache == null || languages != loadedLanguages || provider.rootState != RootManager.rootState) {
             runCatching {
-                provider = DeviceInfoProvider(appContext, mobileNetwork)
+                provider = DeviceInfoProvider(appContext, networkMonitor)
                 val staticInfo = provider.getStaticDeviceInfo()
                 initializeStaticData(staticInfo)
                 staticInfoCache = staticInfo

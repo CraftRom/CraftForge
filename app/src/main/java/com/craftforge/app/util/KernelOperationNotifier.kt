@@ -25,17 +25,15 @@ object KernelOperationNotifier {
     }
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.zram_notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = context.getString(R.string.zram_notification_channel_desc)
-                setShowBadge(false)
-            }
-            manager(context).createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            context.getString(R.string.zram_notification_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = context.getString(R.string.zram_notification_channel_desc)
+            setShowBadge(false)
         }
+        manager(context).createNotificationChannel(channel)
     }
 
     fun showProgress(context: Context, text: String, progress: Int) {

@@ -26,7 +26,7 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 
 /** Збирає дані про пристрій для екранів; самі дані читають окремі [InfoReader]. */
-class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? = null) : InfoReader(context) {
+class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = null) : InfoReader(context) {
 
     /**
      * Стан root на момент створення. Запит менеджера може чекати на користувача пів хвилини, тож тут ми
@@ -37,7 +37,7 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
 
     private val battery = BatteryReader(appContext, isDeviceRooted)
     private val cpu = CpuReader(appContext, isDeviceRooted)
-    private val network = NetworkReader(appContext, mobileNetwork)
+    private val network = NetworkReader(appContext, networkMonitor)
     private val platform = PlatformReader(appContext)
     private val gpuDevice by lazy { if (isDeviceRooted) GpuController.default.detect() else null }
 
@@ -78,13 +78,13 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
             buildFingerprint = Build.FINGERPRINT.orUnknown(),
             buildId = Build.ID.orUnknown(),
             buildType = Build.TYPE.orUnknown(),
-            socManufacturer = getSocManufacturerCompat(),
-            socModel = getSocModelCompat(),
-            hardwareSku = getHardwareSkuCompat(),
-            odmSku = getOdmSkuCompat(),
+            socManufacturer = Build.SOC_MANUFACTURER.orUnknown(),
+            socModel = Build.SOC_MODEL.orUnknown(),
+            hardwareSku = Build.SKU.orUnknown(),
+            odmSku = Build.ODM_SKU.orUnknown(),
             board = Build.BOARD,
             hardware = Build.HARDWARE,
-            cpuArchitecture = Build.SUPPORTED_ABIS.firstOrNull().orUnknown(System.getProperty("os.arch")),
+            cpuArchitecture = Build.SUPPORTED_ABIS.firstOrNull().orUnknown(System.getProperty("os.arch").orUnknown()),
             cpuCoreCount = Runtime.getRuntime().availableProcessors(),
             cpuCores = cpu.coreNames(),
             cpuMaxFrequencies = cpu.maxFrequencies(),
@@ -95,7 +95,7 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
             internalTotalGb = getInternalTotalGb(),
             storageType = getStorageType(),
             simSupported = isSimSupported(),
-            activeSimCount = getActiveSimCountCompat(telephonyManager),
+            activeSimCount = telephonyManager.activeModemCount,
             isEsimSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC),
             displayResolution = getDisplayResolution(),
             displayDensityDpi = getDisplayDensityDpi(),
@@ -107,7 +107,7 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
             gpuOpenGlVersion = gpu.third,
             gpuVulkanVersion = getVulkanVersion(),
             cameraHardwareLevel = cameras.hardwareLevel,
-            isConcurrentCameraSupported = hasFeatureCompat(PackageManager.FEATURE_CAMERA_CONCURRENT, Build.VERSION_CODES.R),
+            isConcurrentCameraSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_CONCURRENT),
             rearCameraMegapixels = cameras.rearMegapixels,
             frontCameraMegapixels = cameras.frontMegapixels,
             cameras = cameras.lenses,
@@ -124,7 +124,7 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
             isNfcSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_NFC),
             isWifiSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI),
             isBluetoothSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH),
-            isUwbSupported = hasFeatureCompat(PackageManager.FEATURE_UWB, Build.VERSION_CODES.S),
+            isUwbSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_UWB),
             hasFingerprintSensor = packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT),
             sensors = getSensors(),
             batteryDesignMah = battery.designCapacityMah,
@@ -244,24 +244,6 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
         }
     }
 
-    private fun getSocManufacturerCompat(): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER.orUnknown() else unknown
-
-    private fun getSocModelCompat(): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL.orUnknown() else unknown
-
-    private fun getHardwareSkuCompat(): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SKU.orUnknown() else unknown
-
-    private fun getOdmSkuCompat(): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.ODM_SKU.orUnknown() else unknown
-
-    private fun getActiveSimCountCompat(tm: TelephonyManager): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) tm.activeModemCount else if (isSimSupported()) 1 else 0
-
-    private fun hasFeatureCompat(feature: String, minApi: Int): Boolean =
-        Build.VERSION.SDK_INT >= minApi && packageManager.hasSystemFeature(feature)
-
     private fun readWidevineInfo(): WidevineInfo {
         var mediaDrm: MediaDrm? = null
 
@@ -285,7 +267,7 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
                 maxHdcp = str(R.string.common_not_supported)
             )
         } finally {
-            runCatching { mediaDrm?.release() }
+            runCatching { mediaDrm?.close() }
         }
     }
 
@@ -297,15 +279,8 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
     private fun getDisplayDetails(): Pair<Boolean, Boolean> {
         val displayManager = appContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return false to false
-        val isHdr = runCatching {
-            @Suppress("DEPRECATION")
-            display.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
-        }.getOrDefault(false)
-        val isWcg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching { display.isWideColorGamut }.getOrDefault(false)
-        } else {
-            false
-        }
+        val isHdr = runCatching { display.isHdr }.getOrDefault(false)
+        val isWcg = runCatching { display.isWideColorGamut }.getOrDefault(false)
         return isHdr to isWcg
     }
 
@@ -315,10 +290,7 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
         val refreshRate = runCatching { display.mode.refreshRate }
             .getOrNull()
             ?.takeIf { it > 0f }
-            ?: runCatching {
-                @Suppress("DEPRECATION")
-                display.refreshRate
-            }.getOrDefault(0f)
+            ?: runCatching { display.refreshRate }.getOrDefault(0f)
         return refreshRate.roundToInt()
     }
 
@@ -391,13 +363,8 @@ class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? 
 
         return runCatching {
             val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val bounds = windowManager.currentWindowMetrics.bounds
-                "${bounds.width()}x${bounds.height()}"
-            } else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay?.let { "${it.width}x${it.height}" } ?: unknown
-            }
+            val bounds = windowManager.currentWindowMetrics.bounds
+            "${bounds.width()}x${bounds.height()}"
         }.getOrDefault(unknown)
     }
 

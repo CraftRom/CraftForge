@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import android.os.Build
 import android.os.SystemClock
 import com.craftforge.app.R
 import kotlin.math.roundToInt
@@ -140,7 +139,7 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
     }
 
     private fun getChargeTimeRemainingCompat(batteryManager: BatteryManager): Long =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) batteryManager.computeChargeTimeRemaining() else -1L
+        batteryManager.computeChargeTimeRemaining()
 
     private fun getBatteryCurrentMa(batteryManager: BatteryManager, isFull: Boolean): Int {
         val microAmps = batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
@@ -178,7 +177,7 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
             val extraField = BatteryManager::class.java.getField("EXTRA_CYCLE_COUNT")
             val extraKey = extraField.get(null) as? String
             extraKey?.let { key -> batteryIntent?.getIntExtra(key, -1) }
-        }.getOrNull()?.takeIf { it != null && it > 0 }
+        }.getOrNull()?.takeIf { it > 0 }
 
         if (fromIntent != null) return fromIntent
 
