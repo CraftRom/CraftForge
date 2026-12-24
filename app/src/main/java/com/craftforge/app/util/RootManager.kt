@@ -30,6 +30,11 @@ object RootManager {
     @Volatile
     private var lastSuFailureNanos: Long? = null
 
+    /** Що відповів кожен шлях su, коли root отримати не вдалося; для звіту діагностики. */
+    @Volatile
+    var suFailures: List<String> = emptyList()
+        private set
+
     private val suLock = Any()
     private val shellLock = Any()
     private var shell: RootShell? = null
@@ -165,13 +170,16 @@ object RootManager {
             if (if (retryNow) failedAt - askedAt >= 0 else System.nanoTime() - failedAt < SU_RETRY_NANOS) return null
         }
 
+        val failures = mutableListOf<String>()
         for (candidate in suCandidates) {
             val result = testSu(candidate)
+            if (!result.ok) failures += "$candidate: ${describe(result)}"
             // Запит без відповіді: інші шляхи ведуть до того самого менеджера і чекали б іще стільки ж.
             if (result.err == ERR_TIMEOUT) break
             if (result.ok) {
                 cachedSu = candidate
                 lastSuFailureNanos = null
+                suFailures = emptyList()
                 // До отримання root недоступні вузли могли закешуватись як відсутні.
                 clearNodeCaches()
                 Log.i(TAG, "resolveSu: using $candidate")
@@ -179,9 +187,18 @@ object RootManager {
             }
         }
 
+        suFailures = failures
         lastSuFailureNanos = System.nanoTime()
         Log.w(TAG, "resolveSu: no working su found")
         return null
+    }
+
+    /** KernelSU та APatch ховають su від застосунків без дозволу, тож «не знайдено» ще не означає, що root немає. */
+    private fun describe(result: CmdResult): String = when {
+        result.err == ERR_TIMEOUT -> "no answer to the request"
+        Regex("error[=:] ?2\\b").containsMatchIn(result.err) -> "not found"
+        Regex("error[=:] ?13\\b").containsMatchIn(result.err) -> "not allowed to run"
+        else -> "refused, " + (result.err.ifBlank { result.out }.lineSequence().first().take(120).ifBlank { "code ${result.code}" })
     }
 
     /** Повертає робочу постійну оболонку або null, якщо менеджер root її не підтримує. */
@@ -214,6 +231,9 @@ object RootManager {
         }
         return r
     }
+
+    /** Без root: лише те, що система дозволяє звичайному застосунку. */
+    fun execPlain(cmd: String, timeoutSec: Long): CmdResult = runProcess(listOf("sh", "-c", cmd), timeoutSec)
 
     /** Окремий процес для довгих операцій (swapoff, mkswap), щоб вони не блокували спільну сесію. */
     fun execRootIsolated(cmd: String, timeoutSec: Long): CmdResult {
