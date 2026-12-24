@@ -4,11 +4,13 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import com.craftforge.app.BuildConfig
 import com.craftforge.app.data.DeviceFacts
 import com.craftforge.app.data.GlInfoReader
 import com.craftforge.app.data.HiddenSettingsResolver
+import com.craftforge.app.service.TweaksService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -35,13 +37,28 @@ class DiagnosticsReport internal constructor(private val root: String) {
         val gl = runCatching { GlInfoReader.read() }.getOrNull()
         appendLine("gpu: ${gl?.let { "${it.renderer} | ${it.vendor} | ${it.version}" } ?: "-"}")
 
-        section("Saved tweaks")
+        val isRooted = RootManager.hasRoot(retryNow = true)
+        section("Root")
+        appendLine(if (isRooted) "granted" else "no root access")
+        RootManager.suFailures.forEach(::appendLine)
+        // Без розблокованого завантажувача root на телефоні бути не може.
+        listOf("ro.boot.flash.locked", "ro.boot.vbmeta.device_state", "ro.boot.verifiedbootstate").forEach { name ->
+            appendLine("$name = ${SystemProps.get(name).ifBlank { "-" }}")
+        }
+
+        section("Background")
         val prefs = TweakPrefs.open(context)
+        appendLine("service: ${if (TweaksService.isRunning) "running" else "stopped"}")
+        appendLine("apply on boot: ${prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)}")
+        appendLine("limited by the system: ${BackgroundAccess(context).isLimited(isRooted)}")
+        appendLine("notifications: ${NotificationManagerCompat.from(context).areNotificationsEnabled()}")
+
+        section("Saved tweaks")
         TweakPrefs.saved(prefs).toSortedMap().forEach { (key, value) -> appendLine("$key = $value") }
 
         section("Detected")
         val disk = DataDisk.detect(root)
-        appendLine("data disk: ${disk?.let { "${it.name}, layers ${it.layers}" } ?: "-"}")
+        appendLine("data disk: ${disk?.let { "${it.name}, layers ${it.layers}" } ?: if (isRooted) "-" else "needs root"}")
         appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
 
         section("Crashes")
@@ -52,10 +69,9 @@ class DiagnosticsReport internal constructor(private val root: String) {
             appendLine("${it.access} ${it.setting.id} ${it.component.flattenToShortString()}")
         }
 
-        if (!RootManager.hasRoot()) {
+        if (!isRooted) {
             section("Kernel nodes")
-            appendLine("no root access")
-            return@buildString
+            appendLine("read without root: some values are missing")
         }
         SECTIONS.forEach { (title, paths) ->
             section(title)
@@ -71,6 +87,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         return output(
             "for f in $globs; do [ -f \"\$f\" ] || continue; " +
                 "m=\$(stat -L -c %a \"\$f\"); " +
+                "[ -r \"\$f\" ] || { echo \"\$m \$f: denied\"; continue; }; " +
                 "v=\$(timeout 1 head -c $MAX_VALUE \"\$f\" 2>/dev/null | tr '\\n\\t' '; '); " +
                 "echo \"\$m \$f = \$v\"; done"
         )
@@ -85,7 +102,10 @@ class DiagnosticsReport internal constructor(private val root: String) {
     )
 
     private fun output(command: String): String {
-        val result = RootManager.execRootIsolated("$command 2>/dev/null", SECTION_TIMEOUT_SEC)
+        val quiet = "{ $command; } 2>/dev/null"
+        val result =
+            if (RootManager.rootState == true) RootManager.execRootIsolated(quiet, SECTION_TIMEOUT_SEC)
+            else RootManager.execPlain(quiet, SECTION_TIMEOUT_SEC)
         return result.out.ifBlank { if (result.err == RootManager.ERR_TIMEOUT) "timeout" else "-" }.removeRootPrefix()
     }
 

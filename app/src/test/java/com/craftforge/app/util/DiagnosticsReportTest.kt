@@ -61,11 +61,24 @@ class DiagnosticsReportTest {
     }
 
     @Test
+    fun `report without root says why and still lists readable nodes`() {
+        val su = File(folder.root, "denied").apply { writeText("#!/bin/sh\necho 'Permission denied' >&2\nexit 1\n"); setExecutable(true) }
+        RootManager.resetForTests(listOf(su.path))
+        node("sys/devices/system/cpu/cpufreq/policy4/scaling_governor", "walt\n")
+        val report = DiagnosticsReport(root.path).build(app)
+        assertTrue(report, "denied: refused, Permission denied" in report)
+        assertTrue(report, "policy4/scaling_governor = walt" in report)
+        assertTrue(report, "service: stopped" in report)
+    }
+
+    @Test
     fun `report works without root and does not contain the user given name`() {
         RootManager.resetForTests(listOf("/nonexistent/su"))
         Settings.Global.putString(app.contentResolver, Settings.Global.DEVICE_NAME, "Private name")
         val report = DiagnosticsReport.default.build(app)
         assertTrue("no root access" in report)
+        assertTrue(report, "/nonexistent/su: not found" in report)
+        assertTrue(report, "data disk: needs root" in report)
         assertFalse("Private name" in report)
     }
 }
