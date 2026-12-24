@@ -174,7 +174,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
     fun clusterTierLabel(clusterId: Int): String {
         val maxByCluster = clusters.associate { cluster ->
-            cluster.id to (clusterMax[cluster.id]?.substringBefore(" ")?.toLongOrNull() ?: 0L)
+            // Найвища можлива частота, а не поточна межа: інакше обмежений Big став би Little.
+            cluster.id to (clusterFreqs[cluster.id]?.maxOrNull() ?: 0L)
         }
         val distinctMax = maxByCluster.values.filter { it > 0L }.distinct().sorted()
         if (distinctMax.isEmpty()) return "CPU"
@@ -469,7 +470,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     clusterMin[cid] = khzLabel(newMinReal)
                                     clusterMax[cid] = khzLabel(newMaxReal)
                                     if (allOk) {
-                                        prefs.edit().putString("cluster_${cid}_max_khz", newMax.toString()).apply()
+                                        TweakPrefs.saveFrequencyLimit(prefs, "cluster_${cid}_min_khz", "cluster_${cid}_max_khz", isMax = true, newMax)
                                     } else {
                                         reportFailure(clusterLabel(cid, R.string.common_max_frequency), rs.firstOrNull { !it.ok })
                                     }
@@ -500,7 +501,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     clusterMin[cid] = khzLabel(newMinReal)
                                     clusterMax[cid] = khzLabel(newMaxReal)
                                     if (allOk) {
-                                        prefs.edit().putString("cluster_${cid}_min_khz", newMin.toString()).apply()
+                                        TweakPrefs.saveFrequencyLimit(prefs, "cluster_${cid}_min_khz", "cluster_${cid}_max_khz", isMax = false, newMin)
                                     } else {
                                         reportFailure(clusterLabel(cid, R.string.common_min_frequency), rs.firstOrNull { !it.ok })
                                     }
