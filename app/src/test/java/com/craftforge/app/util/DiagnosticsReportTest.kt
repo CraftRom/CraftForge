@@ -75,10 +75,13 @@ class DiagnosticsReportTest {
     fun `report works without root and does not contain the user given name`() {
         RootManager.resetForTests(listOf("/nonexistent/su"))
         Settings.Global.putString(app.contentResolver, Settings.Global.DEVICE_NAME, "Private name")
-        val report = DiagnosticsReport.default.build(app)
+        // Не "/": на машині збірки є власні диски, і звіт показав би їх.
+        val report = DiagnosticsReport(root.path).build(app)
         assertTrue("no root access" in report)
         assertTrue(report, "/nonexistent/su: not found" in report)
         assertTrue(report, "data disk: needs root" in report)
+        node("sys/block/sda/queue/scheduler", "none\n")
+        assertTrue("data disk: sda" in DiagnosticsReport(root.path).build(app))
         assertFalse("Private name" in report)
     }
 }
