@@ -1,0 +1,268 @@
+name: Release
+
+# Triggered by pushing a semantic tag, e.g.:
+#   git tag v0.0.5 && git push origin v0.0.5
+# Can also be run manually against an EXISTING tag via workflow_dispatch.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v0.0.5)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  LC_ALL: C.UTF-8
+
+jobs:
+  build:
+    name: Build release APK
+    runs-on: ubuntu-latest
+
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      release_name: ${{ steps.meta.outputs.release_name }}
+      apk_name: ${{ steps.meta.outputs.apk_name }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+
+    steps:
+      - name: Validate tag format
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag '$RELEASE_TAG' does not match vMAJOR.MINOR.PATCH (e.g. v0.0.5, v0.1.0-rc.1)"
+            exit 1
+          fi
+
+      - name: Checkout tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0 # full history + tags: required by git-cliff
+
+      - name: Prepare release metadata
+        id: meta
+        shell: bash
+        run: |
+          TAG="$RELEASE_TAG"
+          BUILD="${{ github.run_number }}"
+
+          # In-app version: tag + build number -> "v0.0.5-build10"
+          VERSION_NAME="${TAG}-build${BUILD}"
+
+          # versionCode derived from the tag so it is monotonic across releases and
+          # never regresses when the workflow file (and thus run_number) is renamed:
+          #   v0.0.5 + build 10 -> 0*1000000 + 0*10000 + 5*100 + 10 = 510
+          BASE="${TAG#v}"; BASE="${BASE%%-*}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
+          VERSION_CODE=$(( 10#$MAJOR * 1000000 + 10#$MINOR * 10000 + 10#$PATCH * 100 + BUILD % 100 ))
+
+          # Tags with a suffix (v0.1.0-rc.1, v0.1.0-beta) publish as prereleases.
+          if [[ "$TAG" == *-* ]]; then PRERELEASE=true; else PRERELEASE=false; fi
+
+          {
+            echo "version_name=$VERSION_NAME"
+            echo "version_code=$VERSION_CODE"
+            echo "release_name=CraftForge $VERSION_NAME"
+            echo "apk_name=CraftForge-$VERSION_NAME.apk"
+            echo "prerelease=$PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          validate-wrappers: true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # Without the keystore secrets the APK gets a one-off debug signature.
+      - name: Decode release keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::SIGNING_KEY is not set — the APK gets a temporary signature."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "Keystore decoded: $(stat -c%s "$RUNNER_TEMP/release.jks") bytes"
+
+      - name: Run regression unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Build release APK
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease \
+            -PciVersionCode=${{ steps.meta.outputs.version_code }} \
+            -PciVersionName=${{ steps.meta.outputs.version_name }}
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" -print -quit)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::Release APK not found"
+            exit 1
+          fi
+          cp "$APK_FILE" "dist/${{ steps.meta.outputs.apk_name }}"
+
+      - name: Verify APK signature
+        env:
+          SIGNED: ${{ steps.keystore.outputs.signed }}
+        shell: bash
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          CERTS=$("$APKSIGNER" verify --print-certs "dist/${{ steps.meta.outputs.apk_name }}")
+          echo "$CERTS"
+          if [ "$SIGNED" = "true" ] && grep -q "CN=Android Debug" <<< "$CERTS"; then
+            echo "::error::Keystore is set, but the APK is signed with the debug key."
+            exit 1
+          fi
+
+      - name: Select changelog range
+        id: range
+        shell: bash
+        run: |
+          # Prereleases are skipped so a stable release lists everything since the
+          # previous stable one, matching ignore_tags in cliff.toml.
+          PREVIOUS=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$RELEASE_TAG^" 2>/dev/null || true)
+          # The very first release has no previous tag and lists the whole history.
+          echo "value=${PREVIOUS:+$PREVIOUS..}$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Generate changelog
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4
+        with:
+          config: cliff.toml
+          args: --tag ${{ env.RELEASE_TAG }} --strip header --output CHANGELOG.md ${{ steps.range.outputs.value }}
+
+      - name: Note the temporary signature
+        if: steps.keystore.outputs.signed != 'true'
+        shell: bash
+        run: |
+          {
+            echo
+            echo "> **Note:** this APK has a temporary signature. To install it over another version, or to update from it, uninstall the app first; the saved settings are lost."
+          } > note.md
+          sudo tee -a CHANGELOG.md < note.md > /dev/null
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ env.RELEASE_TAG }}
+          path: |
+            dist/${{ steps.meta.outputs.apk_name }}
+            CHANGELOG.md
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    runs-on: ubuntu-latest
+    needs: build
+    # Forks of this repository must not publish releases by accident.
+    if: github.repository == 'CraftRom/CraftForge'
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-${{ env.RELEASE_TAG }}
+
+      - name: Publish release with APK
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ needs.build.outputs.release_name }}
+          body_path: CHANGELOG.md
+          prerelease: ${{ needs.build.outputs.prerelease }}
+          make_latest: ${{ needs.build.outputs.prerelease == 'true' && 'false' || 'true' }}
+          files: dist/${{ needs.build.outputs.apk_name }}
+          token: ${{ github.token }}
+
+  notify:
+    name: Notify Telegram
+    runs-on: ubuntu-latest
+    needs: [build, publish]
+    permissions: {}
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-${{ env.RELEASE_TAG }}
+
+      - name: Send message and APK
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TG_THREAD_ID: ${{ secrets.TG_CHAT_THREAD_ID }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          APK_NAME: ${{ needs.build.outputs.apk_name }}
+          STATUS: ${{ needs.build.outputs.prerelease == 'true' && 'Pre-release' || 'Stable Release' }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.RELEASE_TAG }}
+        shell: bash
+        run: |
+          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
+            echo "::notice::Telegram secrets are not set, skipping the notification."
+            exit 0
+          fi
+
+          # Telegram allows 4096 characters: cut first, then escape, so entities stay whole.
+          CHANGELOG=$(cat CHANGELOG.md)
+          if (( ${#CHANGELOG} > 3500 )); then CHANGELOG="${CHANGELOG:0:3500}…"; fi
+          CHANGELOG=$(sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<< "$CHANGELOG")
+
+          MESSAGE="<b>New CraftForge Release ($STATUS)</b>
+
+          <b>Version:</b> <code>$VERSION_NAME</code>
+
+          <b>Changelog:</b>
+          $CHANGELOG
+
+          <a href=\"$RELEASE_URL\">🔗 View on GitHub</a>"
+
+          TARGET=(--form-string "chat_id=$TG_CHAT_ID")
+          if [ -n "$TG_THREAD_ID" ]; then TARGET+=(--form-string "message_thread_id=$TG_THREAD_ID"); fi
+          API="https://api.telegram.org/bot$TG_BOT_TOKEN"
+
+          curl -sS --fail-with-body "$API/sendMessage" "${TARGET[@]}" \
+            --form-string "text=$MESSAGE" \
+            --form-string parse_mode=HTML \
+            --form-string disable_web_page_preview=true
+
+          zip -jq "$APK_NAME.zip" "dist/$APK_NAME"
+          curl -sS --fail-with-body "$API/sendDocument" "${TARGET[@]}" \
+            -F "document=@$APK_NAME.zip"
