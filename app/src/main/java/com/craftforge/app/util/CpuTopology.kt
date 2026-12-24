@@ -66,7 +66,8 @@ object CpuTopology {
         return (0 until limit).filter { cpuId -> RootManager.nodeExists("/sys/devices/system/cpu/cpu$cpuId") }
     }
 
-    private fun clusterCoreIdsForPolicy(policyPath: String, fallbackPolicyId: Int): List<Int> {
+    /** Порожній, якщо всі ядра кластера вимкнено: ядро тоді не показує й переліку. */
+    private fun clusterCoreIdsForPolicy(policyPath: String): List<Int> {
         val raw = listOf(
             "$policyPath/related_cpus",
             "$policyPath/affected_cpus"
@@ -74,10 +75,34 @@ object CpuTopology {
             read(candidate)?.trim()?.takeIf { it.isNotBlank() }
         }
 
-        val parsed = raw?.let(::parseCpuList).orEmpty()
-        if (parsed.isNotEmpty()) return parsed
+        return raw?.let(::parseCpuList).orEmpty()
+    }
 
-        return listOf(fallbackPolicyId)
+    /**
+     * Ядра, яких немає в жодному кластері, групами поспіль; група починається й там, де починається
+     * policy. Без цього вимкнене ядро зникло б з екрана й увімкнути його було б нічим.
+     */
+    internal fun missingClusters(cpuIds: List<Int>, known: Set<Int>, policyIds: Collection<Int>): List<List<Int>> {
+        val groups = mutableListOf<MutableList<Int>>()
+        cpuIds.sorted().filterNot(known::contains).forEach { id ->
+            val last = groups.lastOrNull()
+            if (last != null && last.last() == id - 1 && id !in policyIds) last += id else groups += mutableListOf(id)
+        }
+        return groups
+    }
+
+    private fun policyCluster(policyId: Int, cores: List<Int>): CpuCluster {
+        val policyPath = "/sys/devices/system/cpu/cpufreq/policy$policyId"
+        return CpuCluster(
+            id = policyId,
+            policyPath = policyPath,
+            cores = cores.map(::cpuCore),
+            minFreqPath = existingNodePath("$policyPath/scaling_min_freq", "$policyPath/cpuinfo_min_freq"),
+            maxFreqPath = existingNodePath("$policyPath/scaling_max_freq", "$policyPath/cpuinfo_max_freq"),
+            govPath = existingNodePath("$policyPath/scaling_governor"),
+            availableGovsPath = existingNodePath("$policyPath/scaling_available_governors"),
+            availableFreqsPath = existingNodePath("$policyPath/scaling_available_frequencies")
+        )
     }
 
     /** cpu0 (і всі ядра без hotplug) не має вузла `online`, тож перемикач для нього не показуємо. */
@@ -179,35 +204,28 @@ object CpuTopology {
     suspend fun detectCpuClusters(): List<CpuCluster> = withContext(Dispatchers.IO) {
         clusterCache?.let { return@withContext it }
 
-        val policies = listPolicyIds().mapNotNull { policyId ->
-            val policyPath = "/sys/devices/system/cpu/cpufreq/policy$policyId"
-            if (!RootManager.nodeExists(policyPath)) return@mapNotNull null
-            CpuCluster(
-                id = policyId,
-                policyPath = policyPath,
-                cores = clusterCoreIdsForPolicy(policyPath, fallbackPolicyId = policyId).map(::cpuCore),
-                minFreqPath = existingNodePath("$policyPath/scaling_min_freq", "$policyPath/cpuinfo_min_freq"),
-                maxFreqPath = existingNodePath("$policyPath/scaling_max_freq", "$policyPath/cpuinfo_max_freq"),
-                govPath = existingNodePath("$policyPath/scaling_governor"),
-                availableGovsPath = existingNodePath("$policyPath/scaling_available_governors"),
-                availableFreqsPath = existingNodePath("$policyPath/scaling_available_frequencies")
-            )
-        }
+        val policyIds = listPolicyIds()
+        val coresByPolicy = policyIds.associateWith { clusterCoreIdsForPolicy("/sys/devices/system/cpu/cpufreq/policy$it") }
+        val known = coresByPolicy.values.flatten().toSet()
+        val cpuIds = discoverCpuIds(limit = max(Runtime.getRuntime().availableProcessors() * 3, 16))
+        val offline = cpuIds.filter { it !in known && RootManager.readNode("/sys/devices/system/cpu/cpu$it/online", forceRefresh = true) == "0" }
+        val policies = coresByPolicy.filterValues { it.isNotEmpty() }.map { (id, cores) -> policyCluster(id, cores) } +
+            if (known.isEmpty()) emptyList() else missingClusters(offline, known, policyIds).map { policyCluster(it.first(), it) }
 
         // Обхідні способи потрібні лише там, де каталогів policy немає або він один на всі ядра.
-        val clusters = (if (policies.size > 1) policies else fallbackClusters(policies))
+        val clusters = (if (policies.size > 1) policies else fallbackClusters(policies, cpuIds))
             .map { cluster -> cluster.copy(cores = cluster.cores.distinctBy { it.id }.sortedBy { it.id }) }
             .filter { it.cores.isNotEmpty() }
             .distinctBy { cluster -> cluster.cores.map { it.id } }
             .sortedWith(compareBy<CpuCluster> { it.cores.first().id }.thenBy { it.id })
 
-        if (clusters.isNotEmpty()) clusterCache = clusters
+        // Із вимкненими ядрами картина неповна: коли їх увімкнуть, визначаємо знову.
+        if (clusters.isNotEmpty() && offline.isEmpty()) clusterCache = clusters
         Log.i(TAG, "clusters: " + clusters.joinToString { "${it.id}=${it.cores.map(CpuCore::id)}" })
         clusters
     }
 
-    private fun fallbackClusters(policies: List<CpuCluster>): List<CpuCluster> {
-        val cpuIds = discoverCpuIds(limit = max(Runtime.getRuntime().availableProcessors() * 3, 16))
+    private fun fallbackClusters(policies: List<CpuCluster>, cpuIds: List<Int>): List<CpuCluster> {
         val byTopology = buildVendorTopologyClusters(cpuIds)
         if (byTopology.size > policies.size) return byTopology
         val byPath = buildCpuPathClusters(cpuIds)
@@ -267,8 +285,9 @@ object CpuTopology {
             return@withContext fromTimeInState
         }
 
-        val min = readClusterMinFreqKHz(cluster)
-        val max = readClusterMaxFreqKHz(cluster)
+        // Саме можливості процесора: за поточними межами вибрану частоту вже не можна було б підвищити.
+        val min = read("${cluster.policyPath}/cpuinfo_min_freq")?.toLongOrNull() ?: readClusterMinFreqKHz(cluster)
+        val max = read("${cluster.policyPath}/cpuinfo_max_freq")?.toLongOrNull() ?: readClusterMaxFreqKHz(cluster)
         val fallback = if (min > 0 && max >= min) listOf(min, max).distinct().sorted() else emptyList()
         fallback
     }

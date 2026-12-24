@@ -175,14 +175,23 @@ class GpuController internal constructor(private val root: String) {
         )
     }
 
-    suspend fun setFrequencies(device: GpuDevice, newMin: Long? = null, newMax: Long? = null): List<RootManager.CmdResult> =
+    /** @param ownMin межа, яку вибрав користувач; див. [FrequencyLimits.plan]. */
+    suspend fun setFrequencies(
+        device: GpuDevice, newMin: Long? = null, newMax: Long? = null, ownMin: Long? = null, ownMax: Long? = null
+    ): List<RootManager.CmdResult> =
         withContext(Dispatchers.IO) {
             if (device.limitIsIndex) return@withContext listOfNotNull(newMax?.let { setMaxByIndex(device, it) })
             val minPath = device.minPath ?: return@withContext emptyList()
             val table = frequencyTable(device)
             RootManager.invalidateNodeCache(minPath)
             RootManager.invalidateNodeCache(device.maxPath)
-            FrequencyLimits.plan(readLong(minPath), readLong(device.maxPath), newMin, newMax).map { write ->
+            val currentMin = readLong(minPath)
+            val currentMax = readLong(device.maxPath)
+            FrequencyLimits.plan(
+                currentMin, currentMax, newMin, newMax,
+                ownMin = ownMin ?: table.minOrNull() ?: currentMin,
+                ownMax = ownMax ?: table.maxOrNull() ?: currentMax
+            ).map { write ->
                 RootManager.writeFrequency(write, minPath, device.maxPath, table)
             }
         }

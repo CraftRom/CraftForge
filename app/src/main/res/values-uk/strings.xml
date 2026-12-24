@@ -642,7 +642,7 @@
     <string name="hidden_flag_flagship">Візуальний рівень флагмана</string>
     <string name="hidden_flag_flagship_desc">Піднімає клас CPU і GPU до 6. Слабкі телефони можуть грітися й гальмувати. Потрібне перезавантаження.</string>
     <string name="hidden_flag_confirm_title">Змінити системний прапорець?</string>
-    <string name="hidden_flag_confirm_text">Xiaomi не підтримує цього офіційно на вашому пристрої. CraftForge запам\'ятає поточне значення й поверне його, коли ви вимкнете перемикач.</string>
+    <string name="hidden_flag_confirm_text">Xiaomi не підтримує цього офіційно на вашому пристрої. CraftForge запам\'ятає поточне значення й поверне його, коли ви вимкнете перемикач. Якщо після перезавантаження телефон не зможе запуститися, значення поверне скрипт завантаження (Magisk, KernelSU чи APatch).</string>
     <string name="hidden_flag_confirm">Змінити</string>
     <string name="hidden_flag_native">Уже ввімкнено прошивкою.</string>
     <string name="hidden_cat_display">Екран</string>

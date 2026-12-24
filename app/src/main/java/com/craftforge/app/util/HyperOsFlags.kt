@@ -65,12 +65,28 @@ enum class FlagState {
 }
 
 /** Перемикає прапорці від root. Викликати поза головним потоком. */
-class HyperOsFlagController(private val prefs: SharedPreferences) {
+class HyperOsFlagController(private val prefs: SharedPreferences, private val rescue: BootRescue = BootRescue()) {
 
     fun state(flag: HyperOsFlag): FlagState = when {
-        flag.values.any { prefs.contains(originalKey(it.key)) } -> FlagState.ON
+        flag.values.any { prefs.contains(originalKey(it.key)) } -> if (isUndone(flag)) FlagState.OFF else FlagState.ON
         flag.values.all { (key, value) -> read(key) == value } -> FlagState.NATIVE
         else -> FlagState.OFF
+    }
+
+    /** Значення вже повернув [BootRescue] чи оновлення прошивки. */
+    private fun isUndone(flag: HyperOsFlag): Boolean {
+        val saved = flag.values.keys.filter { prefs.contains(originalKey(it)) }
+        if (saved.any { read(it) != prefs.getString(originalKey(it), null) }) return false
+        prefs.edit(commit = true) { saved.forEach { remove(originalKey(it)) } }
+        return true
+    }
+
+    /** Команди, що повернуть початкові значення всіх змінених прапорців. */
+    private fun updateRescue() {
+        val commands = HyperOsFlag.entries.flatMap { it.values.keys }.mapNotNull { key ->
+            prefs.getString(originalKey(key), null)?.let { writeCommand(key, it) }
+        }
+        if (commands.isEmpty()) rescue.remove() else rescue.install(commands)
     }
 
     /** Або застосовує всі значення, або повертає попередні. */
@@ -80,6 +96,7 @@ class HyperOsFlagController(private val prefs: SharedPreferences) {
         }
         // Спершу зберігаємо: якщо процес вб'ють посеред запису, початкові значення не загубляться.
         prefs.edit(commit = true) { originals.forEach { (key, value) -> putString(originalKey(key), value) } }
+        updateRescue()
         for ((key, value) in flag.values) {
             val result = write(key, value)
             if (!result.ok) {
@@ -98,6 +115,7 @@ class HyperOsFlagController(private val prefs: SharedPreferences) {
             val result = if (read(key) == original) RootManager.CmdResult(0, "", "") else write(key, original)
             if (result.ok) prefs.edit(commit = true) { remove(originalKey(key)) } else failure = failure ?: result
         }
+        updateRescue()
         return failure ?: RootManager.CmdResult(0, "", "")
     }
 
@@ -112,19 +130,21 @@ class HyperOsFlagController(private val prefs: SharedPreferences) {
     }
 
     private fun write(key: FlagKey, value: String): RootManager.CmdResult {
-        val quoted = RootManager.shellQuote(value)
-        val result = RootManager.execRoot(
-            when (key) {
-                is FlagKey.GlobalSetting ->
-                    if (value.isEmpty()) "settings delete global ${key.name}" else "settings put global ${key.name} $quoted"
-                is FlagKey.Property -> propertyCommand(key.name, value, quoted)
-            }
-        )
+        val result = RootManager.execRoot(writeCommand(key, value))
         val actual = read(key)
         return if (actual == value) {
             RootManager.CmdResult(0, value, "")
         } else {
             RootManager.CmdResult(-1, actual.orEmpty(), result.err.ifBlank { "readback_mismatch" }, used = key.name)
+        }
+    }
+
+    private fun writeCommand(key: FlagKey, value: String): String {
+        val quoted = RootManager.shellQuote(value)
+        return when (key) {
+            is FlagKey.GlobalSetting ->
+                if (value.isEmpty()) "settings delete global ${key.name}" else "settings put global ${key.name} $quoted"
+            is FlagKey.Property -> propertyCommand(key.name, value, quoted)
         }
     }
 

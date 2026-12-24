@@ -207,7 +207,7 @@ object KernelControlEngine {
     }
 
     suspend fun setAllClustersGovernor(clusters: List<CpuCluster>, gov: String): List<WriteResult> = coroutineScope {
-        val results = undoIfFailed(clusters.map { cluster -> async { setClusterGovernor(cluster, gov) } }.awaitAll())
+        val results = undoIfFailed(clusters.filter { it.govPath != null }.map { cluster -> async { setClusterGovernor(cluster, gov) } }.awaitAll())
         if (results.any { !it.ok }) {
             clusters.forEach(CpuTopology::invalidate)
             invalidateGovernorTunables()
@@ -215,14 +215,22 @@ object KernelControlEngine {
         results
     }
 
-    suspend fun setClusterFreqSafe(cluster: CpuCluster, newMinKHz: Long? = null, newMaxKHz: Long? = null): List<WriteResult> = withContext(Dispatchers.IO) {
+    suspend fun setClusterFreqSafe(
+        cluster: CpuCluster, prefs: SharedPreferences, newMinKHz: Long? = null, newMaxKHz: Long? = null
+    ): List<WriteResult> = withContext(Dispatchers.IO) {
         cluster.minFreqPath?.let { RootManager.invalidateNodeCache(it) }
         cluster.maxFreqPath?.let { RootManager.invalidateNodeCache(it) }
+        val currentMin = readClusterMinFreqKHz(cluster)
+        val currentMax = readClusterMaxFreqKHz(cluster)
+        val table = readClusterAvailableFreqsKHz(cluster)
+        val (savedMin, savedMax) = savedLimits(prefs, cluster)
         val writes = FrequencyLimits.plan(
-            currentMin = readClusterMinFreqKHz(cluster),
-            currentMax = readClusterMaxFreqKHz(cluster),
+            currentMin = currentMin,
+            currentMax = currentMax,
             newMin = newMinKHz,
-            newMax = newMaxKHz
+            newMax = newMaxKHz,
+            ownMin = savedMin ?: table.minOrNull() ?: currentMin,
+            ownMax = savedMax ?: table.maxOrNull() ?: currentMax
         )
         val results = writes.map { writeClusterFreq(cluster, it) }
         CpuTopology.invalidate(cluster)
@@ -333,7 +341,7 @@ object KernelControlEngine {
         detectCpuClusters().forEach { cluster ->
             savedGovernor(prefs, cluster)?.let { results += setClusterGovernor(cluster, it) }
             val (min, max) = savedLimits(prefs, cluster)
-            if (min != null || max != null) results += setClusterFreqSafe(cluster, newMinKHz = min, newMaxKHz = max)
+            if (min != null || max != null) results += setClusterFreqSafe(cluster, prefs, newMinKHz = min, newMaxKHz = max)
         }
 
         // Після governor-ів: від них залежить, які тюнінги взагалі існують.

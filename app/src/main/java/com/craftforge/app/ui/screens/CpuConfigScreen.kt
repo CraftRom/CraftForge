@@ -249,7 +249,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
         totalCoreCount = snapshot.clusters.sumOf { it.cores.size }
         commonGovernorOptions = snapshot.clusterSnapshots
-            .map { it.governorList.toSet() }
+            // Вимкнений кластер свого переліку не показує.
+            .mapNotNull { it.governorList.toSet().ifEmpty { null } }
             .reduceOrNull { acc, set -> acc.intersect(set) }
             ?.toList()
             ?.sorted()
@@ -382,7 +383,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 clusterMax[cid] = selected
 
                                 launchTweak {
-                                    val rs = KernelControlEngine.setClusterFreqSafe(cluster, newMaxKHz = newMax)
+                                    val rs = KernelControlEngine.setClusterFreqSafe(cluster, prefs, newMaxKHz = newMax)
                                     val allOk = rs.isNotEmpty() && rs.all { it.ok }
                                     val newMinReal = CpuTopology.readClusterMinFreqKHz(cluster)
                                     val newMaxReal = CpuTopology.readClusterMaxFreqKHz(cluster)
@@ -414,7 +415,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 clusterMin[cid] = selected
 
                                 launchTweak {
-                                    val rs = KernelControlEngine.setClusterFreqSafe(cluster, newMinKHz = newMin)
+                                    val rs = KernelControlEngine.setClusterFreqSafe(cluster, prefs, newMinKHz = newMin)
                                     val allOk = rs.isNotEmpty() && rs.all { it.ok }
                                     val newMinReal = CpuTopology.readClusterMinFreqKHz(cluster)
                                     val newMaxReal = CpuTopology.readClusterMaxFreqKHz(cluster)
