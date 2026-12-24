@@ -1,7 +1,8 @@
 package com.craftforge.app
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.lifecycleScope
@@ -14,31 +15,19 @@ import kotlinx.coroutines.launch
 
 class MainActivity : BaseActivity() {
 
-    private val requestPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val deniedCount = results.values.count { !it }
-        if (deniedCount > 0) {
-            Toast.makeText(this, R.string.permission_some_denied, Toast.LENGTH_SHORT).show()
-        }
-    }
+    /** Без дозволу застосунок працює так само, лише без сповіщень, тож відмову не коментуємо. */
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        checkAndRequestPermissions()
+        if (savedInstanceState == null) requestNotifications()
+        lifecycleScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
     }
 
-    private fun checkAndRequestPermissions() {
-        val missingPermissions = PermissionManager.getRequiredPermissions()
-            .filterNot { PermissionManager.hasPermission(this, it) }
-
-        if (missingPermissions.isNotEmpty()) {
-            requestPermissionLauncher.launch(missingPermissions.toTypedArray())
-        }
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            RootManager.hasRoot()
-        }
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (!PermissionManager.hasPermission(this, permission)) notificationPermission.launch(permission)
     }
 
     @Composable
