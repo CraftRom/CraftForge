@@ -20,7 +20,7 @@
 - **Advanced Memory & I/O**: Manage ZRAM algorithms, Swappiness, Multi-Gen LRU (MGLRU), Dirty Cache Ratios, and Storage I/O Queues (supports both UFS and eMMC).
 - **Profiles**: Save sets of tweaks, switch between them from the app or a Quick Settings tile, and export or import them as files. *Stock* returns the original values without a reboot, *Economy* limits the performance cores and the GPU.
 - **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, and IPv6 settings.
-- **Hidden Settings**: Opens MIUI / HyperOS and Android screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).
+- **Hidden Settings**: Opens stock Android (12–17) screens and, on Xiaomi firmware only, MIUI / HyperOS screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).
 - **HyperOS Flags** (root): Advanced textures, flagship visual level, stacked recents and the gesture bar, with the previous values restored when switched off.
 - **In-App Updates**: Checks GitHub releases once a day (can be switched off), shows what changed since your version, downloads the APK and installs it. The checksum, package name, version and signing key are verified first. The app connects to nothing else.
 - **Root Detection**: Names the tool that granted root (Magisk, KernelSU, APatch and their forks) and its version.

@@ -42,6 +42,8 @@ object DeviceFacts {
         RomRule("LineageOS", "LineageOS", "ro.lineage.version")
     )
 
+    private val XIAOMI_ROMS = setOf("MIUI", "HyperOS")
+
     /** Оболонки, для яких досить однієї властивості з версією. */
     private val SIMPLE_OEM_RULES = listOf(
         RomRule("One UI", "Samsung One UI", "ro.build.version.oneui"),
@@ -65,6 +67,13 @@ object DeviceFacts {
                 }
             }
     }
+
+    /**
+     * Чи це MIUI або HyperOS. Властивості вирішують першими; системні пакети Xiaomi перевіряємо лише тоді,
+     * коли жодної оболонки не впізнано, бо на телефоні Xiaomi може стояти й чистий Android.
+     */
+    fun isXiaomiRom(rom: RomMatch?, hasXiaomiPackages: () -> Boolean): Boolean =
+        if (rom == null) hasXiaomiPackages() else !rom.isCustom && rom.name in XIAOMI_ROMS
 
     /**
      * HyperOS лишає `ro.miui.ui.version.name` = V816 для сумісності: це не версія. Повний номер є в

@@ -33,7 +33,8 @@ import androidx.core.net.toUri
 import com.craftforge.app.R
 import com.craftforge.app.data.DeviceFacts
 import com.craftforge.app.data.HiddenAccess
-import com.craftforge.app.data.HiddenSettingsCatalog
+import com.craftforge.app.data.HiddenCategory
+import com.craftforge.app.data.HiddenOrigin
 import com.craftforge.app.data.HiddenSettingsResolver
 import com.craftforge.app.data.ResolvedHiddenSetting
 import com.craftforge.app.data.RomMatch
@@ -135,8 +136,10 @@ private fun HiddenSettingsList(
                     SettingsRow(stringResource(R.string.hidden_empty), stringResource(R.string.hidden_empty_text), styles = styles)
                 }
             }
-            else -> items(found.groupBy { it.setting.category }.toList(), key = { it.first.name }) { (category, rows) ->
-                StyledBlockCard(title = stringResource(category.title), styles = styles) {
+            else -> items(groups(found), key = { "${it.first.origin}/${it.first.category}" }) { (group, rows) ->
+                val category = stringResource(group.category.title)
+                val title = if (group.isMixed) stringResource(R.string.hidden_group, category, stringResource(group.origin.title)) else category
+                StyledBlockCard(title = title, styles = styles) {
                     rows.forEachIndexed { index, row ->
                         if (index > 0) SettingsDivider(styles)
                         SettingsNavigationRow(
@@ -150,6 +153,15 @@ private fun HiddenSettingsList(
         }
         extra()
     }
+}
+
+private data class HiddenGroup(val origin: HiddenOrigin, val category: HiddenCategory, val isMixed: Boolean)
+
+/** Спершу екрани виробника, далі — самого Android; походження підписуємо лише там, де їх кілька. */
+private fun groups(found: List<ResolvedHiddenSetting>): List<Pair<HiddenGroup, List<ResolvedHiddenSetting>>> {
+    val isMixed = found.distinctBy { it.setting.origin }.size > 1
+    return found.groupBy { HiddenGroup(it.setting.origin, it.setting.category, isMixed) }
+        .toList().sortedWith(compareBy({ it.first.origin }, { it.first.category }))
 }
 
 private fun openHidden(context: Context, resolver: HiddenSettingsResolver, target: ResolvedHiddenSetting) {
@@ -167,6 +179,7 @@ private fun openHidden(context: Context, resolver: HiddenSettingsResolver, targe
 @Composable
 private fun ServiceCodesCard(styles: InfoCardStyles) {
     val context = LocalContext.current
+    val codes = remember(context) { HiddenSettingsResolver(context).codes }
     StyledBlockCard(title = stringResource(R.string.hidden_codes), styles = styles) {
         Text(
             text = stringResource(R.string.hidden_codes_note),
@@ -174,7 +187,7 @@ private fun ServiceCodesCard(styles: InfoCardStyles) {
             color = styles.mutedTextColor,
             modifier = Modifier.padding(16.dp)
         )
-        HiddenSettingsCatalog.codes.forEach { code ->
+        codes.forEach { code ->
             SettingsDivider(styles)
             SettingsNavigationRow(title = stringResource(code.title), subtitle = code.code, styles = styles) {
                 dial(context, code.code)
