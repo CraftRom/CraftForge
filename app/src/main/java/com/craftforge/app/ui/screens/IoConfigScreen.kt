@@ -3,13 +3,10 @@ package com.craftforge.app.ui.screens
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.ui.theme.SettingsBadgeRow
+import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsDropdownRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
@@ -284,7 +282,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     )
 
                     if (schedulerPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_scheduler_title),
                             subtitle = stringResource(R.string.io_scheduler_subtitle),
@@ -300,7 +298,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (readAheadPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_readahead_title),
                             subtitle = stringResource(R.string.io_readahead_subtitle),
@@ -317,7 +315,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (nrRequestsPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_queue_depth_title),
                             subtitle = stringResource(R.string.io_queue_depth_subtitle),
@@ -334,11 +332,12 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (addRandomPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.io_add_random_title),
                             subtitle = stringResource(R.string.io_add_random_subtitle),
                             checked = isAddRandomEnabled,
+                            enabled = isRooted,
                             styles = styles
                         ) { checked ->
                             isAddRandomEnabled = checked
@@ -348,11 +347,12 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (ioStatsPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.io_iostats_title),
                             subtitle = stringResource(R.string.io_iostats_subtitle),
                             checked = isIoStatsEnabled,
+                            enabled = isRooted,
                             styles = styles
                         ) { checked ->
                             isIoStatsEnabled = checked
@@ -361,7 +361,6 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
             val showVmSection = zramCompPath != null || swappinessPath != null || pageClusterPath != null || vfsPath != null || !isRooted
@@ -443,7 +442,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (swappinessPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_zram_swappiness_title),
                             subtitle = stringResource(R.string.io_zram_swappiness_subtitle),
@@ -460,7 +459,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (pageClusterPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_page_cluster_title),
                             subtitle = stringResource(R.string.io_page_cluster_subtitle),
@@ -477,7 +476,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (vfsPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_vfs_title),
                             subtitle = stringResource(R.string.io_vfs_subtitle),
@@ -493,7 +492,6 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
             val showAdvVmSection = mglruPath != null || watermarkPath != null || !isRooted
@@ -504,6 +502,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             title = stringResource(R.string.io_mglru_title),
                             subtitle = stringResource(R.string.io_mglru_subtitle),
                             checked = isMglruEnabled,
+                            enabled = isRooted,
                             styles = styles
                         ) { checked ->
                             isMglruEnabled = checked
@@ -513,7 +512,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (watermarkPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_watermark_title),
                             subtitle = stringResource(R.string.io_watermark_subtitle),
@@ -529,7 +528,6 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
             val showDirtySection = dirtyRatioPath != null || dirtyBgRatioPath != null || !isRooted
@@ -552,7 +550,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (dirtyBgRatioPath != null || !isRooted) {
-                        HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_dirty_bg_ratio_title),
                             subtitle = stringResource(R.string.io_dirty_bg_ratio_subtitle),

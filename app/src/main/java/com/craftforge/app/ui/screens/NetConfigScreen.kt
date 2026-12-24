@@ -1,13 +1,10 @@
 package com.craftforge.app.ui.screens
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
@@ -110,7 +107,6 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
             }
 
             val showAdvancedSection = tcpFastOpenPath != null || tcpEcnPath != null || windowScalingPath != null || !isRooted
@@ -124,8 +120,8 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             subtitle = stringResource(R.string.net_tfo_subtitle),
                             checked = isTcpFastOpenEnabled,
                             styles = styles,
+                            enabled = isRooted,
                             onCheckedChange = { isChecked ->
-                                if (!isRooted) return@SettingsSwitchRow
                                 isTcpFastOpenEnabled = isChecked
                                 val value = if (isChecked) "3" else "1"
                                 writer.write(resources.getString(R.string.net_tfo), listOfNotNull(tcpFastOpenPath), value, "saved_tcp_fastopen") { isTcpFastOpenEnabled = !isChecked }
@@ -135,14 +131,14 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (tcpEcnPath != null || !isRooted) {
-                        if (rowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (rowShown) SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.net_ecn),
                             subtitle = stringResource(R.string.net_ecn_subtitle),
                             checked = isTcpEcnEnabled,
                             styles = styles,
+                            enabled = isRooted,
                             onCheckedChange = { isChecked ->
-                                if (!isRooted) return@SettingsSwitchRow
                                 isTcpEcnEnabled = isChecked
                                 val value = if (isChecked) "1" else "0"
                                 writer.write(resources.getString(R.string.net_ecn), listOfNotNull(tcpEcnPath), value, "saved_tcp_ecn") { isTcpEcnEnabled = !isChecked }
@@ -152,14 +148,14 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (windowScalingPath != null || !isRooted) {
-                        if (rowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
+                        if (rowShown) SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.net_window),
                             subtitle = stringResource(R.string.net_window_subtitle),
                             checked = isWindowScalingEnabled,
                             styles = styles,
+                            enabled = isRooted,
                             onCheckedChange = { isChecked ->
-                                if (!isRooted) return@SettingsSwitchRow
                                 isWindowScalingEnabled = isChecked
                                 val value = if (isChecked) "1" else "0"
                                 writer.write(resources.getString(R.string.net_window), listOfNotNull(windowScalingPath), value, "saved_tcp_window") { isWindowScalingEnabled = !isChecked }
@@ -168,7 +164,6 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
             }
 
             val showProtocolSection = ipv6AllPath != null || ipv6DefaultPath != null || !isRooted
@@ -179,8 +174,8 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         subtitle = stringResource(R.string.net_ipv6_off_subtitle),
                         checked = isIpv6Disabled,
                         styles = styles,
+                            enabled = isRooted,
                         onCheckedChange = { isChecked ->
-                            if (!isRooted) return@SettingsSwitchRow
                             isIpv6Disabled = isChecked
                             val value = if (isChecked) "1" else "0"
                             writer.write(resources.getString(R.string.net_ipv6_off), listOfNotNull(ipv6AllPath, ipv6DefaultPath), value, "saved_disable_ipv6") { isIpv6Disabled = !isChecked }

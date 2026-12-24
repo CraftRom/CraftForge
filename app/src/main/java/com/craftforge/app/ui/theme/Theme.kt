@@ -21,6 +21,19 @@ private val DarkScheme = darkColorScheme(
     onSurface = AppColors.TextPrimaryDark,
 
     surfaceVariant = AppColors.SurfaceVariantDark,
+    onSurfaceVariant = AppColors.TextSecondaryDark,
+
+    primaryContainer = AppColors.PrimaryContainerDark,
+    onPrimaryContainer = AppColors.OnPrimaryContainerDark,
+    secondaryContainer = AppColors.SecondaryContainerDark,
+    onSecondaryContainer = AppColors.OnSecondaryContainerDark,
+
+    surfaceContainerLow = AppColors.SurfaceDark,
+    surfaceContainer = AppColors.SurfaceDark,
+    surfaceContainerHigh = AppColors.SurfaceHighDark,
+    surfaceContainerHighest = AppColors.SurfaceVariantDark,
+
+    outline = AppColors.OutlineLight,
 
     outlineVariant = AppColors.OutlineDark
 )
@@ -42,6 +55,19 @@ private val LightScheme = lightColorScheme(
     onSurface = AppColors.TextPrimaryLight,
 
     surfaceVariant = AppColors.SurfaceVariantLight,
+    onSurfaceVariant = AppColors.TextSecondaryLight,
+
+    primaryContainer = AppColors.PrimaryContainerLight,
+    onPrimaryContainer = AppColors.OnPrimaryContainerLight,
+    secondaryContainer = AppColors.SecondaryContainerLight,
+    onSecondaryContainer = AppColors.OnSecondaryContainerLight,
+
+    surfaceContainerLow = AppColors.SurfaceLight,
+    surfaceContainer = AppColors.SurfaceLight,
+    surfaceContainerHigh = AppColors.SurfaceHighLight,
+    surfaceContainerHighest = AppColors.SurfaceVariantLight,
+
+    outline = AppColors.OutlineLight,
 
     outlineVariant = AppColors.OutlineLight
 )

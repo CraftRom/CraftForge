@@ -1,0 +1,97 @@
+package com.craftforge.app.util
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.craftforge.app.data.RomMatch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class HyperOsFlagsTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private lateinit var store: File
+    private lateinit var controller: HyperOsFlagController
+
+    @Before
+    fun setUp() {
+        store = folder.newFolder("store")
+        val prelude = """
+            export STORE=${store.path}
+            getprop() { cat "${'$'}STORE/${'$'}1" 2>/dev/null || true; }
+            setprop() { [ -e "${'$'}STORE/deny_${'$'}1" ] && return 1; printf %s "${'$'}2" > "${'$'}STORE/${'$'}1"; }
+            settings() {
+              case ${'$'}1 in
+                get) cat "${'$'}STORE/${'$'}3" 2>/dev/null || echo null;;
+                put) printf %s "${'$'}4" > "${'$'}STORE/${'$'}3";;
+                delete) rm -f "${'$'}STORE/${'$'}3";;
+              esac
+            }
+            export -f getprop setprop settings
+        """.trimIndent()
+        RootManager.resetForTests(listOf(createFakeSu(folder.root, prelude)))
+        controller = HyperOsFlagController(TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()))
+    }
+
+    @After
+    fun tearDown() = RootManager.resetForTests(listOf("su"))
+
+    private fun value(key: String) = File(store, key).takeIf { it.exists() }?.readText()
+
+    @Test
+    fun `turning a flag off restores what was there before`() {
+        File(store, "persist.sys.computility.cpulevel").writeText("3")
+        assertTrue(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertEquals("6", value("persist.sys.computility.cpulevel"))
+        assertEquals(FlagState.ON, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+
+        assertTrue(controller.disable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertEquals("3", value("persist.sys.computility.cpulevel"))
+        assertEquals("", value("persist.sys.computility.gpulevel"))
+        assertEquals(FlagState.OFF, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+    }
+
+    @Test
+    fun `an unset system setting is deleted again`() {
+        assertTrue(controller.enable(HyperOsFlag.GESTURE_LINE).ok)
+        assertEquals("1", value("hide_gesture_line"))
+        assertTrue(controller.disable(HyperOsFlag.GESTURE_LINE).ok)
+        assertEquals(null, value("hide_gesture_line"))
+    }
+
+    @Test
+    fun `a rejected value rolls back the whole flag`() {
+        File(store, "persist.sys.computility.cpulevel").writeText("3")
+        File(store, "deny_persist.sys.computility.gpulevel").createNewFile()
+        assertFalse(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertEquals("3", value("persist.sys.computility.cpulevel"))
+        assertEquals(FlagState.OFF, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+    }
+
+    @Test
+    fun `a flag enabled by the firmware is left alone`() {
+        File(store, "hide_gesture_line").writeText("1")
+        assertEquals(FlagState.NATIVE, controller.state(HyperOsFlag.GESTURE_LINE))
+    }
+
+    @Test
+    fun `flags depend on the hyper os version`() {
+        fun flags(name: String, version: String) = HyperOsFlag.availableOn(RomMatch(name, name, version))
+        assertEquals(emptyList<HyperOsFlag>(), flags("MIUI", "14.0.6.0"))
+        assertEquals(listOf(HyperOsFlag.GESTURE_LINE), flags("HyperOS", "1.0.5.0"))
+        assertEquals(HyperOsFlag.entries, flags("HyperOS", "4.0.1.0"))
+    }
+}

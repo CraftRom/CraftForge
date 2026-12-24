@@ -46,6 +46,6 @@ class ConfigScreensTest {
     @Test
     fun `gpu screen without root is locked`() {
         compose.setContent { DeviceTheme { GpuConfigScreen(isRooted = false, onBack = {}) } }
-        compose.onNodeWithText("LOCKED").assertIsDisplayed()
+        compose.onNodeWithText("Locked").assertIsDisplayed()
     }
 }
