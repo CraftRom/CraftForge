@@ -476,6 +476,7 @@
     <string name="value_health_over_voltage">Over voltage</string>
     <string name="value_health_failure">Failure</string>
     <string name="value_health_cold">Cold</string>
+    <string name="value_source_dock">Dock</string>
     <string name="value_source_wireless">Wireless</string>
     <string name="value_source_battery">Battery</string>
     <string name="value_rom_custom">Custom ROM</string>

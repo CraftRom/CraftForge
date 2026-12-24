@@ -128,11 +128,11 @@ data class DynamicDeviceInfo(
     val ramUsedMb: Long,
     val ramFreeMb: Long,
     val internalFreeGb: Long,
-    val batteryPercent: Int,
+    val batteryPercent: Int?,
     val batteryStatus: String,
     val batteryHealth: String,
     val batteryTechnology: String,
-    val batteryTemperatureC: Float,
+    val batteryTemperatureC: Float?,
     val batteryVoltageMv: Int,
     val batteryCurrentMa: Int,
     val batteryPowerWatts: Double,
@@ -184,11 +184,11 @@ private data class CompatibilityResult(
 )
 
 private data class BatteryRealtimeSnapshot(
-    val percent: Int,
+    val percent: Int?,
     val status: String,
     val health: String,
     val technology: String,
-    val temperatureC: Float,
+    val temperatureC: Float?,
     val voltageMv: Int,
     val currentMa: Int,
     val powerWatts: Double,
@@ -230,7 +230,6 @@ class DeviceInfoProvider(context: Context) {
     private var sysfsCpuAccessDenied = false
     private var sysfsBatteryCyclesDenied = false
     private var sysfsBatteryCurrentDenied = false
-    private var sysfsCpuTempDenied = false
 
     private val systemPropertyCache = mutableMapOf<String, String>()
     private val readableNodeCache = mutableMapOf<String, String?>()
@@ -248,11 +247,13 @@ class DeviceInfoProvider(context: Context) {
     private val kernelVersionCache: String by lazy(LazyThreadSafetyMode.NONE) { readKernelVersion() }
     private val cameraSummaryCache: CameraSummary by lazy(LazyThreadSafetyMode.NONE) { readCameraSummary() }
     private val cpuCurrentFreqPaths: List<String> by lazy(LazyThreadSafetyMode.NONE) {
-        discoverCpuFreqPaths("scaling_cur_freq")
+        cpuFreqPaths("scaling_cur_freq")
     }
     private val cpuMaxFreqPaths: List<String> by lazy(LazyThreadSafetyMode.NONE) {
-        discoverCpuFreqPaths("cpuinfo_max_freq")
+        cpuFreqPaths("cpuinfo_max_freq")
     }
+
+    private val cpuTemperaturePath: String? by lazy(LazyThreadSafetyMode.NONE) { discoverCpuTemperaturePath() }
 
     @Volatile
     private var cachedBatteryIntent: Intent? = null
@@ -283,7 +284,7 @@ class DeviceInfoProvider(context: Context) {
             levelPercent = snapshot.percent,
             voltageMv = snapshot.voltageMv,
             batteryChargePower = snapshot.powerWatts,
-            temperature = snapshot.temperatureC.toInt(),
+            temperature = snapshot.temperatureC?.roundToInt(),
             isCharging = snapshot.isCharging
         )
     }
@@ -444,10 +445,12 @@ class DeviceInfoProvider(context: Context) {
         val batteryManager = appContext.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val batteryIntent = getBatteryIntentCached(maxAgeMs = maxAgeMs)
         val batteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            .takeIf { it in 0..100 } ?: -1
+            .takeIf { it in 0..100 } ?: batteryIntent?.levelPercent()
         val batteryVoltageMv = batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
-        val batteryTemperatureC = (batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1)
-            .let { if (it >= 0) it / 10f else -1f }
+        // Від'ємна температура — справжнє значення на морозі, а не ознака помилки.
+        val batteryTemperatureC = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            ?.takeIf { it != Int.MIN_VALUE }
+            ?.let { it / 10f }
         val batteryTechnology = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnknown()
         val batteryCurrentMa = getBatteryCurrentMa(batteryManager)
 
@@ -476,6 +479,7 @@ class DeviceInfoProvider(context: Context) {
         val chargingSource = when (batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)) {
             BatteryManager.BATTERY_PLUGGED_USB -> "USB"
             BatteryManager.BATTERY_PLUGGED_AC -> "AC"
+            BatteryManager.BATTERY_PLUGGED_DOCK -> str(R.string.value_source_dock)
             BatteryManager.BATTERY_PLUGGED_WIRELESS -> str(R.string.value_source_wireless)
             else -> str(R.string.value_source_battery)
         }
@@ -504,6 +508,12 @@ class DeviceInfoProvider(context: Context) {
             cachedBatterySnapshot = it
             cachedBatterySnapshotAtMs = now
         }
+    }
+
+    private fun Intent.levelPercent(): Int? {
+        val level = getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        return if (level >= 0 && scale > 0) level * 100 / scale else null
     }
 
     private fun getConnectivitySnapshot(maxAgeMs: Long = 4_500L): ConnectivitySnapshot {
@@ -623,11 +633,10 @@ class DeviceInfoProvider(context: Context) {
                 it.contains("contains gsi", ignoreCase = true) ||
                 it.contains("contains treble_", ignoreCase = true)
         }
-        val medium = evidence.any {
-            it.contains("contains aosp", ignoreCase = true) ||
-                it.contains("contains generic", ignoreCase = true) ||
-                it.contains("fingerprint mismatch", ignoreCase = true)
-        }
+        // Поодинці ці ознаки бувають і на заводських прошивках: Pixel має "generic" у назві системи,
+        // а Xiaomi — різні бренди у відбитках system і vendor.
+        val medium = evidence.any { it.contains("fingerprint mismatch") } &&
+            evidence.any { it.contains("contains aosp") || it.contains("contains generic") }
 
         return when {
             strong -> CompatibilityResult(
@@ -720,12 +729,11 @@ class DeviceInfoProvider(context: Context) {
     }
 
     private fun getVirtualAbStatus(): String {
-        var isVab = getSystemProperty("ro.virtual_ab.enabled") == "true"
-        var isVabc = getSystemProperty("ro.virtual_ab.compression.enabled") == "true"
+        // Утиліти snapshotctl/snapuserd є в кожному образі Android, тож про підтримку свідчать лише властивості.
+        val isVab = getSystemProperty("ro.virtual_ab.enabled") == "true"
+        val isVabc = getSystemProperty("ro.virtual_ab.compression.enabled") == "true"
         val isRetrofit = getSystemProperty("ro.virtual_ab.retrofit") == "true"
 
-        if (!isVab && File("/system/bin/snapshotctl").exists()) isVab = true
-        if (isVab && !isVabc && File("/system/bin/snapuserd").exists()) isVabc = true
         if (!isVab) return str(R.string.common_not_supported)
 
         return when {
@@ -851,7 +859,12 @@ class DeviceInfoProvider(context: Context) {
                     bestHardwareLevel = hardwareLevel
                 }
 
-                val megapixels = activeArray?.let { (it.width().toDouble() * it.height().toDouble()) / 1_000_000.0 } ?: 0.0
+                // Сенсори з об'єднанням пікселів (50 Мп -> 12 Мп) повну роздільність віддають окремо.
+                val fullSize = characteristics.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE_MAXIMUM_RESOLUTION)
+                val megapixels = maxOf(
+                    activeArray?.let { it.width().toDouble() * it.height() } ?: 0.0,
+                    fullSize?.let { it.width.toDouble() * it.height } ?: 0.0
+                ) / 1_000_000.0
                 when (facing) {
                     CameraCharacteristics.LENS_FACING_BACK -> if (megapixels > rearMp) rearMp = megapixels
                     CameraCharacteristics.LENS_FACING_FRONT -> if (megapixels > frontMp) frontMp = megapixels
@@ -925,7 +938,7 @@ class DeviceInfoProvider(context: Context) {
                     if (address.isLoopbackAddress) return@forEach
                     when (address) {
                         is Inet4Address -> ipv4 = address.hostAddress.orUnknown()
-                        is Inet6Address -> ipv6 = address.hostAddress?.substringBefore('%').orUnknown()
+                        is Inet6Address -> if (!address.isLinkLocalAddress) ipv6 = address.hostAddress?.substringBefore('%').orUnknown()
                     }
                 }
             }
@@ -941,7 +954,7 @@ class DeviceInfoProvider(context: Context) {
             if (address.isLoopbackAddress) return@forEach
             when (address) {
                 is Inet4Address -> ipv4 = address.hostAddress.orUnknown()
-                is Inet6Address -> ipv6 = address.hostAddress?.substringBefore('%').orUnknown()
+                is Inet6Address -> if (!address.isLinkLocalAddress) ipv6 = address.hostAddress?.substringBefore('%').orUnknown()
             }
         }
         return ipv4 to ipv6
@@ -1076,36 +1089,28 @@ class DeviceInfoProvider(context: Context) {
     }
 
     private fun getCpuTemperature(): Float? {
-        val directPaths = listOf(
-            "/sys/class/thermal/thermal_zone0/temp",
-            "/sys/class/thermal/thermal_zone1/temp",
-            "/sys/devices/system/cpu/cpu0/cpufreq/cpu_temp",
-            "/sys/class/hwmon/hwmon0/temp1_input"
-        )
-        val directValue = readCachedNode("cpu_temp", directPaths, sysfsCpuTempDenied)?.toFloatOrNull()
-        if (directValue != null) return normalizeTemp(directValue)
-
-        val thermalZones = File("/sys/class/thermal")
-        if (thermalZones.exists() && thermalZones.isDirectory) {
-            thermalZones.listFiles()
-                ?.filter { it.name.startsWith("thermal_zone") }
-                ?.forEach { zone ->
-                    val type = readFirstLine("${zone.absolutePath}/type")?.lowercase(Locale.ROOT).orEmpty()
-                    if (type.contains("cpu") || type.contains("soc") || type.contains("ap") || type.contains("big") || type.contains("little")) {
-                        val temp = readFirstLine("${zone.absolutePath}/temp")?.toFloatOrNull()
-                        if (temp != null) {
-                            readableNodeCache["cpu_temp"] = "${zone.absolutePath}/temp"
-                            return normalizeTemp(temp)
-                        }
-                    }
-                }
-        }
-
-        sysfsCpuTempDenied = true
-        return null
+        val path = cpuTemperaturePath ?: return null
+        val raw = readFirstLine(path) ?: if (isDeviceRooted) RootManager.readNode(path) else null
+        return DeviceFacts.celsius(raw)
     }
 
-    private fun normalizeTemp(value: Float): Float = if (value > 1000f) value / 1000f else value
+    private fun discoverCpuTemperaturePath(): String? {
+        val direct = File("/sys/class/thermal").listFiles().orEmpty()
+            .filter { it.name.startsWith("thermal_zone") }
+            .sortedBy { it.name.removePrefix("thermal_zone").toIntOrNull() ?: Int.MAX_VALUE }
+            .map { ThermalZone("${it.path}/temp", readFirstLine("${it.path}/type").orEmpty(), readFirstLine("${it.path}/temp")) }
+        DeviceFacts.cpuThermalZone(direct)?.let { return it.path }
+        if (!isDeviceRooted) return null
+
+        // Без root SELinux зазвичай ховає датчики від застосунків.
+        val zones = RootManager.execRoot(
+            "for z in /sys/class/thermal/thermal_zone*; do " +
+                "echo \"\$z/temp|\$(cat \$z/type 2>/dev/null)|\$(cat \$z/temp 2>/dev/null)\"; done"
+        ).out.lineSequence().map { it.split('|') }.filter { it.size == 3 }
+            .map { (path, type, temp) -> ThermalZone(path, type, temp) }
+            .toList()
+        return DeviceFacts.cpuThermalZone(zones)?.path
+    }
 
     private fun getCpuGovernor(): String? {
         val paths = listOf("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
@@ -1114,17 +1119,8 @@ class DeviceInfoProvider(context: Context) {
         return content
     }
 
-    private fun discoverCpuFreqPaths(nodeName: String): List<String> {
-        val paths = mutableListOf<String>()
-        val cores = Runtime.getRuntime().availableProcessors()
-        for (index in 0 until cores) {
-            val path = "/sys/devices/system/cpu/cpu$index/cpufreq/$nodeName"
-            if (File(path).canRead()) {
-                paths += path
-            }
-        }
-        return paths
-    }
+    private fun cpuFreqPaths(nodeName: String): List<String> =
+        List(Runtime.getRuntime().availableProcessors()) { "/sys/devices/system/cpu/cpu$it/cpufreq/$nodeName" }
 
     private fun getCpuMaxFrequencies(): List<Int> {
         val values = cpuMaxFreqPaths.mapNotNull { readFirstLine(it)?.toIntOrNull()?.div(1000) }
@@ -1142,13 +1138,11 @@ class DeviceInfoProvider(context: Context) {
         return emptyList()
     }
 
-    private fun getCpuFrequencies(): List<Int> {
-        if (sysfsCpuAccessDenied) return emptyList()
-        val values = cpuCurrentFreqPaths.mapNotNull { readFirstLine(it)?.toIntOrNull()?.div(1000) }
-        if (values.isNotEmpty()) return values
-        sysfsCpuAccessDenied = true
-        return emptyList()
-    }
+    /** Індекс у списку — це номер ядра; для вимкненого ядра 0, щоб графіки сусідів не зсувалися. */
+    private fun getCpuFrequencies(): List<Int> = cpuCurrentFreqPaths
+        .map { path -> readFirstLine(path)?.toIntOrNull()?.div(1000) ?: 0 }
+        .takeIf { values -> values.any { it > 0 } }
+        .orEmpty()
 
     // ================= UTILS & WIFI =================
 
@@ -1281,61 +1275,12 @@ class DeviceInfoProvider(context: Context) {
             type = type
         )
 
-        val hyperVersion = firstNonBlankProp(
-            "ro.mi.os.version.name",
-            "ro.mi.os.version.code",
-            "ro.miui.version.name_raw"
-        )
-        if (hyperVersion.isNotBlank()) return versioned("HyperOS", "Xiaomi HyperOS", hyperVersion, "OEM")
-
-        val miuiVersion = firstNonBlankProp("ro.miui.ui.version.name", "ro.miui.version.name")
-        if (miuiVersion.isNotBlank()) return versioned("MIUI", "Xiaomi MIUI", miuiVersion, "OEM")
-
-        val oneUiVersion = parseOneUiVersion()
-        if (oneUiVersion.isNotBlank()) return versioned("One UI", "Samsung One UI", oneUiVersion, "OEM")
-
-        val emuiVersion = firstNonBlankProp("ro.build.version.emui", "ro.build.magic_api_level")
-        if (emuiVersion.isNotBlank()) return versioned("EMUI", "Huawei EMUI", emuiVersion.removePrefix("EmotionUI_"), "OEM")
-
-        val magicOsVersion = firstNonBlankProp("ro.build.version.magic", "ro.magic.version")
-        if (magicOsVersion.isNotBlank()) return versioned("MagicOS", "Honor MagicOS", magicOsVersion, "OEM")
-
-        val colorOsVersion = firstNonBlankProp("ro.build.version.oplusrom", "ro.build.version.opporom")
-        if (colorOsVersion.isNotBlank()) return versioned("ColorOS", "OPPO ColorOS", colorOsVersion, "OEM")
-
-        val realmeUiVersion = firstNonBlankProp("ro.build.version.realmeui", "ro.realme.ui.version")
-        if (realmeUiVersion.isNotBlank()) return versioned("realme UI", "realme UI", realmeUiVersion, "OEM")
-
-        val oxygenOsVersion = firstNonBlankProp("ro.oxygen.version", "ro.build.version.oxygen")
-        if (oxygenOsVersion.isNotBlank()) return versioned("OxygenOS", "OnePlus OxygenOS", oxygenOsVersion, "OEM")
-
-        val funtouchVersion = firstNonBlankProp("ro.vivo.os.version", "ro.vivo.os.build.display.id")
-        if (funtouchVersion.isNotBlank()) return versioned("Funtouch OS", "vivo Funtouch OS", funtouchVersion, "OEM")
-
-        val originOsVersion = firstNonBlankProp("ro.vivo.os.name", "ro.origin.os.version")
-        if (originOsVersion.lowercase(Locale.ROOT).contains("origin")) {
-            return versioned("OriginOS", "vivo OriginOS", firstNonBlankProp("ro.origin.os.version", "ro.vivo.os.version"), "OEM")
+        DeviceFacts.detectRom { getSystemProperty(it) }?.let { rom ->
+            return versioned(rom.name, rom.family, rom.version, if (rom.isCustom) str(R.string.value_rom_custom) else "OEM")
         }
-
-        val customRomDetectors = listOf(
-            Triple("ro.lineage.version", "LineageOS", str(R.string.value_rom_custom)),
-            Triple("org.pixelexperience.version.display", "PixelExperience", str(R.string.value_rom_custom)),
-            Triple("ro.evolution.version", "Evolution X", str(R.string.value_rom_custom)),
-            Triple("ro.crdroid.version", "crDroid", str(R.string.value_rom_custom)),
-            Triple("ro.pixelos.version", "PixelOS", str(R.string.value_rom_custom)),
-            Triple("ro.project.elixir.version", "Project Elixir", str(R.string.value_rom_custom)),
-            Triple("ro.derp.version", "DerpFest", str(R.string.value_rom_custom)),
-            Triple("ro.aospa.version", "Paranoid Android", str(R.string.value_rom_custom)),
-            Triple("ro.arrow.version", "ArrowOS", str(R.string.value_rom_custom)),
-            Triple("ro.havoc.version", "Havoc-OS", str(R.string.value_rom_custom)),
-            Triple("ro.superior.version", "SuperiorOS", str(R.string.value_rom_custom)),
-            Triple("ro.xtended.version", "Xtended", str(R.string.value_rom_custom)),
-            Triple("ro.spark.version", "SparkOS", str(R.string.value_rom_custom)),
-            Triple("ro.rising.version", "RisingOS", str(R.string.value_rom_custom)),
-            Triple("ro.modversion", str(R.string.value_rom_custom), str(R.string.value_rom_custom))
-        )
-        customRomDetectors.firstOrNull { getSystemProperty(it.first).isNotBlank() }?.let { detector ->
-            return versioned(detector.second, detector.second, getSystemProperty(detector.first), detector.third)
+        getSystemProperty("ro.modversion").takeIf { it.isNotBlank() }?.let { version ->
+            val custom = str(R.string.value_rom_custom)
+            return versioned(custom, custom, version, custom)
         }
 
         val buildDisplay = Build.DISPLAY.orUnknown("")
@@ -1349,18 +1294,6 @@ class DeviceInfoProvider(context: Context) {
             }
             brandLooksPixel() -> versioned("Pixel UI", "Google Pixel", Build.VERSION.RELEASE.orUnknown(), "OEM")
             else -> versioned("Android", detectBrandFamily(), Build.VERSION.RELEASE.orUnknown(), str(R.string.value_rom_stock))
-        }
-    }
-
-    private fun parseOneUiVersion(): String {
-        val raw = getSystemProperty("ro.build.version.oneui")
-        if (raw.isBlank()) return ""
-        val digits = raw.filter(Char::isDigit)
-        return when (digits.length) {
-            3 -> "${digits[0]}.${digits[1]}${digits[2]}"
-            2 -> "${digits[0]}.${digits[1]}"
-            1 -> digits
-            else -> raw
         }
     }
 

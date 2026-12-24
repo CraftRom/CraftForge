@@ -24,7 +24,7 @@ class DeviceInfoViewModel(application: Application) : AndroidViewModel(applicati
     private val context = application.applicationContext
     private val provider = DeviceInfoProvider(context)
     private val activityManager by lazy(LazyThreadSafetyMode.NONE) { context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager }
-    private val maxHistory = 50
+    private val maxHistory = 60 // стільки точок уміщує графік
     private val isLowRamDevice = provider.isLowRamDeviceFast()
     private val loopDelayMs = if (isLowRamDevice) 1200L else 800L
     private val ramIntervalMs = if (isLowRamDevice) 2200L else 1200L
@@ -41,7 +41,7 @@ class DeviceInfoViewModel(application: Application) : AndroidViewModel(applicati
     )
 
     val batteryData = MutableStateFlow(
-        BatteryData(levelPercent = 0, voltageMv = 0, batteryChargePower = 0.0, temperature = 0, isCharging = true)
+        BatteryData(levelPercent = null, voltageMv = 0, batteryChargePower = 0.0, temperature = null, isCharging = false)
     )
 
     /** Опитує систему, лише поки корутина активна, тобто поки екран видно. */

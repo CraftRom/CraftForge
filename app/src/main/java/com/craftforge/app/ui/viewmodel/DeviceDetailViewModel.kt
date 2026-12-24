@@ -160,10 +160,10 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         val ramUsedPercent = percent(dynamic.ramUsedMb, static.ramTotalMb)
         val storageUsedGb = (static.internalTotalGb - dynamic.internalFreeGb).coerceAtLeast(0)
         val storageUsedPercent = percent(storageUsedGb, static.internalTotalGb)
-        val chargePowerText = if (dynamic.isCharging && dynamic.batteryPowerWatts > 0.0) {
-            "${"%.1f".format(dynamic.batteryPowerWatts)} W"
-        } else {
-            str(R.string.value_battery_not_charging)
+        val chargePowerText = when {
+            !dynamic.isCharging -> str(R.string.value_battery_not_charging)
+            dynamic.batteryPowerWatts > 0.0 -> "${"%.1f".format(dynamic.batteryPowerWatts)} W"
+            else -> str(R.string.common_unknown)
         }
         val cycleText = dynamic.batteryCycleCount.takeIf { it > 0 }?.toString() ?: str(R.string.common_unknown_or_unsupported)
         val timeRemainingText = formatChargeTime(dynamic.chargeTimeRemainingMs)
@@ -185,7 +185,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_live_cpu,
                 item(R.string.info_cpu_governor, dynamic.cpuGovernor ?: str(R.string.common_unknown)),
-                item(R.string.info_current_freqs, dynamic.cpuFrequencies.joinToString(", ") { "$it MHz" }.ifEmpty { str(R.string.common_unavailable) }),
+                item(R.string.info_current_freqs, dynamic.cpuFrequencies.joinToString(", ") { if (it > 0) "$it MHz" else "—" }.ifEmpty { str(R.string.common_unavailable) }),
                 item(R.string.info_cpu_temp, dynamic.cpuTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.common_unknown)),
                 item(R.string.info_thermal_status, dynamic.thermalThrottlingStatus)
             ),
@@ -267,7 +267,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         batteryDetailsData.value = listOf(
             section(
                 R.string.info_sec_battery_state,
-                item(R.string.info_battery_level, "${dynamic.batteryPercent}%"),
+                item(R.string.info_battery_level, dynamic.batteryPercent?.let { "$it%" } ?: str(R.string.common_unknown)),
                 item(R.string.info_battery_status, dynamic.batteryStatus),
                 item(R.string.info_power_source, dynamic.chargingSource),
                 item(R.string.info_fast_charging, yesNo(dynamic.isFastCharging)),
@@ -277,7 +277,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 R.string.info_sec_battery_health,
                 item(R.string.info_health, dynamic.batteryHealth),
                 item(R.string.info_technology, dynamic.batteryTechnology),
-                item(R.string.info_temperature, if (dynamic.batteryTemperatureC >= 0f) "${"%.1f".format(dynamic.batteryTemperatureC)}°C" else str(R.string.common_unknown)),
+                item(R.string.info_temperature, dynamic.batteryTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.common_unknown)),
                 item(R.string.info_voltage, if (dynamic.batteryVoltageMv > 0) "${dynamic.batteryVoltageMv} mV" else str(R.string.common_unknown)),
                 item(R.string.info_current, if (dynamic.batteryCurrentMa > 0) "${dynamic.batteryCurrentMa} mA" else str(R.string.common_unknown)),
                 item(R.string.info_charging_power, chargePowerText),

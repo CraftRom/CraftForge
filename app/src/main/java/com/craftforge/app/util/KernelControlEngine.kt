@@ -3,6 +3,7 @@ package com.craftforge.app.util
 import android.content.SharedPreferences
 import android.os.Build
 import android.util.Log
+import com.craftforge.app.data.DeviceFacts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -254,36 +255,16 @@ object KernelControlEngine {
         runtimeProfileCache?.let { return it }
 
         val vendor = Build.MANUFACTURER.orEmpty().ifBlank { Build.BRAND.orEmpty() }.ifBlank { "Generic" }
-        val hardware = Build.HARDWARE.orEmpty().lowercase()
-        val board = Build.BOARD.orEmpty().lowercase()
         val fingerprint = Build.FINGERPRINT.orEmpty().lowercase()
         val kernelVersion = RootManager.readNodeViaRoot("cat /proc/version")?.lowercase().orEmpty()
 
-        val romFamily = when {
-            getProp("ro.mi.os.version.name").isNotBlank() || getProp("ro.mi.os.version.code").isNotBlank() -> "HyperOS"
-            getProp("ro.miui.ui.version.name").isNotBlank() -> "MIUI"
-            getProp("ro.build.version.oneui").isNotBlank() -> "One UI"
-            getProp("ro.build.version.oplusrom").isNotBlank() || getProp("ro.build.version.opporom").isNotBlank() -> "ColorOS"
-            getProp("ro.build.version.realmeui").isNotBlank() -> "realme UI"
-            getProp("ro.oxygen.version").isNotBlank() || getProp("ro.build.version.oxygen").isNotBlank() -> "OxygenOS"
-            getProp("ro.vivo.os.version").isNotBlank() -> "Funtouch / OriginOS"
-            getProp("ro.build.version.emui").isNotBlank() -> "EMUI"
-            getProp("ro.lineage.version").isNotBlank() -> "LineageOS"
-            getProp("ro.crdroid.version").isNotBlank() -> "crDroid"
+        val romFamily = DeviceFacts.detectRom(::getProp)?.name ?: when {
             vendor.equals("Google", ignoreCase = true) || fingerprint.contains("pixel") -> "Pixel UI"
             fingerprint.contains("aosp") || getProp("ro.build.flavor").contains("aosp", ignoreCase = true) -> "AOSP-like"
             else -> vendor.ifBlank { "Android" }
         }
 
-        val socFamily = when {
-            hardware.contains("qcom") || hardware.contains("kona") || hardware.contains("kalama") || board.contains("sm") -> "Qualcomm"
-            hardware.contains("mt") || hardware.contains("mediatek") || board.contains("mt") -> "MediaTek"
-            hardware.contains("exynos") || board.contains("exynos") -> "Samsung Exynos"
-            hardware.contains("gs") || fingerprint.contains("tensor") -> "Google Tensor"
-            hardware.contains("kirin") || board.contains("kirin") -> "HiSilicon Kirin"
-            hardware.contains("ums") || hardware.contains("sc") || board.contains("sp") -> "UNISOC"
-            else -> "Generic"
-        }
+        val socFamily = DeviceFacts.socFamily(Build.SOC_MANUFACTURER.orEmpty(), Build.HARDWARE.orEmpty(), Build.BOARD.orEmpty())
 
         val kernelFlavor = when {
             kernelVersion.contains("-gki") || kernelVersion.contains("android") -> "GKI-like"
