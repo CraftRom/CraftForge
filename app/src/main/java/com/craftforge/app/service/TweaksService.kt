@@ -17,6 +17,7 @@ import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.ZramManager
 import kotlinx.coroutines.CoroutineScope
@@ -106,14 +107,14 @@ class TweaksService : Service() {
         applyJob = serviceScope.launch {
             applyMutex.withLock { applySystemTweaksWithProgress() }
             delay(BootGuard.STABILITY_WINDOW_MS)
-            BootGuard(getSharedPreferences("TweaksPrefs", MODE_PRIVATE)).markStable()
+            BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
         }
 
         return START_STICKY
     }
 
     private suspend fun applySystemTweaksWithProgress() {
-        val prefs = getSharedPreferences("TweaksPrefs", MODE_PRIVATE)
+        val prefs = TweakPrefs.open(this)
         updateNotificationProgress(getString(R.string.service_notification_cpu_scan), 1, 4)
 
         val cpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) {
@@ -215,7 +216,7 @@ class TweaksService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         // Сервіс зупинили штатно — це не ознака нестабільних твіків.
-        BootGuard(getSharedPreferences("TweaksPrefs", MODE_PRIVATE)).markStable()
+        BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
         serviceScope.cancel()
     }
 

@@ -10,19 +10,25 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.craftforge.app.R
 import com.craftforge.app.data.DeviceInfoItem
 import com.craftforge.app.data.DeviceInfoSection
 import com.craftforge.app.ui.components.BatteryInfoBlock
@@ -38,8 +44,16 @@ import com.craftforge.app.ui.viewmodel.DeviceInfoViewModel
 
 @Composable
 fun DeviceDetailScreen(viewModel: DeviceDetailViewModel) {
-    val tabs = listOf("Overview", "System", "CPU & GPU", "Memory", "Battery", "Display & Cam", "Connectivity")
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf(
+        R.string.detail_tab_overview,
+        R.string.detail_tab_system,
+        R.string.detail_tab_cpu_gpu,
+        R.string.detail_tab_memory,
+        R.string.detail_tab_battery,
+        R.string.detail_tab_display,
+        R.string.detail_tab_connectivity
+    )
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val styles = infoCardStyles()
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { paddingVals ->
@@ -62,7 +76,7 @@ fun DeviceDetailScreen(viewModel: DeviceDetailViewModel) {
                         onClick = { selectedTab = index },
                         text = {
                             Text(
-                                text = text,
+                                text = stringResource(text),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = if (selectedTab == index) styles.accentColor else styles.labelTextColor,
@@ -91,14 +105,14 @@ private fun DeviceHeader(modifier: Modifier = Modifier) {
     val styles = infoCardStyles()
     Column(modifier = modifier) {
         Text(
-            text = "Device Information",
+            text = stringResource(R.string.detail_title),
             style = MaterialTheme.typography.headlineMedium,
             color = styles.titleTextColor,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Grouped hardware, ROM and runtime diagnostics",
+            text = stringResource(R.string.detail_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = styles.labelTextColor
         )
@@ -115,6 +129,11 @@ fun DashboardTab(headDataState: State<List<DeviceInfoItem>>) {
     val storage by viewModel.storageData.collectAsState()
     val battery by viewModel.batteryData.collectAsState()
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.observe() }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -124,7 +143,7 @@ fun DashboardTab(headDataState: State<List<DeviceInfoItem>>) {
     ) {
         item {
             if (headData.isNotEmpty()) {
-                val deviceName = headData.firstOrNull { it.label == "Device" }?.value ?: "N/A"
+                val deviceName = headData.first().value
                 HeadBlock(title = deviceName, items = headData, styles = styles, modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
@@ -151,7 +170,7 @@ fun SectionedDataTab(dataState: State<List<DeviceInfoSection>>) {
                 .padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = "Data not loaded.", color = styles.titleTextColor, fontSize = 16.sp)
+            Text(text = stringResource(R.string.common_loading), color = styles.titleTextColor, fontSize = 16.sp)
         }
         return
     }
@@ -194,7 +213,7 @@ fun CpuGpuTab(
                 .padding(16.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = "Data not loaded.", color = styles.titleTextColor, fontSize = 16.sp)
+            Text(text = stringResource(R.string.common_loading), color = styles.titleTextColor, fontSize = 16.sp)
         }
         return
     }

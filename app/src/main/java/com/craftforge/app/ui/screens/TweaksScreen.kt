@@ -3,6 +3,7 @@ package com.craftforge.app.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.craftforge.app.R
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -63,11 +65,25 @@ fun TweaksScreen() {
 @Composable
 fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
     val context = LocalContext.current
-    val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
+    val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
 
     var runInBg by remember { mutableStateOf(isServiceRunning(context, TweaksService::class.java)) }
+    var savedCount by remember { mutableIntStateOf(TweakPrefs.savedCount(prefs)) }
+    var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var runOnBoot by remember { mutableStateOf(prefs.getBoolean("run_on_boot", false)) }
+
+    if (showResetDialog) {
+        ResetTweaksDialog(
+            onDismiss = { showResetDialog = false },
+            onConfirm = {
+                TweakPrefs.clearSaved(prefs)
+                savedCount = 0
+                showResetDialog = false
+                Toast.makeText(context, R.string.tweaks_reset_done, Toast.LENGTH_LONG).show()
+            }
+        )
+    }
 
     Surface(color = MaterialTheme.colorScheme.background) {
         LazyColumn(
@@ -120,19 +136,51 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                     SettingsNavigationRow(title = stringResource(R.string.tweaks_net_config), subtitle = stringResource(R.string.tweaks_net_config_subtitle), styles = styles) { onNavigate(TweaksRoute.NET_CONFIG) }
                 }
             }
+
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                StyledBlockCard(styles = styles, title = stringResource(R.string.tweaks_saved_section)) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.tweaks_reset),
+                        subtitle = if (savedCount > 0) stringResource(R.string.tweaks_reset_count, savedCount) else stringResource(R.string.tweaks_reset_empty),
+                        styles = styles,
+                        action = stringResource(R.string.tweaks_reset_action),
+                        enabled = savedCount > 0
+                    ) { showResetDialog = true }
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+            }
         }
     }
 }
 
+@Composable
+private fun ResetTweaksDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tweaks_reset_dialog_title)) },
+        text = { Text(stringResource(R.string.tweaks_reset_dialog_text)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.tweaks_reset_action)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
+    )
+}
+
 // ================= СПІЛЬНІ UI КОМПОНЕНТИ =================
 @Composable
-fun SettingsNavigationRow(title: String, subtitle: String, styles: InfoCardStyles, onClick: () -> Unit) {
+fun SettingsNavigationRow(
+    title: String,
+    subtitle: String,
+    styles: InfoCardStyles,
+    action: String = stringResource(R.string.common_open),
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(styles.rowCornerRadius))
             .background(styles.rowBackgroundColor)
-            .clickable { onClick() }
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -148,7 +196,7 @@ fun SettingsNavigationRow(title: String, subtitle: String, styles: InfoCardStyle
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = stringResource(R.string.common_open), fontSize = 12.sp, color = styles.accentColor, fontWeight = FontWeight.Bold)
+            Text(text = action, fontSize = 12.sp, color = if (enabled) styles.accentColor else styles.mutedTextColor, fontWeight = FontWeight.Bold)
         }
     }
 }

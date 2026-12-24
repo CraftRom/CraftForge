@@ -90,6 +90,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+    androidResources {
+        // Мови застосунку з values-* потрапляють у системні налаштування (Android 13+).
+        generateLocaleConfig = true
+    }
     buildFeatures {
         compose = true
         buildConfig = true

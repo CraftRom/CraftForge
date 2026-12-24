@@ -31,6 +31,7 @@ import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.ZramManager
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +43,7 @@ import kotlinx.coroutines.withContext
 fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
+    val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
     val scope = rememberCoroutineScope()
     val writer = rememberTweakWriter()
@@ -295,7 +296,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { selected ->
                             val previous = currentIo
                             currentIo = selected
-                            writer.write("I/O Scheduler", listOfNotNull(schedulerPath), selected, "saved_scheduler") { currentIo = previous }
+                            writer.write(resources.getString(R.string.io_scheduler_title), listOfNotNull(schedulerPath), selected, "saved_scheduler") { currentIo = previous }
                         }
                     }
 
@@ -312,7 +313,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             val previous = currentReadAhead
                             currentReadAhead = selected
                             val kb = selected.substringBefore(" ")
-                            writer.write("Read-Ahead", listOfNotNull(readAheadPath), kb, "saved_readahead") { currentReadAhead = previous }
+                            writer.write(resources.getString(R.string.io_readahead_title), listOfNotNull(readAheadPath), kb, "saved_readahead") { currentReadAhead = previous }
                         }
                     }
 
@@ -329,7 +330,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             val previous = currentNrRequests
                             currentNrRequests = selected
                             val value = selected.substringBefore(" ")
-                            writer.write("Queue Depth", listOfNotNull(nrRequestsPath), value, "saved_nr_requests") { currentNrRequests = previous }
+                            writer.write(resources.getString(R.string.io_queue_depth_title), listOfNotNull(nrRequestsPath), value, "saved_nr_requests") { currentNrRequests = previous }
                         }
                     }
 
@@ -343,7 +344,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { checked ->
                             isAddRandomEnabled = checked
                             val value = if (checked) "1" else "0"
-                            writer.write("Add Random", listOfNotNull(addRandomPath), value, "saved_add_random") { isAddRandomEnabled = !checked }
+                            writer.write(resources.getString(R.string.io_add_random_title), listOfNotNull(addRandomPath), value, "saved_add_random") { isAddRandomEnabled = !checked }
                         }
                     }
 
@@ -357,7 +358,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { checked ->
                             isIoStatsEnabled = checked
                             val value = if (checked) "1" else "0"
-                            writer.write("I/O Stats", listOfNotNull(ioStatsPath), value, "saved_iostats") { isIoStatsEnabled = !checked }
+                            writer.write(resources.getString(R.string.io_iostats_title), listOfNotNull(ioStatsPath), value, "saved_iostats") { isIoStatsEnabled = !checked }
                         }
                     }
                 }
@@ -455,7 +456,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             val previous = currentSwappiness
                             currentSwappiness = selected
                             val value = selected.substringBefore(" ")
-                            writer.write("Swappiness", listOfNotNull(swappinessPath), value, "saved_swappiness") { currentSwappiness = previous }
+                            writer.write(resources.getString(R.string.io_zram_swappiness_title), listOfNotNull(swappinessPath), value, "saved_swappiness") { currentSwappiness = previous }
                         }
                     }
 
@@ -472,7 +473,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             val previous = currentPageCluster
                             currentPageCluster = selected
                             val value = selected.substringBefore(" ")
-                            writer.write("Page Cluster", listOfNotNull(pageClusterPath), value, "saved_page_cluster") { currentPageCluster = previous }
+                            writer.write(resources.getString(R.string.io_page_cluster_title), listOfNotNull(pageClusterPath), value, "saved_page_cluster") { currentPageCluster = previous }
                         }
                     }
 
@@ -489,7 +490,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             val previous = currentVfs
                             currentVfs = selected
                             val value = selected.substringBefore(" ")
-                            writer.write("VFS Cache Pressure", listOfNotNull(vfsPath), value, "saved_vfs") { currentVfs = previous }
+                            writer.write(resources.getString(R.string.io_vfs_title), listOfNotNull(vfsPath), value, "saved_vfs") { currentVfs = previous }
                         }
                     }
                 }
@@ -508,7 +509,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { checked ->
                             isMglruEnabled = checked
                             val value = if (checked) "y" else "n"
-                            writer.write("MGLRU", listOfNotNull(mglruPath), value, "saved_mglru") { isMglruEnabled = !checked }
+                            writer.write(resources.getString(R.string.io_mglru_title), listOfNotNull(mglruPath), value, "saved_mglru") { isMglruEnabled = !checked }
                         }
                     }
 
@@ -525,7 +526,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             val previous = currentWatermark
                             currentWatermark = selected
                             val value = selected.substringBefore(" ")
-                            writer.write("Watermark Scale", listOfNotNull(watermarkPath), value, "saved_watermark_scale") { currentWatermark = previous }
+                            writer.write(resources.getString(R.string.io_watermark_title), listOfNotNull(watermarkPath), value, "saved_watermark_scale") { currentWatermark = previous }
                         }
                     }
                 }
@@ -547,7 +548,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             val previous = currentDirtyRatio
                             currentDirtyRatio = selected
                             val value = selected.substringBefore(" ")
-                            writer.write("Dirty Ratio", listOfNotNull(dirtyRatioPath), value, "saved_dirty_ratio") { currentDirtyRatio = previous }
+                            writer.write(resources.getString(R.string.io_dirty_ratio_title), listOfNotNull(dirtyRatioPath), value, "saved_dirty_ratio") { currentDirtyRatio = previous }
                         }
                     }
 
@@ -564,7 +565,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             val previous = currentDirtyBgRatio
                             currentDirtyBgRatio = selected
                             val value = selected.substringBefore(" ")
-                            writer.write("Dirty Background Ratio", listOfNotNull(dirtyBgRatioPath), value, "saved_dirty_bg_ratio") { currentDirtyBgRatio = previous }
+                            writer.write(resources.getString(R.string.io_dirty_bg_ratio_title), listOfNotNull(dirtyBgRatioPath), value, "saved_dirty_bg_ratio") { currentDirtyBgRatio = previous }
                         }
                     }
                 }

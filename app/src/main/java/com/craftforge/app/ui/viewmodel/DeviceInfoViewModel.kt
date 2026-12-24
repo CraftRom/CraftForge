@@ -8,7 +8,6 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.data.models.BatteryData
 import com.craftforge.app.data.models.RamData
@@ -17,7 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DeviceInfoViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -45,32 +44,27 @@ class DeviceInfoViewModel(application: Application) : AndroidViewModel(applicati
         BatteryData(levelPercent = 0, voltageMv = 0, batteryChargePower = 0.0, temperature = 0, isCharging = true)
     )
 
-    init {
-        startUpdates()
-    }
+    /** Опитує систему, лише поки корутина активна, тобто поки екран видно. */
+    suspend fun observe() = withContext(Dispatchers.Default) {
+        var nextRamAt = 0L
+        var nextStorageAt = 0L
+        var nextBatteryAt = 0L
 
-    private fun startUpdates() {
-        viewModelScope.launch(Dispatchers.Default) {
-            var nextRamAt = 0L
-            var nextStorageAt = 0L
-            var nextBatteryAt = 0L
-
-            while (isActive) {
-                val now = SystemClock.elapsedRealtime()
-                if (now >= nextRamAt) {
-                    updateRam()
-                    nextRamAt = now + ramIntervalMs
-                }
-                if (now >= nextStorageAt) {
-                    updateStorage()
-                    nextStorageAt = now + storageIntervalMs
-                }
-                if (now >= nextBatteryAt) {
-                    updateBattery()
-                    nextBatteryAt = now + batteryIntervalMs
-                }
-                delay(loopDelayMs)
+        while (isActive) {
+            val now = SystemClock.elapsedRealtime()
+            if (now >= nextRamAt) {
+                updateRam()
+                nextRamAt = now + ramIntervalMs
             }
+            if (now >= nextStorageAt) {
+                updateStorage()
+                nextStorageAt = now + storageIntervalMs
+            }
+            if (now >= nextBatteryAt) {
+                updateBattery()
+                nextBatteryAt = now + batteryIntervalMs
+            }
+            delay(loopDelayMs)
         }
     }
 

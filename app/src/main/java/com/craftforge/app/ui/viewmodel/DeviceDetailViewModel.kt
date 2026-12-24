@@ -2,10 +2,12 @@ package com.craftforge.app.ui.viewmodel
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
+import com.craftforge.app.R
 import com.craftforge.app.data.DeviceInfoItem
 import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.data.DeviceInfoSection
@@ -14,14 +16,15 @@ import com.craftforge.app.data.StaticDeviceInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 class DeviceDetailViewModel(context: Context) : ViewModel() {
 
-    private val provider = DeviceInfoProvider(context)
-    private var isUpdating = false
+    private val appContext = context.applicationContext
+    private var provider = DeviceInfoProvider(appContext)
+    private var loadedLanguages: String? = null
     private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 2_200L else 1_200L
 
     val headData = mutableStateOf<List<DeviceInfoItem>>(emptyList())
@@ -41,90 +44,94 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private val coreHistoryMap = mutableMapOf<Int, MutableList<Float>>()
     private var maxObservedFreq = 1f
 
-    fun loadData() {
-        if (isUpdating) return
-        isUpdating = true
-
-        viewModelScope.launch(Dispatchers.IO) {
+    /**
+     * Оновлює дані, лише поки корутина активна (екран видно). Підписи беруться з ресурсів, тому
+     * після зміни мови застосунку статична частина збирається наново.
+     */
+    suspend fun observe() = withContext(Dispatchers.IO) {
+        val languages = appContext.resources.configuration.locales.toLanguageTags()
+        if (staticInfoCache == null || languages != loadedLanguages) {
             runCatching {
+                provider = DeviceInfoProvider(appContext)
                 provider.warmUpBackgroundCaches()
                 val staticInfo = provider.getStaticDeviceInfo()
-                staticInfoCache = staticInfo
                 initializeStaticData(staticInfo)
-            }
+                staticInfoCache = staticInfo
+                loadedLanguages = languages
+            }.onFailure { Log.e(TAG, "Unable to read device info", it) }
+        }
 
-            while (isActive) {
-                val loopStartedAt = SystemClock.elapsedRealtime()
-                runCatching {
-                    staticInfoCache?.let { staticInfo ->
-                        updateDynamicData(staticInfo, provider.getDynamicDeviceInfo())
-                    }
+        while (isActive) {
+            val loopStartedAt = SystemClock.elapsedRealtime()
+            runCatching {
+                staticInfoCache?.let { staticInfo ->
+                    updateDynamicData(staticInfo, provider.getDynamicDeviceInfo())
                 }
-                val spent = SystemClock.elapsedRealtime() - loopStartedAt
-                delay((refreshIntervalMs - spent).coerceAtLeast(400L))
-            }
+            }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
+            val spent = SystemClock.elapsedRealtime() - loopStartedAt
+            delay((refreshIntervalMs - spent).coerceAtLeast(400L))
         }
     }
 
     private fun initializeStaticData(info: StaticDeviceInfo) {
         headData.value = listOf(
-            item("Device", info.deviceName),
-            item("Model", info.model),
-            item("Manufacturer", info.manufacturer),
-            item("Brand", info.brand),
-            item("Codename", info.deviceCodename)
+            item(R.string.info_device, info.deviceName),
+            item(R.string.info_model, info.model),
+            item(R.string.info_manufacturer, info.manufacturer),
+            item(R.string.info_brand, info.brand),
+            item(R.string.info_codename, info.deviceCodename)
         )
 
         systemData.value = listOf(
             section(
-                "Android & ROM",
-                item("Android Version", info.androidVersion),
-                item("API Level", info.apiLevel.toString()),
-                item("ROM / UI", info.miuiVersion),
-                item("ROM Family", info.romFamily),
-                item("ROM Version", info.romVersion),
-                item("ROM Type", info.romType),
-                item("Security Patch", info.securityPatch),
-                item("Language", info.language),
-                item("Timezone", info.timezone)
+                R.string.info_sec_rom,
+                item(R.string.info_android_version, info.androidVersion),
+                item(R.string.info_api_level, info.apiLevel.toString()),
+                item(R.string.info_rom, info.miuiVersion),
+                item(R.string.info_rom_family, info.romFamily),
+                item(R.string.info_rom_version, info.romVersion),
+                item(R.string.info_rom_type, info.romType),
+                item(R.string.info_security_patch, info.securityPatch),
+                item(R.string.info_language, info.language),
+                item(R.string.info_timezone, info.timezone)
             ),
             section(
-                "Build & ABI",
-                item("Build ID", info.buildId),
-                item("Build Type", info.buildType),
-                item("Build Fingerprint", info.buildFingerprint),
-                item("Supported ABIs", info.supportedAbis.joinToString(", ").ifEmpty { "Unknown" })
+                R.string.info_sec_build,
+                item(R.string.info_build_id, info.buildId),
+                item(R.string.info_build_type, info.buildType),
+                item(R.string.info_build_fingerprint, info.buildFingerprint),
+                item(R.string.info_abis, info.supportedAbis.joinToString(", ").ifEmpty { str(R.string.common_unknown) })
             ),
             section(
-                "Kernel / Treble / Images",
-                item("Kernel Version", info.kernelVersion ?: "Unknown"),
-                item("GKI", info.gkiStatus),
-                item("GKI Evidence", info.gkiEvidence),
-                item("GSI", info.gsiStatus),
-                item("GSI Evidence", info.gsiEvidence),
-                item("Project Treble", yesNo(info.isTrebleSupported, "Supported", "Not Supported")),
-                item("System-As-Root", yesNo(info.isSystemAsRoot)),
+                R.string.info_sec_kernel,
+                item(R.string.info_kernel_version, info.kernelVersion ?: str(R.string.common_unknown)),
+                item(R.string.info_gki, info.gkiStatus),
+                item(R.string.info_gki_evidence, info.gkiEvidence),
+                item(R.string.info_gsi, info.gsiStatus),
+                item(R.string.info_gsi_evidence, info.gsiEvidence),
+                item(R.string.info_treble, yesNo(info.isTrebleSupported, R.string.common_supported, R.string.common_not_supported)),
+                item(R.string.info_sar, yesNo(info.isSystemAsRoot)),
                 item(
-                    "Dynamic Partitions",
+                    R.string.info_dynamic_partitions,
                     when {
-                        info.isRetrofitDynamicPartitions -> "Retrofit"
-                        info.isDynamicPartitions -> "Native"
-                        else -> "Legacy"
+                        info.isRetrofitDynamicPartitions -> str(R.string.value_partitions_retrofit)
+                        info.isDynamicPartitions -> str(R.string.value_partitions_native)
+                        else -> str(R.string.value_partitions_legacy)
                     }
                 ),
-                item("Seamless Updates (A/B)", yesNo(info.isSeamlessUpdateSupported, "Supported", "Not Supported")),
-                item("Virtual A/B", info.virtualAbStatus)
+                item(R.string.info_seamless, yesNo(info.isSeamlessUpdateSupported, R.string.common_supported, R.string.common_not_supported)),
+                item(R.string.info_virtual_ab, info.virtualAbStatus)
             ),
             section(
-                "Security & DRM",
-                item("Root Access", yesNo(info.isRooted, "Granted", "None")),
-                item("Root Manager", info.rootStatus),
-                item("Widevine Vendor", info.widevineVendor),
-                item("Widevine Version", info.widevineVersion),
-                item("Widevine Level", info.widevineSecurityLevel),
-                item("Max HDCP", info.widevineMaxHdcp),
-                item("DRM Description", info.widevineDescription),
-                item("DRM Algorithms", info.widevineAlgorithms)
+                R.string.info_sec_security,
+                item(R.string.info_root_access, yesNo(info.isRooted, R.string.value_root_granted, R.string.common_none)),
+                item(R.string.info_root_manager, info.rootStatus),
+                item(R.string.info_widevine_vendor, info.widevineVendor),
+                item(R.string.info_widevine_version, info.widevineVersion),
+                item(R.string.info_widevine_level, info.widevineSecurityLevel),
+                item(R.string.info_max_hdcp, info.widevineMaxHdcp),
+                item(R.string.info_drm_description, info.widevineDescription),
+                item(R.string.info_drm_algorithms, info.widevineAlgorithms)
             )
         )
 
@@ -156,139 +163,143 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         val chargePowerText = if (dynamic.isCharging && dynamic.batteryPowerWatts > 0.0) {
             "${"%.1f".format(dynamic.batteryPowerWatts)} W"
         } else {
-            "Not Charging"
+            str(R.string.value_battery_not_charging)
         }
-        val cycleText = dynamic.batteryCycleCount.takeIf { it > 0 }?.toString() ?: "Unknown / Not Supported"
+        val cycleText = dynamic.batteryCycleCount.takeIf { it > 0 }?.toString() ?: str(R.string.common_unknown_or_unsupported)
         val timeRemainingText = formatChargeTime(dynamic.chargeTimeRemainingMs)
         val uptimeFormat = formatDuration(dynamic.systemUptimeMs)
 
         cpuGpuData.value = listOf(
             section(
-                "Chipset & CPU",
-                item("SoC Manufacturer", static.socManufacturer),
-                item("SoC Model", static.socModel),
-                item("Hardware SKU", static.hardwareSku),
-                item("ODM SKU", static.odmSku),
-                item("Board", static.board ?: "Unknown"),
-                item("Hardware", static.hardware ?: "Unknown"),
-                item("CPU Architecture", static.cpuArchitecture),
-                item("CPU Cores", static.cpuCoreCount.toString()),
-                item("Max Frequencies", static.cpuMaxFrequencies.joinToString(", ") { "$it MHz" }.ifEmpty { "Unknown" })
+                R.string.info_sec_cpu,
+                item(R.string.info_soc_manufacturer, static.socManufacturer),
+                item(R.string.info_soc_model, static.socModel),
+                item(R.string.info_hardware_sku, static.hardwareSku),
+                item(R.string.info_odm_sku, static.odmSku),
+                item(R.string.info_board, static.board ?: str(R.string.common_unknown)),
+                item(R.string.info_hardware, static.hardware ?: str(R.string.common_unknown)),
+                item(R.string.info_cpu_arch, static.cpuArchitecture),
+                item(R.string.info_cpu_cores, static.cpuCoreCount.toString()),
+                item(R.string.info_max_freqs, static.cpuMaxFrequencies.joinToString(", ") { "$it MHz" }.ifEmpty { str(R.string.common_unknown) })
             ),
             section(
-                "Live CPU",
-                item("CPU Governor", dynamic.cpuGovernor ?: "Unknown"),
-                item("Current Frequencies", dynamic.cpuFrequencies.joinToString(", ") { "$it MHz" }.ifEmpty { "Unavailable" }),
-                item("CPU Temperature", dynamic.cpuTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: "Unknown"),
-                item("Thermal Status", dynamic.thermalThrottlingStatus)
+                R.string.info_sec_live_cpu,
+                item(R.string.info_cpu_governor, dynamic.cpuGovernor ?: str(R.string.common_unknown)),
+                item(R.string.info_current_freqs, dynamic.cpuFrequencies.joinToString(", ") { "$it MHz" }.ifEmpty { str(R.string.common_unavailable) }),
+                item(R.string.info_cpu_temp, dynamic.cpuTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.common_unknown)),
+                item(R.string.info_thermal_status, dynamic.thermalThrottlingStatus)
             ),
             section(
-                "GPU",
-                item("GPU Renderer", static.gpuRenderer),
-                item("GPU Vendor", static.gpuVendor),
-                item("OpenGL Version", static.gpuOpenGlVersion),
-                item("Vulkan Version", static.gpuVulkanVersion ?: "Not Supported")
+                R.string.info_sec_gpu,
+                item(R.string.info_gpu_renderer, static.gpuRenderer),
+                item(R.string.info_gpu_vendor, static.gpuVendor),
+                item(R.string.info_opengl, static.gpuOpenGlVersion),
+                item(R.string.info_vulkan, static.gpuVulkanVersion ?: str(R.string.common_not_supported))
             )
         )
 
         memoryData.value = listOf(
             section(
-                "RAM",
-                item("RAM Total", formatMb(static.ramTotalMb)),
-                item("RAM Used", formatMb(dynamic.ramUsedMb)),
-                item("RAM Free", formatMb(dynamic.ramFreeMb)),
-                item("RAM Usage", "$ramUsedPercent%"),
-                item("Java Heap (Dalvik)", "${static.dalvikHeapSizeMb} MB"),
-                item("Low RAM Device", yesNo(static.isLowRamDevice))
+                R.string.info_sec_ram,
+                item(R.string.info_ram_total, formatMb(static.ramTotalMb)),
+                item(R.string.info_ram_used, formatMb(dynamic.ramUsedMb)),
+                item(R.string.info_ram_free, formatMb(dynamic.ramFreeMb)),
+                item(R.string.info_ram_usage, "$ramUsedPercent%"),
+                item(R.string.info_java_heap, "${static.dalvikHeapSizeMb} MB"),
+                item(R.string.info_low_ram, yesNo(static.isLowRamDevice))
             ),
             section(
-                "Storage",
-                item("Internal Storage Total", "${static.internalTotalGb} GB"),
-                item("Internal Storage Used", "$storageUsedGb GB"),
-                item("Internal Storage Free", "${dynamic.internalFreeGb} GB"),
-                item("Storage Usage", "$storageUsedPercent%")
+                R.string.info_sec_storage,
+                item(R.string.info_storage_total, "${static.internalTotalGb} GB"),
+                item(R.string.info_storage_used, "$storageUsedGb GB"),
+                item(R.string.info_storage_free, "${dynamic.internalFreeGb} GB"),
+                item(R.string.info_storage_usage, "$storageUsedPercent%")
             )
         )
 
         displayCameraData.value = listOf(
             section(
-                "Display",
-                item("Resolution", static.displayResolution),
-                item("Refresh Rate", "${dynamic.displayRefreshRate} Hz"),
-                item("Pixel Density", "${static.displayDensityDpi} DPI"),
-                item("HDR", yesNo(static.isHdrSupported)),
-                item("Wide Color Gamut", yesNo(static.isWideColorGamutSupported, "Supported", "Standard")),
-                item("Multitouch", static.displayMultitouch)
+                R.string.info_sec_display,
+                item(R.string.info_resolution, static.displayResolution),
+                item(R.string.info_refresh_rate, "${dynamic.displayRefreshRate} Hz"),
+                item(R.string.info_density, "${static.displayDensityDpi} DPI"),
+                item(R.string.info_hdr, yesNo(static.isHdrSupported)),
+                item(R.string.info_wcg, yesNo(static.isWideColorGamutSupported, R.string.common_supported, R.string.value_wcg_standard)),
+                item(R.string.info_multitouch, static.displayMultitouch)
             ),
             section(
-                "Camera",
-                item("Rear Camera", static.rearCameraMegapixels),
-                item("Front Camera", static.frontCameraMegapixels),
-                item("Camera Hardware Level", static.cameraHardwareLevel),
-                item("Concurrent Cameras", yesNo(static.isConcurrentCameraSupported, "Supported", "Not Supported"))
+                R.string.info_sec_camera,
+                item(R.string.info_rear_camera, static.rearCameraMegapixels),
+                item(R.string.info_front_camera, static.frontCameraMegapixels),
+                item(R.string.info_camera_level, static.cameraHardwareLevel),
+                item(R.string.info_concurrent_cameras, yesNo(static.isConcurrentCameraSupported, R.string.common_supported, R.string.common_not_supported))
             )
         )
 
         connectivityData.value = listOf(
             section(
-                "Telephony",
-                item("SIM Supported", yesNo(static.simSupported)),
-                item("Active SIM Slots", static.activeSimCount.toString()),
-                item("eSIM Support", yesNo(static.isEsimSupported)),
-                item("Network Operator", dynamic.networkOperator ?: "None"),
-                item("Data Network Type", dynamic.networkType ?: "Unknown")
+                R.string.info_sec_telephony,
+                item(R.string.info_sim, yesNo(static.simSupported)),
+                item(R.string.info_sim_slots, static.activeSimCount.toString()),
+                item(R.string.info_esim, yesNo(static.isEsimSupported)),
+                item(R.string.info_operator, dynamic.networkOperator ?: str(R.string.common_none)),
+                item(R.string.info_data_network, dynamic.networkType ?: str(R.string.common_unknown))
             ),
             section(
-                "Network",
-                item("IPv4 Address", dynamic.ipv4Address),
-                item("IPv6 Address", dynamic.ipv6Address),
-                item("Wi‑Fi Supported", yesNo(static.isWifiSupported)),
-                item("Wi‑Fi Standard", dynamic.wifiStandard ?: "Unknown"),
-                item("Wi‑Fi Link Speed", dynamic.wifiLinkSpeedMbps?.let { "$it Mbps" } ?: "Unknown")
+                R.string.info_sec_network,
+                item(R.string.info_ipv4, dynamic.ipv4Address),
+                item(R.string.info_ipv6, dynamic.ipv6Address),
+                item(R.string.info_wifi, yesNo(static.isWifiSupported)),
+                item(R.string.info_wifi_standard, dynamic.wifiStandard ?: str(R.string.common_unknown)),
+                item(R.string.info_wifi_speed, dynamic.wifiLinkSpeedMbps?.let { "$it Mbps" } ?: str(R.string.common_unknown))
             ),
             section(
-                "Wireless & Sensors",
-                item("Bluetooth Supported", yesNo(static.isBluetoothSupported)),
-                item("Bluetooth Version", static.bluetoothVersion ?: "Unknown"),
-                item("NFC Supported", yesNo(static.isNfcSupported)),
-                item("UWB", yesNo(static.isUwbSupported)),
-                item("Fingerprint Sensor", yesNo(static.hasFingerprintSensor, "Present", "Absent")),
-                item("Total Sensors", static.sensorCount.toString())
+                R.string.info_sec_wireless,
+                item(R.string.info_bluetooth, yesNo(static.isBluetoothSupported)),
+                item(R.string.info_bluetooth_version, static.bluetoothVersion ?: str(R.string.common_unknown)),
+                item(R.string.info_nfc, yesNo(static.isNfcSupported)),
+                item(R.string.info_uwb, yesNo(static.isUwbSupported)),
+                item(R.string.info_fingerprint, yesNo(static.hasFingerprintSensor, R.string.value_present, R.string.value_absent)),
+                item(R.string.info_sensors, static.sensorCount.toString())
             )
         )
 
         batteryDetailsData.value = listOf(
             section(
-                "Battery State",
-                item("Battery Level", "${dynamic.batteryPercent}%"),
-                item("Battery Status", dynamic.batteryStatus),
-                item("Power Source", dynamic.chargingSource),
-                item("Fast Charging", yesNo(dynamic.isFastCharging)),
-                item("Time to Full", timeRemainingText)
+                R.string.info_sec_battery_state,
+                item(R.string.info_battery_level, "${dynamic.batteryPercent}%"),
+                item(R.string.info_battery_status, dynamic.batteryStatus),
+                item(R.string.info_power_source, dynamic.chargingSource),
+                item(R.string.info_fast_charging, yesNo(dynamic.isFastCharging)),
+                item(R.string.info_time_to_full, timeRemainingText)
             ),
             section(
-                "Battery Health",
-                item("Health", dynamic.batteryHealth),
-                item("Technology", dynamic.batteryTechnology),
-                item("Temperature", if (dynamic.batteryTemperatureC >= 0f) "${"%.1f".format(dynamic.batteryTemperatureC)}°C" else "Unknown"),
-                item("Voltage", if (dynamic.batteryVoltageMv > 0) "${dynamic.batteryVoltageMv} mV" else "Unknown"),
-                item("Current", if (dynamic.batteryCurrentMa > 0) "${dynamic.batteryCurrentMa} mA" else "Unknown"),
-                item("Charging Power", chargePowerText),
-                item("Cycle Count", cycleText)
+                R.string.info_sec_battery_health,
+                item(R.string.info_health, dynamic.batteryHealth),
+                item(R.string.info_technology, dynamic.batteryTechnology),
+                item(R.string.info_temperature, if (dynamic.batteryTemperatureC >= 0f) "${"%.1f".format(dynamic.batteryTemperatureC)}°C" else str(R.string.common_unknown)),
+                item(R.string.info_voltage, if (dynamic.batteryVoltageMv > 0) "${dynamic.batteryVoltageMv} mV" else str(R.string.common_unknown)),
+                item(R.string.info_current, if (dynamic.batteryCurrentMa > 0) "${dynamic.batteryCurrentMa} mA" else str(R.string.common_unknown)),
+                item(R.string.info_charging_power, chargePowerText),
+                item(R.string.info_cycles, cycleText)
             ),
             section(
-                "Runtime",
-                item("System Uptime", uptimeFormat)
+                R.string.info_sec_runtime,
+                item(R.string.info_uptime, uptimeFormat)
             )
         )
     }
 
-    private fun section(title: String, vararg items: DeviceInfoItem) =
-        DeviceInfoSection(title = title, items = items.filter { it.value.isNotBlank() })
+    private fun str(@StringRes id: Int, vararg args: Any): String = appContext.getString(id, *args)
 
-    private fun item(label: String, value: String) = DeviceInfoItem(label, value.ifBlank { "Unknown" })
+    private fun section(@StringRes title: Int, vararg items: DeviceInfoItem) =
+        DeviceInfoSection(title = str(title), items = items.filter { it.value.isNotBlank() })
 
-    private fun yesNo(value: Boolean, yes: String = "Yes", no: String = "No") = if (value) yes else no
+    private fun item(@StringRes label: Int, value: String) =
+        DeviceInfoItem(str(label), value.ifBlank { str(R.string.common_unknown) })
+
+    private fun yesNo(value: Boolean, @StringRes yes: Int = R.string.common_yes, @StringRes no: Int = R.string.common_no) =
+        str(if (value) yes else no)
 
     private fun formatMb(value: Long): String = "${value} MB"
 
@@ -296,21 +307,23 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         if (total > 0) ((used.toDouble() / total.toDouble()) * 100.0).roundToInt() else 0
 
     private fun formatChargeTime(valueMs: Long): String {
-        if (valueMs <= 0L) return "Unknown"
+        if (valueMs <= 0L) return str(R.string.common_unknown)
         val totalMinutes = TimeUnit.MILLISECONDS.toMinutes(valueMs)
         val hours = totalMinutes / 60
         val minutes = totalMinutes % 60
-        return if (hours > 0) "${hours}h ${minutes}m" else "${minutes} min"
+        return if (hours > 0) str(R.string.value_duration_hours, hours, minutes) else str(R.string.value_duration_minutes, minutes)
     }
 
     private fun formatDuration(valueMs: Long): String {
         val hours = TimeUnit.MILLISECONDS.toHours(valueMs)
         val minutes = TimeUnit.MILLISECONDS.toMinutes(valueMs) % 60
         val seconds = TimeUnit.MILLISECONDS.toSeconds(valueMs) % 60
-        return "%02dh %02dm %02ds".format(hours, minutes, seconds)
+        return str(R.string.value_uptime, hours, minutes, seconds)
     }
 
     companion object {
+        private const val TAG = "DeviceDetailViewModel"
+
         fun provideFactory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

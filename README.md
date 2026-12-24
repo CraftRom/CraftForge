@@ -71,6 +71,10 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 Repository secrets: `SIGNING_KEY` (base64 keystore), `KEY_STORE_PASSWORD`, `ALIAS`, `KEY_PASSWORD`; optional `TG_BOT_TOKEN`, `TG_CHAT_ID`, `TG_CHAT_THREAD_ID`.
 
+## 🌍 Localization
+
+The app ships in English (`res/values`) and Ukrainian (`res/values-uk`). To add a language, translate `strings.xml` into `res/values-<lang>`; it then appears in Android's per-app language settings. In option labels such as `60 (Balanced)` keep the part before the bracket: it is the value written to the kernel.
+
 ## 🤝 Contributing
 
 Contributions, issues, and feature requests are welcome! Feel free to check the [issues page](#).

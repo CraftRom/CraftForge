@@ -19,7 +19,7 @@ class MainActivity : BaseActivity() {
     ) { results ->
         val deniedCount = results.values.count { !it }
         if (deniedCount > 0) {
-            Toast.makeText(this, "Some functions may be limited without permissions", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.permission_some_denied, Toast.LENGTH_SHORT).show()
         }
     }
 
