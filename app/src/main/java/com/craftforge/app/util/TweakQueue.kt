@@ -2,7 +2,6 @@ package com.craftforge.app.util
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -13,5 +12,24 @@ import kotlinx.coroutines.withContext
 object TweakQueue {
     private val order = Mutex()
 
-    suspend fun <T> run(action: suspend () -> T): T = order.withLock { withContext(Dispatchers.IO) { action() } }
+    /**
+     * Місце в черзі займаємо в потоці того, хто викликав, а звільняємо одразу після запису: інакше
+     * служба чекала б, доки головний потік дійде до відповіді.
+     */
+    suspend fun <T> run(action: suspend () -> T): T {
+        order.lock()
+        var started = false
+        try {
+            return withContext(Dispatchers.IO) {
+                started = true
+                try {
+                    action()
+                } finally {
+                    order.unlock()
+                }
+            }
+        } finally {
+            if (!started) order.unlock()
+        }
+    }
 }
