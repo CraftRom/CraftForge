@@ -3,7 +3,9 @@ package com.craftforge.app.data
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.usage.StorageStatsManager
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -20,10 +22,9 @@ import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
-import android.os.Environment
 import android.os.PowerManager
-import android.os.StatFs
 import android.os.SystemClock
+import android.os.storage.StorageManager
 import android.provider.Settings
 import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
@@ -33,8 +34,8 @@ import androidx.annotation.StringRes
 import com.craftforge.app.R
 import com.craftforge.app.data.models.BatteryData
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.SystemProps
 import java.io.File
-import java.lang.reflect.Method
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.NetworkInterface
@@ -42,7 +43,6 @@ import java.util.Collections
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // ================= DATA CLASSES =================
@@ -215,6 +215,9 @@ private data class CpuRuntimeSnapshot(
     val thermalStatus: String
 )
 
+/** Обсяг накопичувача система й виробники рахують десятковими гігабайтами. */
+const val BYTES_IN_GB = 1_000_000_000L
+
 class DeviceInfoProvider(context: Context) {
     private val appContext = context.applicationContext
     private val unknown = str(R.string.common_unknown)
@@ -233,13 +236,6 @@ class DeviceInfoProvider(context: Context) {
 
     private val systemPropertyCache = mutableMapOf<String, String>()
     private val readableNodeCache = mutableMapOf<String, String?>()
-    private val systemPropertiesGetMethod: Method? by lazy(LazyThreadSafetyMode.NONE) {
-        runCatching {
-            Class.forName("android.os.SystemProperties")
-                .getMethod("get", String::class.java, String::class.java)
-        }.getOrNull()
-    }
-
     private val isDeviceRooted: Boolean by lazy(LazyThreadSafetyMode.NONE) { RootManager.hasRoot() }
     private val rootManagerNameCache: String by lazy(LazyThreadSafetyMode.NONE) { detectRootManagerName() }
     private val widevineInfoCache: WidevineInfo by lazy(LazyThreadSafetyMode.NONE) { readWidevineInfo() }
@@ -452,9 +448,8 @@ class DeviceInfoProvider(context: Context) {
             ?.takeIf { it != Int.MIN_VALUE }
             ?.let { it / 10f }
         val batteryTechnology = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnknown()
-        val batteryCurrentMa = getBatteryCurrentMa(batteryManager)
-
         val batteryStatusRaw = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val batteryCurrentMa = getBatteryCurrentMa(batteryManager, batteryStatusRaw == BatteryManager.BATTERY_STATUS_FULL)
         val isCharging = batteryStatusRaw == BatteryManager.BATTERY_STATUS_CHARGING ||
             batteryStatusRaw == BatteryManager.BATTERY_STATUS_FULL
 
@@ -670,7 +665,7 @@ class DeviceInfoProvider(context: Context) {
             ?: getSystemProperty("ro.board.first_api_level").toIntOrNull()
 
         if (kernelVersion.contains("gki")) evidence += "/proc/version contains gki"
-        if (Regex("android(12|13|14|15|16)-").containsMatchIn(kernelVersion)) {
+        if (DeviceFacts.isAndroidCommonKernel(kernelVersion)) {
             evidence += "/proc/version matches android common kernel pattern"
         }
         if (cmdline.contains("androidboot.hardware") && cmdline.contains("bootconfig")) {
@@ -991,10 +986,10 @@ class DeviceInfoProvider(context: Context) {
 
     // ================= DYNAMIC SYSFS READERS =================
 
-    private fun getBatteryCurrentMa(batteryManager: BatteryManager): Int {
+    private fun getBatteryCurrentMa(batteryManager: BatteryManager, isFull: Boolean): Int {
         val microAmps = batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         if (microAmps != Long.MIN_VALUE && microAmps != 0L) {
-            return (abs(microAmps) / 1000L).toInt()
+            return DeviceFacts.currentMa(microAmps, isFull)
         }
 
         val paths = listOf(
@@ -1008,8 +1003,7 @@ class DeviceInfoProvider(context: Context) {
         val content = readCachedNode("battery_current", paths, sysfsBatteryCurrentDenied)
         if (content != null) {
             val rawValue = content.toLongOrNull() ?: return 0
-            val absValue = abs(rawValue)
-            return if (absValue > 10_000L) (absValue / 1000L).toInt() else absValue.toInt()
+            return DeviceFacts.currentMa(rawValue, isFull)
         }
         sysfsBatteryCurrentDenied = true
         return 0
@@ -1158,12 +1152,16 @@ class DeviceInfoProvider(context: Context) {
         return memoryInfo.availMem / (1024 * 1024)
     }
 
-    private fun getInternalFreeGb(): Long = runCatching {
-        val statFs = StatFs(Environment.getDataDirectory().path)
-        statFs.availableBytes / (1024 * 1024 * 1024)
-    }.getOrElse {
-        File(appContext.filesDir.absolutePath).freeSpace / (1024 * 1024 * 1024)
-    }
+    private fun getInternalFreeGb(): Long = getStorageBytes().second / BYTES_IN_GB
+
+    /**
+     * Повний і вільний обсяг накопичувача. Розділ /data менший за саму пам'ять, тож увесь обсяг,
+     * як у системних налаштуваннях, знає лише ця служба.
+     */
+    fun getStorageBytes(): Pair<Long, Long> = runCatching {
+        val stats = appContext.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+        stats.getTotalBytes(StorageManager.UUID_DEFAULT) to stats.getFreeBytes(StorageManager.UUID_DEFAULT)
+    }.getOrElse { appContext.filesDir.totalSpace to appContext.filesDir.freeSpace }
 
     private fun getNetworkOperatorName(): String? = runCatching {
         telephonyManager.networkOperatorName?.takeIf(String::isNotBlank)
@@ -1313,43 +1311,21 @@ class DeviceInfoProvider(context: Context) {
         }
     }
 
-    private fun firstNonBlankProp(vararg keys: String): String =
-        keys.asSequence().map { getSystemProperty(it) }.firstOrNull { it.isNotBlank() }.orEmpty()
-
-    private fun getGpuInfo(): Triple<String, String, String> = runCatching {
-        val glEsVersion = activityManager.deviceConfigurationInfo?.glEsVersion.orUnknown()
-        val renderer = firstNonBlankProp(
-            "ro.hardware.egl",
-            "ro.hardware.vulkan",
-            "ro.board.platform"
-        ).ifBlank { unknown }
-        val vendor = when {
-            renderer.contains("adreno", ignoreCase = true) -> "Qualcomm"
-            renderer.contains("mali", ignoreCase = true) -> "ARM"
-            renderer.contains("powervr", ignoreCase = true) -> "Imagination"
-            renderer.contains("xclipse", ignoreCase = true) -> "Samsung / AMD"
-            renderer.contains("immortalis", ignoreCase = true) -> "ARM"
-            renderer.contains("tegra", ignoreCase = true) -> "NVIDIA"
-            else -> detectGpuVendorFromProperties()
+    private fun getGpuInfo(): Triple<String, String, String> {
+        val driver = runCatching { GlInfoReader.read() }.getOrNull()
+        if (driver != null) {
+            return Triple(
+                driver.renderer,
+                DeviceFacts.gpuVendor("${driver.renderer} ${driver.vendor}") ?: driver.vendor.orUnknown(),
+                driver.version.orUnknown()
+            )
         }
-        Triple(renderer, vendor, glEsVersion)
-    }.getOrElse {
-        Triple(unknown, unknown, unknown)
-    }
-
-    private fun detectGpuVendorFromProperties(): String {
-        val props = listOf(
-            getSystemProperty("ro.hardware.egl"),
-            getSystemProperty("ro.hardware.vulkan"),
-            getSystemProperty("ro.board.platform")
-        ).joinToString(" ").lowercase(Locale.ROOT)
-        return when {
-            "adreno" in props || "qcom" in props || "sm8" in props || "sdm" in props -> "Qualcomm"
-            "mali" in props || "kirin" in props || "exynos" in props || "mt" in props -> "ARM"
-            "powervr" in props -> "Imagination"
-            "xclipse" in props -> "Samsung / AMD"
-            else -> unknown
-        }
+        val names = listOf("ro.hardware.egl", "ro.hardware.vulkan", "ro.board.platform").map { getSystemProperty(it) }
+        return Triple(
+            names.firstOrNull { it.isNotBlank() }.orUnknown(),
+            DeviceFacts.gpuVendor(names.joinToString(" ")) ?: unknown,
+            runCatching { activityManager.deviceConfigurationInfo?.glEsVersion }.getOrNull().orUnknown()
+        )
     }
 
     private fun getVulkanVersion(): String? = runCatching {
@@ -1385,12 +1361,7 @@ class DeviceInfoProvider(context: Context) {
 
     private fun getDisplayDensityDpi(): Int = appContext.resources.displayMetrics.densityDpi
 
-    private fun getInternalTotalGb(): Long = runCatching {
-        val statFs = StatFs(Environment.getDataDirectory().path)
-        statFs.totalBytes / (1024 * 1024 * 1024)
-    }.getOrElse {
-        File(appContext.filesDir.absolutePath).totalSpace / (1024 * 1024 * 1024)
-    }
+    private fun getInternalTotalGb(): Long = getStorageBytes().first / BYTES_IN_GB
 
     private fun isSimSupported(): Boolean = runCatching {
         telephonyManager.phoneType != TelephonyManager.PHONE_TYPE_NONE ||
@@ -1401,6 +1372,11 @@ class DeviceInfoProvider(context: Context) {
         val bluetoothManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         when {
             bluetoothManager.adapter == null -> str(R.string.common_not_supported)
+            // Точної версії Android не повідомляє, але можливості контролера задають її нижню межу.
+            // Вимкнений адаптер можливостей не розкриває, тоді лишається загальна відповідь.
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                bluetoothManager.adapter.isLeAudioSupported == BluetoothStatusCodes.FEATURE_SUPPORTED -> "5.2+ (LE Audio)"
+            bluetoothManager.adapter.isLe2MPhySupported -> "5.0+"
             packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) -> "BLE / 4.0+"
             packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH) -> "Classic"
             else -> unknown
@@ -1455,12 +1431,9 @@ class DeviceInfoProvider(context: Context) {
         return System.getProperty("os.version").orUnknown()
     }
 
-    @SuppressLint("PrivateApi")
     private fun getSystemProperty(key: String, def: String = ""): String {
         systemPropertyCache[key]?.let { return if (it.isEmpty()) def else it }
-        val value = runCatching {
-            systemPropertiesGetMethod?.invoke(null, key, "") as? String
-        }.getOrNull().orEmpty().trim()
+        val value = SystemProps.get(key)
         systemPropertyCache[key] = value
         return if (value.isEmpty()) def else value
     }

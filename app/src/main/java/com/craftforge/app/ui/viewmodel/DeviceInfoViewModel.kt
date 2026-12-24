@@ -4,10 +4,9 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
-import android.os.Environment
-import android.os.StatFs
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
+import com.craftforge.app.data.BYTES_IN_GB
 import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.data.models.BatteryData
 import com.craftforge.app.data.models.RamData
@@ -95,16 +94,16 @@ class DeviceInfoViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun updateStorage() {
-        val stat = StatFs(Environment.getDataDirectory().path)
-        val total = stat.totalBytes.toDouble()
-        val free = stat.availableBytes.toDouble()
+        val (totalBytes, freeBytes) = provider.getStorageBytes()
+        val total = totalBytes.toDouble()
+        val free = freeBytes.toDouble()
         val used = total - free
         val usedPercent = if (total > 0) ((used / total) * 100).toInt() else 0
 
         storageData.value = StorageData(
             usedPercent = usedPercent,
-            freeGb = free / 1_073_741_824.0,
-            totalGb = total / 1_073_741_824.0
+            freeGb = free / BYTES_IN_GB,
+            totalGb = total / BYTES_IN_GB
         )
     }
 

@@ -21,9 +21,61 @@ class DeviceFactsTest {
         assertEquals("OxygenOS", rom("ro.build.version.oplusrom" to "V14", "ro.oxygen.version" to "14")?.name)
         assertEquals("crDroid", rom("ro.lineage.version" to "21", "ro.crdroid.version" to "10")?.name)
         assertEquals("MagicOS", rom("ro.build.magic_api_level" to "35", "ro.build.version.emui" to "x")?.name)
-        assertEquals("OriginOS", rom("ro.vivo.os.version" to "5", "ro.vivo.os.name" to "OriginOS")?.name)
-        assertEquals("2.0", rom("ro.mi.os.version.name" to "OS2.0")?.version)
+        assertEquals("HarmonyOS", rom("hw_sc.build.platform.version" to "4.0.0", "ro.build.version.emui" to "EmotionUI_14.0.0")?.name)
+        // Кастомна прошивка, що видає себе за HyperOS.
+        assertEquals("LineageOS", rom("ro.lineage.version" to "24", "ro.mi.os.version.name" to "OS4.0")?.name)
         assertNull(rom())
+    }
+
+    @Test
+    fun `xiaomi versions are read from the full build number`() {
+        val hyper = rom(
+            "ro.miui.ui.version.name" to "V816",
+            "ro.mi.os.version.name" to "OS3.0",
+            "ro.mi.os.version.incremental" to "OS3.0.305.0.WOPCNXM"
+        )
+        assertEquals("HyperOS" to "3.0.305.0", hyper?.name to hyper?.version)
+        assertEquals("2.0", rom("ro.mi.os.version.name" to "OS2.0")?.version)
+        // V816 — стале значення HyperOS, а не MIUI 81.6.
+        assertEquals("HyperOS", rom("ro.miui.ui.version.name" to "V816", "ro.build.version.incremental" to "OS1.0.5.0.UNCMIXM")?.name)
+        assertEquals("1.0.5.0", rom("ro.miui.ui.version.name" to "V816", "ro.build.version.incremental" to "OS1.0.5.0.UNCMIXM")?.version)
+        assertEquals("14.0.6.0", rom("ro.miui.ui.version.name" to "V140", "ro.build.version.incremental" to "V14.0.6.0.TKACNXM")?.version)
+        assertEquals("12.5", rom("ro.miui.ui.version.name" to "V125", "ro.build.version.incremental" to "21.4.8")?.version)
+        assertEquals("14", rom("ro.miui.ui.version.name" to "V140")?.version)
+    }
+
+    @Test
+    fun `global oneplus runs oxygen os and the chinese one color os`() {
+        fun onePlus(region: String) = rom(
+            "ro.build.version.oplusrom" to "V15.0.0", "ro.product.brand" to "OnePlus", "ro.vendor.oplus.regionmark" to region
+        )
+        assertEquals("OxygenOS" to "15.0.0", onePlus("EUEX")?.let { it.name to it.version })
+        assertEquals("ColorOS", onePlus("CN")?.name)
+    }
+
+    @Test
+    fun `origin os is told apart by the display id`() {
+        val origin = rom(
+            "ro.vivo.os.name" to "Funtouch", "ro.vivo.os.version" to "15.0", "ro.vivo.os.build.display.id" to "OriginOS 5"
+        )
+        assertEquals("OriginOS" to "5", origin?.let { it.name to it.version })
+        assertEquals("Funtouch OS", rom("ro.vivo.os.version" to "15.0", "ro.vivo.os.build.display.id" to "Funtouch OS_15")?.name)
+    }
+
+    @Test
+    fun `battery current is normalized to milliamps`() {
+        assertEquals(1500, DeviceFacts.currentMa(-1_500_000, isFull = false))
+        assertEquals(1500, DeviceFacts.currentMa(1_500, isFull = false))
+        assertEquals(8, DeviceFacts.currentMa(8_000, isFull = true))
+    }
+
+    @Test
+    fun `kernel branch and gpu vendor are recognized`() {
+        assertEquals(true, DeviceFacts.isAndroidCommonKernel("Linux version 6.18.2-android17-5-g0a1"))
+        assertEquals(false, DeviceFacts.isAndroidCommonKernel("Linux version 4.19.157-perf+"))
+        assertEquals("Qualcomm", DeviceFacts.gpuVendor("Adreno (TM) 740 Qualcomm"))
+        assertEquals("ARM", DeviceFacts.gpuVendor("Immortalis-G720 MC12"))
+        assertNull(DeviceFacts.gpuVendor("smtx"))
     }
 
     @Test
