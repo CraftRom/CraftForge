@@ -64,8 +64,8 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
     val reverts by (TweakTrial.default?.reverts ?: NO_REVERTS).collectAsStateWithLifecycle()
     key(reverts) {
         when (route) {
-            TweaksRoute.MAIN -> MainTweaksMenu(isRooted, onNavigate)
-            TweaksRoute.SYSTEM -> SystemMenu(onNavigate)
+            TweaksRoute.MAIN -> MainTweaksMenu(isRooted, onNavigate, onBack)
+            TweaksRoute.SYSTEM -> SystemMenu(onNavigate, onBack)
             TweaksRoute.PROFILES -> ProfilesScreen(isRooted, onBack)
             TweaksRoute.AUTO -> AutoProfilesScreen(isRooted, onBack)
             TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted, onBack)
@@ -130,7 +130,7 @@ private fun BackgroundLimitRow(isRooted: Boolean, styles: InfoCardStyles) {
 }
 
 @Composable
-fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
+fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
@@ -157,21 +157,8 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
         )
     }
 
-    Surface(color = MaterialTheme.colorScheme.background) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            item {
-                Text(
-                    text = stringResource(R.string.tweaks_title),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = styles.titleTextColor,
-                    modifier = Modifier.padding(16.dp).semantics { heading() }
-                )
-            }
-
+    ConfigScreenLayout(title = stringResource(R.string.tweaks_title), styles = styles, onBack = onBack) {
+        LazyColumn(Modifier.fillMaxSize()) {
             item {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.profiles_title_section)) {
                     SettingsNavigationRow(

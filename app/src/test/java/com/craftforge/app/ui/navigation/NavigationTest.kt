@@ -1,8 +1,7 @@
 package com.craftforge.app.ui.navigation
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -53,7 +52,6 @@ class NavigationTest {
     @After
     fun tearDown() = RootManager.resetForTests(emptyList())
 
-    private fun tab(name: String) = compose.onNode(hasText(name) and isSelectable())
     private fun open(text: String) {
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text))
         compose.onNode(hasText(text)).performClick()
@@ -64,62 +62,44 @@ class NavigationTest {
         compose.waitForIdle()
     }
 
-    @Test
-    fun `each tab keeps its own screen and a second tap returns to its start`() {
-        tab("Система").performClick()
-        open("Без root")
-        assertEquals(TweaksRoute.HIDDEN.path, route)
-        tab("Головна").performClick()
-        compose.waitForIdle()
-        assertEquals(AppDestinations.HOME.route, route)
-        tab("Твіки").performClick()
-        compose.waitForIdle()
-        assertEquals(TweaksRoute.MAIN.path, route)
-        tab("Система").performClick()
-        compose.waitForIdle()
-        assertEquals(TweaksRoute.HIDDEN.path, route)
-        tab("Система").performClick()
-        compose.waitForIdle()
-        assertEquals(TweaksRoute.SYSTEM.path, route)
-        back()
-        assertEquals(AppDestinations.HOME.route, route)
-    }
-
-    @Test
-    fun `screens opened from home return there`() {
-        open("Оформлення")
-        assertEquals(APPEARANCE_ROUTE, route)
-        tab("Головна").assertIsSelected()
+    private fun tapBack() {
         compose.onNodeWithContentDescription("Назад").performClick()
         compose.waitForIdle()
-        assertEquals(AppDestinations.HOME.route, route)
-
-        open("Профіль: Заводський")
-        assertEquals(TweaksRoute.PROFILES.path, route)
-        tab("Твіки").assertIsSelected()
-        back()
-        assertEquals(AppDestinations.HOME.route, route)
-
-        open("Профіль: Заводський")
-        tab("Твіки").performClick()
-        compose.waitForIdle()
-        assertEquals(TweaksRoute.MAIN.path, route)
-        compose.onNode(hasText("Системні твіки")).assertIsDisplayed()
     }
 
     @Test
-    fun `every section can be opened from home`() {
-        for ((title, path, section) in listOf(
-            Triple("Системні твіки", TweaksRoute.MAIN.path, "Твіки"),
-            Triple("Приховані налаштування, застосунки, root і Shizuku", TweaksRoute.SYSTEM.path, "Система"),
-            Triple("Root-доступ", TweaksRoute.ACCESS.path, "Система"),
-            Triple("Програма та оновлення", UPDATE_ROUTE, "Головна")
+    fun `there is no navigation bar`() {
+        compose.onAllNodes(isSelectable()).assertCountEquals(0)
+    }
+
+    @Test
+    fun `every section opens from home and returns there`() {
+        for ((title, path) in listOf(
+            "Профіль: Заводський" to TweaksRoute.PROFILES.path,
+            "Root-доступ" to TweaksRoute.ACCESS.path,
+            "Системні твіки" to TweaksRoute.MAIN.path,
+            "Приховані налаштування, застосунки, root і Shizuku" to TweaksRoute.SYSTEM.path,
+            "Оформлення" to APPEARANCE_ROUTE,
+            "Програма та оновлення" to UPDATE_ROUTE
         )) {
             open(title)
             assertEquals(path, route)
-            tab(section).assertIsSelected()
+            tapBack()
+            assertEquals(HOME_ROUTE, route)
+            open(title)
             back()
-            assertEquals(AppDestinations.HOME.route, route)
+            assertEquals(HOME_ROUTE, route)
         }
+    }
+
+    @Test
+    fun `screens inside a section return to its menu`() {
+        open("Приховані налаштування, застосунки, root і Shizuku")
+        open("Без root")
+        assertEquals(TweaksRoute.HIDDEN.path, route)
+        tapBack()
+        assertEquals(TweaksRoute.SYSTEM.path, route)
+        tapBack()
+        assertEquals(HOME_ROUTE, route)
     }
 }

@@ -125,8 +125,6 @@
     <string name="permission_missing">Дозвіл не надано</string>
     <string name="permission_phone_denied">Без дозволу «Телефон» частина даних про мережу буде недоступна.</string>
 
-    <string name="nav_home">Головна</string>
-    <string name="nav_tweaks">Твіки</string>
 
     <string name="home_device">Пристрій</string>
     <string name="home_security_patch">Патч безпеки</string>
@@ -715,7 +713,6 @@
     <string name="apps_view_only">Лише перегляд</string>
     <string name="apps_view_only_text">Щоб вимикати застосунки, підключіть Shizuku або надайте root.</string>
     <string name="apps_failed">%1$s не змінено: %2$s</string>
-    <string name="nav_system">Система</string>
     <string name="home_sections">Розділи</string>
     <string name="tweaks_subtitle">Процесор, графіка, пам\'ять, мережа та профілі</string>
     <string name="system_title">Система</string>
