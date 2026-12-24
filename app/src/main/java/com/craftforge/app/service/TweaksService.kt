@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.craftforge.app.MainActivity
@@ -18,9 +19,13 @@ import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SavedNodeTweaks
+import com.craftforge.app.util.TweakGroup
+import com.craftforge.app.util.TweakMonitor
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.ZramManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +44,7 @@ class TweaksService : Service() {
         private const val CHANNEL_ID = "craftforge_core_service_v3"
         private const val NOTIFICATION_ID = 1001
         private const val EXECUTION_TIMEOUT = 30_000L
+        private const val CHECK_INTERVAL_MS = 60_000L
 
         /** Після завантаження root-менеджер може підніматися довше за сам BOOT_COMPLETED. */
         private const val ROOT_ATTEMPTS = 6
@@ -89,9 +95,49 @@ class TweaksService : Service() {
             applyMutex.withLock { applySystemTweaksWithProgress() }
             delay(BootGuard.STABILITY_WINDOW_MS)
             BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
+            keepTweaks()
         }
 
         return START_STICKY
+    }
+
+    /**
+     * Прошивка й служби виробника самі міняють частоти та параметри ядра. Перевіряємо, лише поки екран
+     * увімкнено: у сні [delay] не йде, а будити пристрій заради твіків не варто.
+     */
+    private suspend fun keepTweaks() {
+        val prefs = TweakPrefs.open(this)
+        val power = getSystemService(PowerManager::class.java)
+        val monitor = TweakMonitor(
+            targets = {
+                KernelControlEngine.savedTargets(prefs) + GpuController.default.savedTargets(prefs) + SavedNodeTweaks.default.targets(prefs)
+            },
+            readNodes = { RootManager.readNodes(it) },
+            reapply = { groups ->
+                RootManager.clearNodeCaches()
+                if (TweakGroup.CPU in groups) KernelControlEngine.applySavedCpuTweaks(prefs)
+                if (TweakGroup.GPU in groups) GpuController.default.applySaved(prefs)
+                if (TweakGroup.NODES in groups) SavedNodeTweaks.default.apply(prefs)
+            }
+        )
+        var shown = TweakMonitor.Report(watched = 0, restored = 0, abandoned = 0)
+        while (true) {
+            delay(CHECK_INTERVAL_MS)
+            if (!power.isInteractive || !RootManager.hasRoot()) continue
+            val report = try {
+                monitor.check()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to check tweaks", e)
+                continue
+            }
+            // Поки втручань не було, лишаємо підсумок застосування: у ньому видно й відмови.
+            if (report != shown && (report.restored > 0 || report.abandoned > 0)) {
+                showFinal(getString(R.string.service_notification_watching, report.watched, report.restored, report.abandoned))
+            }
+            shown = report
+        }
     }
 
     private suspend fun applySystemTweaksWithProgress() {
@@ -108,7 +154,7 @@ class TweaksService : Service() {
         fun count(ok: Boolean) { if (ok) applied++ else failed++ }
 
         val cpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) {
-            KernelControlEngine.applySavedCpuTweaks(prefs)
+            TweakQueue.run { KernelControlEngine.applySavedCpuTweaks(prefs) }
         }
         cpuResults?.forEach { count(it.ok) } ?: count(false)
 
@@ -134,12 +180,12 @@ class TweaksService : Service() {
         }
 
         updateNotificationProgress(getString(R.string.service_notification_other), 3, 4)
-        SavedNodeTweaks.default.apply(prefs).forEach { result ->
+        TweakQueue.run { SavedNodeTweaks.default.apply(prefs) }.forEach { result ->
             if (!result.ok) Log.w(TAG, "Saved tweak rejected: ${result.used} ${result.err}")
             count(result.ok)
         }
 
-        val gpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) { GpuController.applySaved(prefs) }
+        val gpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) { TweakQueue.run { GpuController.default.applySaved(prefs) } }
         gpuResults?.forEach { count(it.ok) } ?: count(false)
 
         updateNotificationProgress(getString(R.string.service_notification_finalize), 4, 4)

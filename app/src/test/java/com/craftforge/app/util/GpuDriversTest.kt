@@ -1,0 +1,134 @@
+package com.craftforge.app.util
+
+import androidx.core.content.edit
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class GpuDriversTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private lateinit var root: File
+    private lateinit var gpu: GpuController
+    private val prefs by lazy { TweakPrefs.open(RuntimeEnvironment.getApplication()) }
+
+    @Before
+    fun setUp() {
+        root = tmp.newFolder("fs")
+        gpu = GpuController(root.path)
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+    }
+
+    @After
+    fun tearDown() = RootManager.resetForTests(emptyList())
+
+    private fun node(path: String, value: String) =
+        File(root, path).apply { parentFile!!.mkdirs(); writeText(value) }
+
+    @Test
+    fun `no gpu nodes`() = runBlocking {
+        assertNull(gpu.read())
+    }
+
+    @Test
+    fun `adreno`() = runBlocking {
+        val base = "sys/class/kgsl/kgsl-3d0"
+        node("$base/devfreq/governor", "msm-adreno-tz")
+        node("$base/devfreq/available_governors", "msm-adreno-tz performance")
+        node("$base/devfreq/available_frequencies", "680000000 305000000")
+        node("$base/devfreq/min_freq", "305000000")
+        node("$base/devfreq/max_freq", "680000000")
+        node("$base/gpuclk", "305000000")
+        node("$base/gpu_busy_percentage", "12 %")
+
+        val state = gpu.read()!!
+
+        assertEquals("Adreno", state.device.driver)
+        assertEquals(listOf(305_000_000L, 680_000_000L), state.frequencies)
+        assertEquals(1_000_000L, state.unitsPerMhz)
+        assertNull(state.adrenoBoost)
+        assertEquals(GpuLoad(305, 12), gpu.readLoad(state.device))
+    }
+
+    @Test
+    fun `tensor`() = runBlocking {
+        val base = "sys/class/misc/mali0/device"
+        node("$base/governor", "quickstep")
+        node("$base/available_governors", "basic quickstep")
+        node("$base/available_frequencies", "150000 202000 890000")
+        node("$base/scaling_min_freq", "150000")
+        val max = node("$base/scaling_max_freq", "890000")
+
+        val state = gpu.read()!!
+        assertEquals(890_000L, state.maxFreq)
+        assertEquals(1_000L, state.unitsPerMhz)
+
+        assertTrue(gpu.setFrequencies(state.device, newMax = 202_000).all { it.ok })
+        assertEquals("202000", max.readText())
+    }
+
+    @Test
+    fun `exynos`() = runBlocking {
+        val base = "sys/kernel/gpu"
+        node("$base/gpu_governor", "Interactive")
+        node("$base/gpu_available_governor", "Default Interactive Booster")
+        node("$base/gpu_freq_table", "1300 1000 455 ")
+        node("$base/gpu_min_clock", "455")
+        node("$base/gpu_max_clock", "1300")
+
+        val state = gpu.read()!!
+
+        assertEquals("Exynos", state.device.driver)
+        assertEquals("Interactive", state.governor)
+        assertEquals(listOf(455L, 1000L, 1300L), state.frequencies)
+        assertEquals("1000 MHz", FrequencyLimits.label(state.frequencies[1], state.unitsPerMhz))
+    }
+
+    @Test
+    fun `mediatek limit is a row of the opp table`() = runBlocking {
+        val base = "sys/kernel/ged/hal"
+        val limit = node("$base/custom_upbound_gpu_freq", "0")
+        node("$base/current_freqency", "2 500000")
+        node("$base/gpu_utilization", "40 10 50")
+        // Окремої таблиці STACK на чипах з однією шиною живлення немає.
+        node("proc/gpufreqv2/stack_working_opp_table", "")
+        node(
+            "proc/gpufreqv2/gpu_working_opp_table",
+            "[00] freq: 950000, volt: 85000\n[01] freq: 800000, volt: 80000\n[02] freq: 500000, volt: 70000\n"
+        )
+
+        val state = gpu.read()!!
+        assertEquals(listOf(500_000L, 800_000L, 950_000L), state.frequencies)
+        assertEquals(950_000L, state.maxFreq)
+        assertNull(state.governor)
+        assertNull(state.device.minPath)
+        assertEquals(GpuLoad(500, 40), gpu.readLoad(state.device))
+
+        prefs.edit { putString(GpuController.KEY_MAX, "800000"); putString(GpuController.KEY_MIN, "500000") }
+        assertEquals(listOf(true), gpu.applySaved(prefs).map { it.ok })
+        assertEquals("1", limit.readText())
+        assertEquals(listOf("1"), gpu.savedTargets(prefs).map { it.value })
+        assertEquals("unknown_frequency", gpu.setFrequencies(state.device, newMax = 1L).single().err)
+    }
+
+    @Test
+    fun `older mediatek table`() {
+        val raw = "[00] freq = 836000, vgpu = 65000\n[01] freq = 700000, vgpu = 60000\n"
+        assertEquals(listOf(836_000L, 700_000L), GpuController.parseFrequencies(raw, isOppTable = true))
+    }
+}

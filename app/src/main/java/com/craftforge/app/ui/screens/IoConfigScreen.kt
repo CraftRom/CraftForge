@@ -26,6 +26,7 @@ import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.KernelOperationNotifier
+import com.craftforge.app.util.DataDisk
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
@@ -103,17 +104,16 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     )
 
     var blockDevice by remember { mutableStateOf(virtualUnknownText) }
-    var blockPath by remember { mutableStateOf<String?>(null) }
-    var schedulerPath by remember { mutableStateOf<String?>(null) }
+    var schedulerPaths by remember { mutableStateOf(emptyList<String>()) }
     var currentIo by remember { mutableStateOf(loadingText) }
     var availableIos by remember { mutableStateOf(emptyList<String>()) }
     var currentReadAhead by remember { mutableStateOf(loadingText) }
-    var readAheadPath by remember { mutableStateOf<String?>(null) }
-    var ioStatsPath by remember { mutableStateOf<String?>(null) }
+    var readAheadPaths by remember { mutableStateOf(emptyList<String>()) }
+    var ioStatsPaths by remember { mutableStateOf(emptyList<String>()) }
     var isIoStatsEnabled by remember { mutableStateOf(false) }
-    var addRandomPath by remember { mutableStateOf<String?>(null) }
+    var addRandomPaths by remember { mutableStateOf(emptyList<String>()) }
     var isAddRandomEnabled by remember { mutableStateOf(false) }
-    var nrRequestsPath by remember { mutableStateOf<String?>(null) }
+    var nrRequestsPaths by remember { mutableStateOf(emptyList<String>()) }
     var currentNrRequests by remember { mutableStateOf(loadingText) }
 
     var zramCompPath by remember { mutableStateOf<String?>(null) }
@@ -170,48 +170,36 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     return null
                 }
 
-                val sdaProbe = probeNode("/sys/block/sda/queue/scheduler")
-                val mmcProbe = probeNode("/sys/block/mmcblk0/queue/scheduler")
-                when {
-                    sdaProbe != null -> {
-                        blockDevice = resources.getString(R.string.io_device_ufs)
-                        blockPath = "/sys/block/sda/queue"
-                        schedulerPath = sdaProbe.first
-                        currentIo = NodeValues.selected(sdaProbe.second)
-                        availableIos = NodeValues.options(sdaProbe.second)
-                    }
-                    mmcProbe != null -> {
-                        blockDevice = resources.getString(R.string.io_device_emmc)
-                        blockPath = "/sys/block/mmcblk0/queue"
-                        schedulerPath = mmcProbe.first
-                        currentIo = NodeValues.selected(mmcProbe.second)
-                        availableIos = NodeValues.options(mmcProbe.second)
-                    }
-                    else -> {
-                        blockDevice = virtualUnknownText
-                        blockPath = null
-                        schedulerPath = null
-                        currentIo = unknownText
-                    }
+                val disk = DataDisk.detect()
+                blockDevice = disk?.let { "${it.type} (${it.name})" } ?: virtualUnknownText
+
+                /** Перший вузол — на самому диску: його значення й показуємо. */
+                fun probeQueue(leaf: String): Pair<List<String>, String>? {
+                    val paths = disk?.devicesFor(leaf).orEmpty().map { "/sys/block/$it/queue/$leaf" }
+                    val main = paths.firstOrNull()?.let { probeNode(it) } ?: return null
+                    return paths.filter { it == main.first || probeNode(it) != null } to main.second
                 }
 
-                if (blockPath != null) {
-                    val readAheadProbe = probeNode("$blockPath/read_ahead_kb")
-                    readAheadPath = readAheadProbe?.first
-                    currentReadAhead = readAheadProbe?.second?.let { resources.getString(R.string.io_kb_format, it) } ?: unknownText
+                val schedulerProbe = probeQueue("scheduler")
+                schedulerPaths = schedulerProbe?.first.orEmpty()
+                currentIo = schedulerProbe?.second?.let(NodeValues::selected) ?: unknownText
+                availableIos = schedulerProbe?.second?.let(NodeValues::options).orEmpty()
 
-                    val ioStatsProbe = probeNode("$blockPath/iostats")
-                    ioStatsPath = ioStatsProbe?.first
-                    isIoStatsEnabled = ioStatsProbe?.second == "1"
+                val readAheadProbe = probeQueue(DataDisk.READ_AHEAD)
+                readAheadPaths = readAheadProbe?.first.orEmpty()
+                currentReadAhead = readAheadProbe?.second?.let { resources.getString(R.string.io_kb_format, it) } ?: unknownText
 
-                    val addRandomProbe = probeNode("$blockPath/add_random")
-                    addRandomPath = addRandomProbe?.first
-                    isAddRandomEnabled = addRandomProbe?.second == "1"
+                val ioStatsProbe = probeQueue("iostats")
+                ioStatsPaths = ioStatsProbe?.first.orEmpty()
+                isIoStatsEnabled = ioStatsProbe?.second == "1"
 
-                    val nrReqProbe = probeNode("$blockPath/nr_requests")
-                    nrRequestsPath = nrReqProbe?.first
-                    currentNrRequests = displayForRaw(nrReqProbe?.second, nrRequestsLevels)
-                }
+                val addRandomProbe = probeQueue("add_random")
+                addRandomPaths = addRandomProbe?.first.orEmpty()
+                isAddRandomEnabled = addRandomProbe?.second == "1"
+
+                val nrReqProbe = probeQueue("nr_requests")
+                nrRequestsPaths = nrReqProbe?.first.orEmpty()
+                currentNrRequests = displayForRaw(nrReqProbe?.second, nrRequestsLevels)
 
                 val zramCompProbe = probeNode("/sys/block/zram0/comp_algorithm")
                 zramCompPath = zramCompProbe?.first
@@ -270,7 +258,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 .verticalScroll(scrollState)
                 .padding(bottom = 16.dp)
         ) {
-            val showStorageSection = schedulerPath != null || readAheadPath != null || nrRequestsPath != null || addRandomPath != null || ioStatsPath != null || !isRooted
+            val showStorageSection = schedulerPaths.isNotEmpty() || readAheadPaths.isNotEmpty() || nrRequestsPaths.isNotEmpty() || addRandomPaths.isNotEmpty() || ioStatsPaths.isNotEmpty() || !isRooted
             if (showStorageSection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.io_section_storage)) {
                     SettingsBadgeRow(
@@ -281,7 +269,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         styles = styles
                     )
 
-                    if (schedulerPath != null || !isRooted) {
+                    if (schedulerPaths.isNotEmpty() || !isRooted) {
                         SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_scheduler_title),
@@ -292,11 +280,11 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             styles = styles
                         ) { selected ->
                             currentIo = selected
-                            writer.write(resources.getString(R.string.io_scheduler_title), listOfNotNull(schedulerPath), selected, "saved_scheduler") { currentIo = NodeValues.selected(it) }
+                            writer.write(resources.getString(R.string.io_scheduler_title), schedulerPaths, selected, "saved_scheduler") { currentIo = NodeValues.selected(it) }
                         }
                     }
 
-                    if (readAheadPath != null || !isRooted) {
+                    if (readAheadPaths.isNotEmpty() || !isRooted) {
                         SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_readahead_title),
@@ -308,11 +296,11 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { selected ->
                             currentReadAhead = selected
                             val kb = selected.substringBefore(" ")
-                            writer.write(resources.getString(R.string.io_readahead_title), listOfNotNull(readAheadPath), kb, "saved_readahead") { currentReadAhead = resources.getString(R.string.io_kb_format, it) }
+                            writer.write(resources.getString(R.string.io_readahead_title), readAheadPaths, kb, "saved_readahead") { currentReadAhead = resources.getString(R.string.io_kb_format, it) }
                         }
                     }
 
-                    if (nrRequestsPath != null || !isRooted) {
+                    if (nrRequestsPaths.isNotEmpty() || !isRooted) {
                         SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_queue_depth_title),
@@ -324,11 +312,11 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { selected ->
                             currentNrRequests = selected
                             val value = selected.substringBefore(" ")
-                            writer.write(resources.getString(R.string.io_queue_depth_title), listOfNotNull(nrRequestsPath), value, "saved_nr_requests") { currentNrRequests = displayForRaw(it, nrRequestsLevels) }
+                            writer.write(resources.getString(R.string.io_queue_depth_title), nrRequestsPaths, value, "saved_nr_requests") { currentNrRequests = displayForRaw(it, nrRequestsLevels) }
                         }
                     }
 
-                    if (addRandomPath != null || !isRooted) {
+                    if (addRandomPaths.isNotEmpty() || !isRooted) {
                         SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.io_add_random_title),
@@ -339,11 +327,11 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { checked ->
                             isAddRandomEnabled = checked
                             val value = if (checked) "1" else "0"
-                            writer.write(resources.getString(R.string.io_add_random_title), listOfNotNull(addRandomPath), value, "saved_add_random") { isAddRandomEnabled = NodeValues.toBooleanOrNull(it) == true }
+                            writer.write(resources.getString(R.string.io_add_random_title), addRandomPaths, value, "saved_add_random") { isAddRandomEnabled = NodeValues.toBooleanOrNull(it) == true }
                         }
                     }
 
-                    if (ioStatsPath != null || !isRooted) {
+                    if (ioStatsPaths.isNotEmpty() || !isRooted) {
                         SettingsDivider(styles)
                         SettingsSwitchRow(
                             title = stringResource(R.string.io_iostats_title),
@@ -354,7 +342,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { checked ->
                             isIoStatsEnabled = checked
                             val value = if (checked) "1" else "0"
-                            writer.write(resources.getString(R.string.io_iostats_title), listOfNotNull(ioStatsPath), value, "saved_iostats") { isIoStatsEnabled = NodeValues.toBooleanOrNull(it) == true }
+                            writer.write(resources.getString(R.string.io_iostats_title), ioStatsPaths, value, "saved_iostats") { isIoStatsEnabled = NodeValues.toBooleanOrNull(it) == true }
                         }
                     }
                 }

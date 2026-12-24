@@ -18,6 +18,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.craftforge.app.R
 import com.craftforge.app.ui.theme.*
+import com.craftforge.app.util.CpuCluster
+import com.craftforge.app.util.CpuTopology
+import com.craftforge.app.util.CpuTweak
 import com.craftforge.app.util.FrequencyLimits
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.NodeValues
@@ -45,8 +48,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     // ----------------------------
     // System state
     // ----------------------------
-    var clusters by remember { mutableStateOf<List<KernelControlEngine.CpuCluster>>(emptyList()) }
-    var thermal by remember { mutableStateOf<KernelControlEngine.ThermalInfo?>(null) }
+    var clusters by remember { mutableStateOf<List<CpuCluster>>(emptyList()) }
     var runtimeProfile by remember { mutableStateOf(KernelControlEngine.RuntimeProfile()) }
     var isLoading by remember { mutableStateOf(true) }
 
@@ -77,30 +79,12 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         stringResource(R.string.cpu_margin_1280),
         stringResource(R.string.cpu_margin_1536)
     )
-    val timingRates = CPU_TIMING_RATES
 
     // ----------------------------
-    // Global states (system defaults first)
+    // Твіки планувальника: лише ті, що є в цьому ядрі
     // ----------------------------
-    var isEasEnabled by remember { mutableStateOf(false) }
-    var currentSchedBoost by remember { mutableStateOf("0") }
-    var currentMigrateDisplay by remember { mutableStateOf("—") }
-    var currentInitTaskUtilDisplay by remember { mutableStateOf("—") }
-    var isAutoGroupEnabled by remember { mutableStateOf(false) }
-    var currentCapacityMarginRaw by remember { mutableStateOf("") }
-
-    var schedutilUpRate by remember { mutableStateOf("") }
-    var interactiveHispeedFreqKHz by remember { mutableStateOf("") }
-    var isTouchBoostEnabled by remember { mutableStateOf(false) }
-
-    var isMulticoreSavingEnabled by remember { mutableStateOf(false) }
-    var isPowerCollapseEnabled by remember { mutableStateOf(false) }
-    var isThermalEnabled by remember { mutableStateOf(true) }
-
-    // ----------------------------
-    // Support snapshot (capability gating)
-    // ----------------------------
-    var support by remember { mutableStateOf(KernelControlEngine.SupportSnapshot()) }
+    val tweaks = remember { mutableStateMapOf<CpuTweak, String>() }
+    val hasMigrate = CpuTweak.UP_MIGRATE in tweaks && CpuTweak.DOWN_MIGRATE in tweaks
 
     // ----------------------------
     // Per-cluster state maps
@@ -117,34 +101,15 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var globalGovernorSelection by remember { mutableStateOf("—") }
     var commonGovernorOptions by remember { mutableStateOf<List<String>>(emptyList()) }
     var totalCoreCount by remember { mutableStateOf(0) }
-    val supportCount by remember(support) {
-        mutableIntStateOf(
-            listOf(
-                support.eas,
-                support.schedBoost,
-                support.migrate,
-                support.initTaskUtil,
-                support.autoGroup,
-                support.capMarginUp,
-                support.schedutilUpRate,
-                support.interactiveHispeed,
-                support.touchBoost,
-                support.mcSaving,
-                support.powerCollapse,
-                support.thermal
-            ).count { it }
-        )
-    }
 
+    suspend fun readTweaks(): Map<CpuTweak, String> =
+        KernelControlEngine.supportedTweaks().associateWith { KernelControlEngine.readTweak(it) }
 
     /** Набір тюнінгів governor-а змінюється разом із ним. */
-    suspend fun refreshGovernorTunables() {
-        val fresh = KernelControlEngine.getSupportSnapshot()
-        val rate = if (fresh.schedutilUpRate) KernelControlEngine.readSchedutilUpRateUs() else ""
-        val hispeed = if (fresh.interactiveHispeed) KernelControlEngine.readInteractiveHispeedFreqKHz() else ""
-        support = fresh
-        schedutilUpRate = rate
-        interactiveHispeedFreqKHz = hispeed
+    suspend fun refreshTweaks() {
+        val fresh = readTweaks()
+        tweaks.keys.retainAll(fresh.keys)
+        tweaks.putAll(fresh)
     }
 
     /** Рушій позначає невизначене сталими словами: вони порівнюються в коді, тож перекладаємо лише тут. */
@@ -173,9 +138,16 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     }
 
     suspend fun refreshGovernors() {
-        clusters.forEach { clusterGov[it.id] = KernelControlEngine.readClusterGovernor(it) }
+        clusters.forEach { clusterGov[it.id] = CpuTopology.readClusterGovernor(it) }
         globalGovernorSelection = clusters.map { clusterGov[it.id].orEmpty() }.distinct().singleOrNull() ?: mixedText
-        refreshGovernorTunables()
+        refreshTweaks()
+    }
+
+    fun setTweak(tweak: CpuTweak, label: String, value: String) {
+        tweaks[tweak] = value
+        applyTweak(label, { KernelControlEngine.writeTweak(tweak, value) }, { tweaks[tweak] = KernelControlEngine.readTweak(tweak) }) {
+            tweak.save(this, value)
+        }
     }
 
     fun clusterLabel(clusterId: Int, @StringRes parameter: Int): String =
@@ -185,8 +157,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         raw.isBlank() -> "—"
         else -> NodeValues.findOption(raw, options) ?: resources.getString(R.string.common_custom_format, raw)
     }
-
-    fun displayFromRawMigrate(up: String, down: String): String = labelFor("${NodeValues.collapse(up)} ${NodeValues.collapse(down)}", migrateLevels)
 
     fun clusterTierLabel(clusterId: Int): String {
         val maxByCluster = clusters.associate { cluster ->
@@ -204,7 +174,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             else -> "Mid"
         }
     }
-
 
     // ----------------------------
     // Initial probe
@@ -229,34 +198,18 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
             data class ScreenSnapshot(
                 val runtimeProfile: KernelControlEngine.RuntimeProfile,
-                val clusters: List<KernelControlEngine.CpuCluster>,
-                val thermal: KernelControlEngine.ThermalInfo?,
-                val support: KernelControlEngine.SupportSnapshot,
+                val clusters: List<CpuCluster>,
                 val clusterSnapshots: List<ClusterSnapshot>,
-                val eas: Boolean,
-                val schedBoost: String,
-                val upMigrate: String,
-                val downMigrate: String,
-                val initTaskUtil: String,
-                val autoGroup: Boolean,
-                val capacityMargin: String,
-                val schedutilUpRate: String,
-                val interactiveHispeed: String,
-                val touchBoost: Boolean,
-                val multicoreSaving: Boolean,
-                val powerCollapse: Boolean,
-                val thermalEnabled: Boolean
+                val tweaks: Map<CpuTweak, String>
             )
 
-            val detectedClusters = KernelControlEngine.detectCpuClusters()
-            val detectedThermal = KernelControlEngine.detectThermal()
-            val detectedSupport = KernelControlEngine.getSupportSnapshot(forceRefresh = false)
-            val profile = KernelControlEngine.getRuntimeProfile(forceRefresh = false)
+            val detectedClusters = CpuTopology.detectCpuClusters()
+            val profile = KernelControlEngine.getRuntimeProfile()
 
             val clusterSnapshots = coroutineScope {
                 detectedClusters.map { c ->
                     async {
-                        val runtime = KernelControlEngine.readClusterRuntimeSnapshot(c, forceRefresh = true)
+                        val runtime = KernelControlEngine.readClusterRuntimeSnapshot(c)
                         ClusterSnapshot(
                             id = c.id,
                             governor = runtime.governor,
@@ -273,29 +226,15 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             ScreenSnapshot(
                 runtimeProfile = profile,
                 clusters = detectedClusters,
-                thermal = detectedThermal,
-                support = detectedSupport,
                 clusterSnapshots = clusterSnapshots,
-                eas = if (detectedSupport.eas) KernelControlEngine.readEasEnabled() else false,
-                schedBoost = if (detectedSupport.schedBoost) KernelControlEngine.readSchedBoost().ifBlank { "0" } else "0",
-                upMigrate = if (detectedSupport.migrate) KernelControlEngine.readUpMigrate().ifBlank { "" } else "",
-                downMigrate = if (detectedSupport.migrate) KernelControlEngine.readDownMigrate().ifBlank { "" } else "",
-                initTaskUtil = if (detectedSupport.initTaskUtil) KernelControlEngine.readInitTaskUtil().ifBlank { "" } else "",
-                autoGroup = if (detectedSupport.autoGroup) KernelControlEngine.readAutoGroup() else false,
-                capacityMargin = if (detectedSupport.capMarginUp) KernelControlEngine.readCapacityMarginUp().ifBlank { "" } else "",
-                schedutilUpRate = if (detectedSupport.schedutilUpRate) KernelControlEngine.readSchedutilUpRateUs().ifBlank { "" } else "",
-                interactiveHispeed = if (detectedSupport.interactiveHispeed) KernelControlEngine.readInteractiveHispeedFreqKHz().ifBlank { "" } else "",
-                touchBoost = if (detectedSupport.touchBoost) KernelControlEngine.readTouchBoost() else false,
-                multicoreSaving = if (detectedSupport.mcSaving) KernelControlEngine.readMulticorePowerSaving() else false,
-                powerCollapse = if (detectedSupport.powerCollapse) KernelControlEngine.readPowerCollapse() else false,
-                thermalEnabled = if (detectedSupport.thermal) KernelControlEngine.readThermalEnabled() else true
+                tweaks = readTweaks()
             )
         }
 
         runtimeProfile = snapshot.runtimeProfile
         clusters = snapshot.clusters
-        thermal = snapshot.thermal
-        support = snapshot.support
+        tweaks.clear()
+        tweaks.putAll(snapshot.tweaks)
 
         clusterGov.clear(); clusterMin.clear(); clusterMax.clear(); clusterGovs.clear(); clusterFreqs.clear(); coreOnline.clear()
         snapshot.clusterSnapshots.forEach { clusterState ->
@@ -320,21 +259,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             .singleOrNull()
             ?: mixedText
 
-        isEasEnabled = snapshot.eas
-        currentSchedBoost = snapshot.schedBoost
-        currentMigrateDisplay = if (snapshot.upMigrate.isNotBlank() && snapshot.downMigrate.isNotBlank()) displayFromRawMigrate(snapshot.upMigrate, snapshot.downMigrate) else "—"
-        currentInitTaskUtilDisplay = if (snapshot.initTaskUtil.isNotBlank()) labelFor(snapshot.initTaskUtil, initUtilLevels) else "—"
-        isAutoGroupEnabled = snapshot.autoGroup
-        currentCapacityMarginRaw = snapshot.capacityMargin
-        schedutilUpRate = snapshot.schedutilUpRate
-        interactiveHispeedFreqKHz = snapshot.interactiveHispeed
-        isTouchBoostEnabled = snapshot.touchBoost
-        isMulticoreSavingEnabled = snapshot.multicoreSaving
-        isPowerCollapseEnabled = snapshot.powerCollapse
-        isThermalEnabled = snapshot.thermalEnabled
         isLoading = false
 
-        Log.i("CpuConfigScreen", "Support snapshot: $support | runtime=$runtimeProfile")
+        Log.i("CpuConfigScreen", "Supported tweaks: ${tweaks.keys} | runtime=$runtimeProfile")
     }
     // ----------------------------
     // UI
@@ -372,7 +299,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     stringResource(R.string.cpu_profile_vendor) to known(runtimeProfile.vendorFamily),
                     stringResource(R.string.cpu_profile_soc) to known(runtimeProfile.socFamily),
                     stringResource(R.string.cpu_profile_kernel) to known(runtimeProfile.kernelFlavor),
-                    stringResource(R.string.cpu_profile_features) to "$supportCount / 12",
+                    stringResource(R.string.cpu_profile_features) to "${tweaks.size} / ${CpuTweak.entries.size}",
                     stringResource(R.string.cpu_profile_clusters) to clusters.size.toString(),
                     stringResource(R.string.cpu_profile_hints) to runtimeProfile.hints.filterNot { it in UNKNOWN_FAMILIES }.joinToString().ifBlank { "—" }
                 ),
@@ -456,8 +383,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 launchTweak {
                                     val rs = KernelControlEngine.setClusterFreqSafe(cluster, newMaxKHz = newMax)
                                     val allOk = rs.isNotEmpty() && rs.all { it.ok }
-                                    val newMinReal = KernelControlEngine.readClusterMinFreqKHz(cluster)
-                                    val newMaxReal = KernelControlEngine.readClusterMaxFreqKHz(cluster)
+                                    val newMinReal = CpuTopology.readClusterMinFreqKHz(cluster)
+                                    val newMaxReal = CpuTopology.readClusterMaxFreqKHz(cluster)
 
                                     // Завжди показуємо реальний стан: частина записів могла пройти.
                                     clusterMin[cid] = khzLabel(newMinReal)
@@ -488,8 +415,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 launchTweak {
                                     val rs = KernelControlEngine.setClusterFreqSafe(cluster, newMinKHz = newMin)
                                     val allOk = rs.isNotEmpty() && rs.all { it.ok }
-                                    val newMinReal = KernelControlEngine.readClusterMinFreqKHz(cluster)
-                                    val newMaxReal = KernelControlEngine.readClusterMaxFreqKHz(cluster)
+                                    val newMinReal = CpuTopology.readClusterMinFreqKHz(cluster)
+                                    val newMaxReal = CpuTopology.readClusterMaxFreqKHz(cluster)
 
                                     // Завжди показуємо реальний стан: частина записів могла пройти.
                                     clusterMin[cid] = khzLabel(newMinReal)
@@ -532,276 +459,130 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             }
 
             // =================================================
-            // SECTION 2: EAS / Scheduler
-            // =================================================
-            val showSchedulerSection = support.eas || support.schedBoost || support.migrate || support.initTaskUtil || support.autoGroup || support.capMarginUp
-            if (showSchedulerSection) {
-                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_scheduler_section)) {
-                    var schedulerRowShown = false
-
-                    if (support.eas) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.cpu_eas),
-                            subtitle = stringResource(R.string.cpu_eas_subtitle),
-                            checked = isEasEnabled,
-                            styles = styles,
-                            onCheckedChange = { checked ->
-                                isEasEnabled = checked
-                                applyTweak(resources.getString(R.string.cpu_eas), { KernelControlEngine.setEasEnabled(checked) }, { isEasEnabled = KernelControlEngine.readEasEnabled() }) {
-                                    putString("saved_eas_enable", if (checked) "1" else "0")
-                                }
-                            }
-                        )
-                        schedulerRowShown = true
-                    }
-
-                    if (support.schedBoost) {
-                        if (schedulerRowShown) SettingsDivider(styles)
-                        SettingsDropdownRow(
-                            title = stringResource(R.string.cpu_sched_boost),
-                            subtitle = stringResource(R.string.cpu_sched_boost_subtitle),
-                            currentValue = labelFor(currentSchedBoost, schedBoostLevels),
-                            availableValues = schedBoostLevels,
-                            isRooted = true,
-                            styles = styles,
-                            onValueSelected = { selected ->
-                                val raw = selected.substringBefore(" ").trim()
-                                currentSchedBoost = raw
-
-                                applyTweak(resources.getString(R.string.cpu_sched_boost), { KernelControlEngine.setSchedBoost(raw) }, { currentSchedBoost = KernelControlEngine.readSchedBoost() }) {
-                                    putString("saved_sched_boost", raw)
-                                }
-                            }
-                        )
-                        schedulerRowShown = true
-                    }
-
-                    if (support.migrate) {
-                        if (schedulerRowShown) SettingsDivider(styles)
-                        SettingsDropdownRow(
-                            title = stringResource(R.string.cpu_migrate),
-                            subtitle = stringResource(R.string.cpu_migrate_subtitle),
-                            currentValue = currentMigrateDisplay,
-                            availableValues = migrateLevels,
-                            isRooted = true,
-                            styles = styles,
-                            onValueSelected = { selected ->
-                                val raw = selected.substringBefore(" (").trim()
-                                val parts = raw.split(" ").filter { it.isNotBlank() }
-                                if (parts.size < 2) return@SettingsDropdownRow
-                                val up = parts[0]
-                                val down = parts[1]
-
-                                currentMigrateDisplay = displayFromRawMigrate(up, down)
-
-                                launchTweak {
-                                    val failed = KernelControlEngine.setMigrateThresholds(up, down).firstOrNull { !it.ok }
-                                    if (failed == null) prefs.edit { putString("saved_up_migrate", up); putString("saved_down_migrate", down) }
-                                    currentMigrateDisplay = displayFromRawMigrate(KernelControlEngine.readUpMigrate(), KernelControlEngine.readDownMigrate())
-                                    if (failed != null) reportFailure(resources.getString(R.string.cpu_migrate), failed)
-                                }
-                            }
-                        )
-                        schedulerRowShown = true
-                    }
-
-                    if (support.initTaskUtil) {
-                        if (schedulerRowShown) SettingsDivider(styles)
-                        SettingsDropdownRow(
-                            title = stringResource(R.string.cpu_init_util),
-                            subtitle = stringResource(R.string.cpu_init_util_subtitle),
-                            currentValue = currentInitTaskUtilDisplay,
-                            availableValues = initUtilLevels,
-                            isRooted = true,
-                            styles = styles,
-                            onValueSelected = { selected ->
-                                val raw = selected.substringBefore(" ").trim()
-                                currentInitTaskUtilDisplay = labelFor(raw, initUtilLevels)
-
-                                applyTweak(
-                                    resources.getString(R.string.cpu_init_util),
-                                    { KernelControlEngine.setInitTaskUtil(raw) },
-                                    { currentInitTaskUtilDisplay = labelFor(KernelControlEngine.readInitTaskUtil(), initUtilLevels) }
-                                ) { putString("saved_init_task_util_raw", raw) }
-                            }
-                        )
-                        schedulerRowShown = true
-                    }
-
-                    if (support.autoGroup) {
-                        if (schedulerRowShown) SettingsDivider(styles)
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.cpu_autogroup),
-                            subtitle = stringResource(R.string.cpu_autogroup_subtitle),
-                            checked = isAutoGroupEnabled,
-                            styles = styles,
-                            onCheckedChange = { checked ->
-                                isAutoGroupEnabled = checked
-
-                                applyTweak(resources.getString(R.string.cpu_autogroup), { KernelControlEngine.setAutoGroup(checked) }, { isAutoGroupEnabled = KernelControlEngine.readAutoGroup() }) {
-                                    putString("saved_autogroup", if (checked) "1" else "0")
-                                }
-                            }
-                        )
-                        schedulerRowShown = true
-                    }
-
-                    if (support.capMarginUp) {
-                        if (schedulerRowShown) SettingsDivider(styles)
-                        SettingsDropdownRow(
-                            title = stringResource(R.string.cpu_capacity_margin),
-                            subtitle = stringResource(R.string.cpu_capacity_margin_subtitle),
-                            currentValue = labelFor(currentCapacityMarginRaw, capacityMarginLevels),
-                            availableValues = capacityMarginLevels,
-                            isRooted = true,
-                            styles = styles,
-                            onValueSelected = { selected ->
-                                val raw = selected.substringBefore(" ").trim()
-                                currentCapacityMarginRaw = raw
-
-                                applyTweak(resources.getString(R.string.cpu_capacity_margin), { KernelControlEngine.setCapacityMargin(raw) }, { currentCapacityMarginRaw = KernelControlEngine.readCapacityMarginUp() }) {
-                                    putString("saved_capacity_margin", raw)
-                                }
-                            }
-                        )
-                    }
-                }
-
-            }
-
-            // =================================================
-            // SECTION 3: Tunables
+            // SECTION 2: Планувальник і тюнінги
             // =================================================
             val anyFreqList = clusters.firstOrNull()?.let { c -> clusterFreqs[c.id] } ?: emptyList()
-            val showTunablesSection = support.schedutilUpRate || (support.interactiveHispeed && anyFreqList.isNotEmpty()) || support.touchBoost
-            if (showTunablesSection) {
-                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_tunables_section)) {
-                    var tunableRowShown = false
 
-                    if (support.schedutilUpRate) {
-                        SettingsDropdownRow(
-                            title = stringResource(R.string.cpu_schedutil_rate),
-                            subtitle = stringResource(R.string.cpu_schedutil_rate_subtitle),
-                            currentValue = if (schedutilUpRate.isBlank()) "—" else schedutilUpRate,
-                            availableValues = timingRates,
-                            isRooted = true,
-                            styles = styles,
-                            onValueSelected = { selected ->
-                                schedutilUpRate = selected
-
-                                applyTweak(resources.getString(R.string.cpu_schedutil_rate), { KernelControlEngine.setSchedutilUpRateUs(selected) }, { schedutilUpRate = KernelControlEngine.readSchedutilUpRateUs() }) {
-                                    putString("saved_schedutil_up_rate", selected)
-                                }
-                            }
-                        )
-                        tunableRowShown = true
-                    }
-
-                    if (support.interactiveHispeed && anyFreqList.isNotEmpty()) {
-                        if (tunableRowShown) SettingsDivider(styles)
-                        SettingsDropdownRow(
-                            title = stringResource(R.string.cpu_hispeed),
-                            subtitle = stringResource(R.string.cpu_hispeed_subtitle),
-                            currentValue = interactiveHispeedFreqKHz.toLongOrNull()?.let { khzLabel(it) } ?: "—",
-                            availableValues = anyFreqList.map(::khzLabel).distinct(),
-                            isRooted = true,
-                            styles = styles,
-                            onValueSelected = { selected ->
-                                val khz = FrequencyLimits.fromLabel(selected, anyFreqList, KHZ_PER_MHZ)?.toString() ?: return@SettingsDropdownRow
-                                interactiveHispeedFreqKHz = khz
-
-                                applyTweak(resources.getString(R.string.cpu_hispeed), { KernelControlEngine.setInteractiveHispeedFreqKHz(khz) }, { interactiveHispeedFreqKHz = KernelControlEngine.readInteractiveHispeedFreqKHz() }) {
-                                    putString("saved_interactive_hispeed_khz", khz)
-                                }
-                            }
-                        )
-                        tunableRowShown = true
-                    }
-
-                    if (support.touchBoost) {
-                        if (tunableRowShown) SettingsDivider(styles)
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.cpu_touchboost),
-                            subtitle = stringResource(R.string.cpu_touchboost_subtitle),
-                            checked = isTouchBoostEnabled,
-                            styles = styles,
-                            onCheckedChange = { checked ->
-                                isTouchBoostEnabled = checked
-
-                                applyTweak(resources.getString(R.string.cpu_touchboost), { KernelControlEngine.setTouchBoost(checked) }, { isTouchBoostEnabled = KernelControlEngine.readTouchBoost() }) {
-                                    putString("saved_touchboost", if (checked) "1" else "0")
-                                }
-                            }
-                        )
-                    }
+            val schedulerRows = buildList<@Composable () -> Unit> {
+                if (CpuTweak.EAS in tweaks) add { SwitchTweak(CpuTweak.EAS, R.string.cpu_eas, R.string.cpu_eas_subtitle, tweaks, styles, ::setTweak) }
+                if (CpuTweak.SCHED_BOOST in tweaks) add {
+                    LevelTweak(CpuTweak.SCHED_BOOST, R.string.cpu_sched_boost, R.string.cpu_sched_boost_subtitle, schedBoostLevels, tweaks, ::labelFor, styles, ::setTweak)
                 }
-
-            }
-
-            // =================================================
-            // SECTION 4: Power
-            // =================================================
-            val showPowerSection = support.mcSaving || support.powerCollapse
-            if (showPowerSection) {
-                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_power_section)) {
-                    var powerRowShown = false
-
-                    if (support.mcSaving) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.cpu_mc_saving),
-                            subtitle = stringResource(R.string.cpu_mc_saving_subtitle),
-                            checked = isMulticoreSavingEnabled,
-                            styles = styles,
-                            onCheckedChange = { checked ->
-                                isMulticoreSavingEnabled = checked
-
-                                applyTweak(resources.getString(R.string.cpu_mc_saving), { KernelControlEngine.setMulticorePowerSaving(checked) }, { isMulticoreSavingEnabled = KernelControlEngine.readMulticorePowerSaving() }) {
-                                    putString("saved_mc", if (checked) "1" else "0")
-                                }
-                            }
-                        )
-                        powerRowShown = true
-                    }
-
-                    if (support.powerCollapse) {
-                        if (powerRowShown) SettingsDivider(styles)
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.cpu_power_collapse),
-                            subtitle = stringResource(R.string.cpu_power_collapse_subtitle),
-                            checked = isPowerCollapseEnabled,
-                            styles = styles,
-                            onCheckedChange = { checked ->
-                                isPowerCollapseEnabled = checked
-
-                                applyTweak(resources.getString(R.string.cpu_power_collapse), { KernelControlEngine.setPowerCollapse(checked) }, { isPowerCollapseEnabled = KernelControlEngine.readPowerCollapse() }) {
-                                    putString("saved_pc", if (checked) "1" else "0")
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-
-            // =================================================
-            // SECTION 5: Thermal
-            // =================================================
-            if (thermal != null && support.thermal) {
-                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_thermal_section)) {
-                    SettingsSwitchRow(
-                        title = stringResource(R.string.cpu_thermal),
-                        subtitle = stringResource(R.string.cpu_thermal_subtitle),
-                        checked = isThermalEnabled,
+                if (hasMigrate) add {
+                    val title = stringResource(R.string.cpu_migrate)
+                    val current = listOf(CpuTweak.UP_MIGRATE, CpuTweak.DOWN_MIGRATE).joinToString(" ") { NodeValues.collapse(tweaks[it].orEmpty()) }
+                    SettingsDropdownRow(
+                        title = title,
+                        subtitle = stringResource(R.string.cpu_migrate_subtitle),
+                        currentValue = labelFor(current, migrateLevels),
+                        availableValues = migrateLevels,
+                        isRooted = true,
                         styles = styles,
-                        onCheckedChange = { enabled ->
-                            isThermalEnabled = enabled
-
-                            applyTweak(resources.getString(R.string.cpu_thermal), { KernelControlEngine.setThermalEnabled(enabled) }, { isThermalEnabled = KernelControlEngine.readThermalEnabled() }) {
-                                putString("saved_thermal", if (enabled) "1" else "0")
+                        onValueSelected = { selected ->
+                            val parts = selected.substringBefore(" (").trim().split(" ").filter { it.isNotBlank() }
+                            if (parts.size < 2) return@SettingsDropdownRow
+                            val (up, down) = parts
+                            tweaks[CpuTweak.UP_MIGRATE] = up
+                            tweaks[CpuTweak.DOWN_MIGRATE] = down
+                            launchTweak {
+                                val failed = KernelControlEngine.setMigrateThresholds(up, down).firstOrNull { !it.ok }
+                                if (failed == null) prefs.edit { CpuTweak.UP_MIGRATE.save(this, up); CpuTweak.DOWN_MIGRATE.save(this, down) }
+                                refreshTweaks()
+                                if (failed != null) reportFailure(title, failed)
                             }
                         }
                     )
                 }
+                if (CpuTweak.INIT_TASK_UTIL in tweaks) add {
+                    LevelTweak(CpuTweak.INIT_TASK_UTIL, R.string.cpu_init_util, R.string.cpu_init_util_subtitle, initUtilLevels, tweaks, ::labelFor, styles, ::setTweak)
+                }
+                if (CpuTweak.AUTOGROUP in tweaks) add { SwitchTweak(CpuTweak.AUTOGROUP, R.string.cpu_autogroup, R.string.cpu_autogroup_subtitle, tweaks, styles, ::setTweak) }
+                if (CpuTweak.CAPACITY_MARGIN in tweaks) add {
+                    LevelTweak(CpuTweak.CAPACITY_MARGIN, R.string.cpu_capacity_margin, R.string.cpu_capacity_margin_subtitle, capacityMarginLevels, tweaks, ::labelFor, styles, ::setTweak)
+                }
             }
+            TweakCard(R.string.cpu_scheduler_section, schedulerRows, styles)
+
+            val tunableRows = buildList<@Composable () -> Unit> {
+                if (CpuTweak.UP_RATE_LIMIT in tweaks) add {
+                    LevelTweak(CpuTweak.UP_RATE_LIMIT, R.string.cpu_schedutil_rate, R.string.cpu_schedutil_rate_subtitle, CPU_TIMING_RATES, tweaks, { raw, _ -> raw.ifBlank { "—" } }, styles, ::setTweak)
+                }
+                if (CpuTweak.INTERACTIVE_HISPEED in tweaks && anyFreqList.isNotEmpty()) add {
+                    val title = stringResource(R.string.cpu_hispeed)
+                    SettingsDropdownRow(
+                        title = title,
+                        subtitle = stringResource(R.string.cpu_hispeed_subtitle),
+                        currentValue = tweaks[CpuTweak.INTERACTIVE_HISPEED]?.toLongOrNull()?.let { khzLabel(it) } ?: "—",
+                        availableValues = anyFreqList.map(::khzLabel).distinct(),
+                        isRooted = true,
+                        styles = styles,
+                        onValueSelected = { selected ->
+                            FrequencyLimits.fromLabel(selected, anyFreqList, KHZ_PER_MHZ)?.let { setTweak(CpuTweak.INTERACTIVE_HISPEED, title, it.toString()) }
+                        }
+                    )
+                }
+                if (CpuTweak.TOUCH_BOOST in tweaks) add { SwitchTweak(CpuTweak.TOUCH_BOOST, R.string.cpu_touchboost, R.string.cpu_touchboost_subtitle, tweaks, styles, ::setTweak) }
+            }
+            TweakCard(R.string.cpu_tunables_section, tunableRows, styles)
+
+            val thermalRows = buildList<@Composable () -> Unit> {
+                if (CpuTweak.THERMAL in tweaks) add { SwitchTweak(CpuTweak.THERMAL, R.string.cpu_thermal, R.string.cpu_thermal_subtitle, tweaks, styles, ::setTweak) }
+            }
+            TweakCard(R.string.cpu_thermal_section, thermalRows, styles)
         }
     }
+}
+
+/** Картка з рядками через роздільник; без жодного рядка не показується. */
+@Composable
+private fun TweakCard(@StringRes title: Int, rows: List<@Composable () -> Unit>, styles: InfoCardStyles) {
+    if (rows.isEmpty()) return
+    StyledBlockCard(styles = styles, title = stringResource(title)) {
+        rows.forEachIndexed { index, row ->
+            if (index > 0) SettingsDivider(styles)
+            row()
+        }
+    }
+}
+
+@Composable
+private fun SwitchTweak(
+    tweak: CpuTweak,
+    @StringRes title: Int,
+    @StringRes subtitle: Int,
+    values: Map<CpuTweak, String>,
+    styles: InfoCardStyles,
+    onChange: (CpuTweak, String, String) -> Unit
+) {
+    val label = stringResource(title)
+    SettingsSwitchRow(
+        title = label,
+        subtitle = stringResource(subtitle),
+        checked = NodeValues.toBooleanOrNull(values[tweak]) == true,
+        styles = styles,
+        onCheckedChange = { onChange(tweak, label, if (it) "1" else "0") }
+    )
+}
+
+@Composable
+private fun LevelTweak(
+    tweak: CpuTweak,
+    @StringRes title: Int,
+    @StringRes subtitle: Int,
+    levels: List<String>,
+    values: Map<CpuTweak, String>,
+    display: (String, List<String>) -> String,
+    styles: InfoCardStyles,
+    onChange: (CpuTweak, String, String) -> Unit
+) {
+    val label = stringResource(title)
+    SettingsDropdownRow(
+        title = label,
+        subtitle = stringResource(subtitle),
+        currentValue = display(values[tweak].orEmpty(), levels),
+        availableValues = levels,
+        isRooted = true,
+        styles = styles,
+        onValueSelected = { onChange(tweak, label, it.substringBefore(" ").trim()) }
+    )
 }

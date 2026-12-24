@@ -10,13 +10,11 @@ import androidx.core.content.edit
 import com.craftforge.app.R
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.TweakQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * Живе довше за екран: якщо вийти одразу після вибору, ядро вже прийме значення, тож його треба
@@ -24,15 +22,9 @@ import kotlinx.coroutines.withContext
  */
 internal val tweakScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-/**
- * Одна черга на всі екрани: м'ютекс справедливий, тож швидкі послідовні вибори записуються в тому ж
- * порядку, і в ядрі лишається останній.
- */
-private val tweakOrder = Mutex()
-
 /** Викликати з головного потоку: саме тоді місце в черзі займається в порядку натискань. */
 internal fun launchTweak(action: suspend () -> Unit) {
-    tweakScope.launch { tweakOrder.withLock { withContext(Dispatchers.IO) { action() } } }
+    tweakScope.launch { TweakQueue.run(action) }
 }
 
 /**
@@ -67,13 +59,15 @@ class TweakWriter(
         prefValue: String,
         onFailure: () -> Unit,
         onSuccess: () -> Unit = {},
+        save: () -> Unit = { prefs.edit { putString(prefKey, prefValue) } },
         action: suspend () -> List<RootManager.CmdResult>
     ) {
         scope.launch {
-            val results = tweakOrder.withLock { withContext(Dispatchers.IO) { action() } }
+            val results = TweakQueue.run {
+                action().also { results -> if (results.isNotEmpty() && results.all { it.ok }) save() }
+            }
             val failed = results.firstOrNull { !it.ok }
             if (failed == null && results.isNotEmpty()) {
-                prefs.edit { putString(prefKey, prefValue) }
                 onSuccess()
             } else {
                 onFailure()

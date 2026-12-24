@@ -13,7 +13,8 @@
 
 - **Smart Probing Engine**: Dynamically detects supported kernel features (EAS, MGLRU, Adreno Idler) without hardcoding paths, making it universally compatible across different kernels (v4.9 to v6.1+).
 - **CPU Engineering**: Deep control over CPU Governors, Frequencies, Energy Aware Scheduling (EAS), Multicore Power Savings, and Governor Tunables.
-- **GPU Tuning**: Governor and frequency limits for Qualcomm Adreno (KGSL) and other GPUs exposed through devfreq (e.g. Mali), plus Adreno Boost and Adreno Idler where the kernel supports them.
+- **GPU Tuning**: Governor and frequency limits for Qualcomm Adreno (KGSL), Google Tensor, Samsung Exynos, MediaTek (upper limit only) and other GPUs exposed through devfreq, plus Adreno Boost and Adreno Idler where the kernel supports them.
+- **Tweak Keeper**: While the screen is on, the background service checks saved tweaks once a minute and restores the ones the system has changed, giving up after three attempts.
 - **Advanced Memory & I/O**: Manage ZRAM algorithms, Swappiness, Multi-Gen LRU (MGLRU), Dirty Cache Ratios, and Storage I/O Queues (supports both UFS and eMMC).
 - **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, and IPv6 settings.
 - **Hidden Settings**: Opens MIUI / HyperOS and Android screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).

@@ -50,6 +50,8 @@ object RootManager {
 
     private const val CACHE_LIMIT = 512
 
+    private const val NODE_MARK = "@craftforge-node "
+
     const val ERR_TIMEOUT = "timeout"
     const val ERR_READBACK_MISMATCH = "readback_mismatch"
 
@@ -209,13 +211,6 @@ object RootManager {
         return runProcess(listOf(su, "-c", cmd), timeoutSec)
     }
 
-    fun execRootScript(commands: List<String>, timeoutSec: Long = 20): CmdResult =
-        if (commands.isEmpty()) {
-            CmdResult(0, "", "", used = "script")
-        } else {
-            execRootIsolated(commands.joinToString("\n"), timeoutSec)
-        }
-
     fun clearNodeCaches() {
         existsCache.clear()
         writableCache.clear()
@@ -279,6 +274,21 @@ object RootManager {
 
         cachePut(readCache, path, CachedRead(value, System.nanoTime()))
         return value
+    }
+
+    /** Свіжі значення багатьох вузлів одним викликом root; відсутніх у відповіді немає. */
+    fun readNodes(paths: List<String>): Map<String, String> {
+        if (paths.isEmpty()) return emptyMap()
+        val out = execRoot(
+            paths.withIndex().joinToString("\n") { (index, path) ->
+                "[ -e ${shQuote(path)} ] && { echo; echo '$NODE_MARK$index'; cat ${shQuote(path)} 2>/dev/null; }"
+            } + "\ntrue"
+        ).out
+        return out.split(NODE_MARK).drop(1).mapNotNull { chunk ->
+            val path = chunk.substringBefore('\n').trim().toIntOrNull()?.let(paths::getOrNull)
+            val value = chunk.substringAfter('\n', "").trim()
+            if (path != null && value.isNotEmpty()) path to value else null
+        }.toMap()
     }
 
     /**
