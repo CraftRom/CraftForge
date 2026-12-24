@@ -18,7 +18,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.SettingsBadgeRow
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsDropdownRow
@@ -157,8 +159,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         ZramApplyStage.DONE -> resources.getString(R.string.zram_progress_done)
     }
 
+    var isLoading by remember { mutableStateOf(isRooted) }
     LaunchedEffect(isRooted) {
         if (isRooted) {
+            isLoading = true
             withContext(Dispatchers.IO) {
                 fun probeNode(vararg paths: String): Pair<String, String>? {
                     for (path in paths) {
@@ -237,6 +241,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 dirtyBgRatioPath = dbgProbe?.first
                 currentDirtyBgRatio = displayForRaw(dbgProbe?.second, dirtyBgRatioLevels)
             }
+            isLoading = false
         } else {
             currentIo = lockedText
             currentReadAhead = lockedText
@@ -258,6 +263,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 .verticalScroll(scrollState)
                 .padding(bottom = 16.dp)
         ) {
+            if (isLoading) {
+                LoadingCards(styles)
+                return@Column
+            }
             val showStorageSection = schedulerPaths.isNotEmpty() || readAheadPaths.isNotEmpty() || nrRequestsPaths.isNotEmpty() || addRandomPaths.isNotEmpty() || ioStatsPaths.isNotEmpty() || !isRooted
             if (showStorageSection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.io_section_storage)) {
@@ -386,7 +395,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 var refreshedCurrent = selected
                                 var refreshedAvailable = availableZramComps
                                 if (success) {
-                                    prefs.edit().putString("saved_zram_comp", selected).apply()
+                                    prefs.edit { putString("saved_zram_comp", selected) }
                                     zramCompPath?.let { path ->
                                         RootManager.readNode(path, forceRefresh = true)?.let { raw ->
                                             refreshedAvailable = NodeValues.options(raw)
@@ -427,7 +436,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (swappinessPath != null || !isRooted) {
-                        SettingsDivider(styles)
+                        if (zramCompPath != null || !isRooted) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_zram_swappiness_title),
                             subtitle = stringResource(R.string.io_zram_swappiness_subtitle),
@@ -443,7 +452,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (pageClusterPath != null || !isRooted) {
-                        SettingsDivider(styles)
+                        if (zramCompPath != null || swappinessPath != null || !isRooted) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_page_cluster_title),
                             subtitle = stringResource(R.string.io_page_cluster_subtitle),
@@ -459,7 +468,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (vfsPath != null || !isRooted) {
-                        SettingsDivider(styles)
+                        if (zramCompPath != null || swappinessPath != null || pageClusterPath != null || !isRooted) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_vfs_title),
                             subtitle = stringResource(R.string.io_vfs_subtitle),
@@ -494,7 +503,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (watermarkPath != null || !isRooted) {
-                        SettingsDivider(styles)
+                        if (mglruPath != null || !isRooted) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_watermark_title),
                             subtitle = stringResource(R.string.io_watermark_subtitle),
@@ -512,6 +521,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             }
 
             val showDirtySection = dirtyRatioPath != null || dirtyBgRatioPath != null || !isRooted
+            if (!showStorageSection && !showVmSection && !showAdvVmSection && !showDirtySection) NothingSupportedCard(styles)
             if (showDirtySection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.io_section_dirty)) {
                     if (dirtyRatioPath != null || !isRooted) {
@@ -530,7 +540,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
 
                     if (dirtyBgRatioPath != null || !isRooted) {
-                        SettingsDivider(styles)
+                        if (dirtyRatioPath != null || !isRooted) SettingsDivider(styles)
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_dirty_bg_ratio_title),
                             subtitle = stringResource(R.string.io_dirty_bg_ratio_subtitle),

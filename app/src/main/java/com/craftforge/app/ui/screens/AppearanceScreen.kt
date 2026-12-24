@@ -55,7 +55,9 @@ fun AppearanceScreen(appearance: Appearance, onChange: (Appearance) -> Unit, onB
                         SegmentedButton(
                             selected = appearance.mode == mode,
                             onClick = { onChange(appearance.copy(mode = mode)) },
-                            shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size)
+                            shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
+                            // Позначка обрізала б напис на вузькому екрані, а вибір видно й за кольором.
+                            icon = {}
                         ) { Text(stringResource(mode.label()), maxLines = 1) }
                     }
                 }

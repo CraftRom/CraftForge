@@ -777,6 +777,9 @@
     <string name="system_access">Access</string>
     <string name="system_apps">Apps</string>
     <string name="profiles_title_section">Sets of settings</string>
+    <string name="tweaks_nothing">Nothing to tune here</string>
+    <string name="tweaks_nothing_text">This kernel does not expose any of the settings from this section.</string>
+
     <!-- hidden:begin -->
     <string name="common_root_required_text">These settings need root access. Allow it in Magisk, KernelSU or APatch and reopen the screen.</string>
     <string name="tweaks_hidden_section">Hidden settings</string>

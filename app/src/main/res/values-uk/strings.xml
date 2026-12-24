@@ -723,6 +723,9 @@
     <string name="system_access">Доступ</string>
     <string name="system_apps">Застосунки</string>
     <string name="profiles_title_section">Набори налаштувань</string>
+    <string name="tweaks_nothing">Тут немає що налаштовувати</string>
+    <string name="tweaks_nothing_text">Ядро цього телефона не надає жодного параметра з цього розділу.</string>
+
     <!-- hidden:begin -->
     <string name="common_root_required_text">Для цих налаштувань потрібен root-доступ. Надайте його в Magisk, KernelSU чи APatch і відкрийте екран знову.</string>
     <string name="tweaks_hidden_section">Приховані налаштування</string>

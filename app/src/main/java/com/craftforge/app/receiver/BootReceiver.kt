@@ -23,7 +23,7 @@ class BootReceiver : BroadcastReceiver() {
         if (!prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) return
 
         val guard = BootGuard(prefs)
-        if (!guard.onBoot()) {
+        if (!guard.onBoot(TweaksService.bootCount(context))) {
             Log.w(TAG, "Apply on boot disabled after repeated unstable boots")
             KernelOperationNotifier.showBootApplyDisabled(context)
             return

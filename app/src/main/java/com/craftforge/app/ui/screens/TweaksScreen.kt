@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import com.craftforge.app.R
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
@@ -241,7 +242,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
                         title = stringResource(R.string.tweaks_apply_boot), subtitle = stringResource(R.string.tweaks_apply_boot_subtitle), checked = runOnBoot, styles = styles,
                         onCheckedChange = {
                             runOnBoot = it
-                            prefs.edit().putBoolean("run_on_boot", it).apply()
+                            prefs.edit { putBoolean("run_on_boot", it) }
                         }
                     )
                     if (runInBg || runOnBoot) BackgroundLimitRow(isRooted, styles)
@@ -295,6 +296,12 @@ private fun ResetTweaksDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.tweaks_reset_action)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
     )
+}
+
+/** Замість порожнього екрана, коли ядро не дає жодного з потрібних вузлів. */
+@Composable
+internal fun NothingSupportedCard(styles: InfoCardStyles) = StyledBlockCard(title = "", styles = styles) {
+    SettingsRow(stringResource(R.string.tweaks_nothing), stringResource(R.string.tweaks_nothing_text), styles = styles)
 }
 
 @Composable

@@ -11,8 +11,13 @@ import androidx.core.content.edit
  */
 class BootGuard(private val prefs: SharedPreferences) {
 
-    /** @return true, якщо твіки можна застосовувати на цьому завантаженні. */
-    fun onBoot(): Boolean {
+    /**
+     * @param boot номер завантаження, 0 — невідомий. Деякі прошивки повідомляють про одне завантаження
+     * кількома подіями, і без номера одне перезавантаження рахувалося б за два.
+     * @return true, якщо твіки можна застосовувати на цьому завантаженні.
+     */
+    fun onBoot(boot: Int = 0): Boolean {
+        if (boot > 0 && prefs.getInt(KEY_LAST_BOOT, 0) == boot) return true
         val unstable = prefs.getInt(KEY_UNSTABLE_BOOTS, 0)
         if (unstable >= MAX_UNSTABLE_BOOTS) {
             prefs.edit(commit = true) {
@@ -22,7 +27,10 @@ class BootGuard(private val prefs: SharedPreferences) {
             return false
         }
         // commit, а не apply: після падіння ядра асинхронний запис може не потрапити на диск.
-        prefs.edit(commit = true) { putInt(KEY_UNSTABLE_BOOTS, unstable + 1) }
+        prefs.edit(commit = true) {
+            putInt(KEY_UNSTABLE_BOOTS, unstable + 1)
+            putInt(KEY_LAST_BOOT, boot)
+        }
         return true
     }
 
@@ -43,6 +51,7 @@ class BootGuard(private val prefs: SharedPreferences) {
     companion object {
         const val KEY_RUN_ON_BOOT = "run_on_boot"
         const val KEY_UNSTABLE_BOOTS = "unstable_boot_count"
+        private const val KEY_LAST_BOOT = "last_counted_boot"
         const val MAX_UNSTABLE_BOOTS = 2
         const val STABILITY_WINDOW_MS = 90_000L
     }

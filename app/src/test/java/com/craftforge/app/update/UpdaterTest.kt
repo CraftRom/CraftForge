@@ -28,14 +28,19 @@ class UpdaterTest {
     private val digest = MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
     private var status = 200
     private var requests = 0
+    private val filesGate = java.util.concurrent.CountDownLatch(1)
+    private var holdFiles = false
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/api") { exchange ->
             requests++
+            if (status != 200) Thread.sleep(300)
             val body = json().toByteArray()
             exchange.sendResponseHeaders(status, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
         }
+        executor = java.util.concurrent.Executors.newCachedThreadPool()
         createContext("/files/") { exchange ->
+            if (holdFiles) filesGate.await()
             exchange.sendResponseHeaders(200, apk.size.toLong())
             exchange.responseBody.use { it.write(apk) }
         }
@@ -97,6 +102,22 @@ class UpdaterTest {
         updater.checkIfDue(checked + 90_000_000)
         assertFalse(updater.state.value.isChecking)
         assertEquals(3, requests)
+    }
+
+    @Test
+    fun `failed check does not hide a running download`() {
+        updater.check()
+        val release = await { it.releases.isNotEmpty() && !it.isChecking }.newer(installed = 20204).first()
+        status = 500
+        holdFiles = true
+        updater.check()
+        updater.downloadAndInstall(release)
+        val state = await { !it.isChecking }
+        assertEquals(UpdateProblem.SERVER, state.problem)
+        assertEquals(UpdateStep.DOWNLOADING, state.step)
+        updater.cancel()
+        filesGate.countDown()
+        assertEquals(UpdateStep.NONE, await { it.step == UpdateStep.NONE }.step)
     }
 
     @Test
