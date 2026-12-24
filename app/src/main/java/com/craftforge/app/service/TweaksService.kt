@@ -59,6 +59,12 @@ class TweaksService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val CHECK_INTERVAL_MS = 60_000L
 
+        /** Доки подія про екран дійде від приймача до [AutoEngine]. */
+        private const val HANDOVER_WAKE_MS = 3_000L
+
+        /** Лише межа на випадок зависання: зазвичай перемикання триває кілька секунд. */
+        private const val SWITCH_WAKE_MS = 60_000L
+
         /** Після завантаження root-менеджер може підніматися довше за сам BOOT_COMPLETED. */
         private const val ROOT_ATTEMPTS = 6
         private const val ROOT_RETRY_MS = 10_000L
@@ -196,18 +202,23 @@ class TweaksService : Service() {
 
     private suspend fun switchProfiles() {
         val auto = AutoProfiles.get(this)
+        val wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CraftForge:profile")
+        wakeLock.setReferenceCounted(false)
         AutoEngine(
             prefs = TweakPrefs.open(this),
             auto = auto,
             profiles = TweakProfiles.open(this),
-            states = DeviceStateWatcher(this, auto.rules).states(),
+            states = DeviceStateWatcher(this, auto.rules) {
+                if (auto.rules.value.run { enabled && screenOff != null }) wakeLock.acquire(HANDOVER_WAKE_MS)
+            }.states(),
             isTrialPending = TweakTrial.default?.pending?.map { it != null } ?: flowOf(false),
             onSwitched = { choice ->
                 showFinal(
                     if (choice == null) getString(R.string.auto_notification_base)
                     else getString(R.string.auto_notification, profileTitle(choice.profile), getString(choice.trigger.label))
                 )
-            }
+            },
+            keepAwake = { on -> if (on) wakeLock.acquire(SWITCH_WAKE_MS) else if (wakeLock.isHeld) wakeLock.release() }
         ).run()
     }
 
@@ -299,7 +310,7 @@ class TweaksService : Service() {
 /** Повертає вибір користувача, якщо діє автоматичний профіль. */
 suspend fun releaseAutoProfile(context: Context) = withContext(Dispatchers.IO) {
     val auto = AutoProfiles.get(context)
-    auto.wanted = null
+    auto.forget()
     TweakTrial.default?.pending?.first { it == null }
     if (auto.active.value != null) TweakApplier.switchAuto(TweakPrefs.open(context), auto, choice = null, tweaks = emptyMap())
 }

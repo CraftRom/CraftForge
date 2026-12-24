@@ -26,7 +26,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
 /** Стан, від якого залежать автоматичні профілі. Самі по собі ці спостереження пристрій не будять. */
-class DeviceStateWatcher(private val context: Context, private val rules: Flow<AutoRules>) {
+class DeviceStateWatcher(
+    private val context: Context,
+    private val rules: Flow<AutoRules>,
+    /** Викликається просто в приймачі: щойно він завершиться, процесор може заснути. */
+    private val onScreenOff: () -> Unit = {}
+) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun states(): Flow<DeviceState> {
@@ -55,7 +60,10 @@ class DeviceStateWatcher(private val context: Context, private val rules: Flow<A
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action == Intent.ACTION_BATTERY_CHANGED) battery = intent
+                when (intent.action) {
+                    Intent.ACTION_BATTERY_CHANGED -> battery = intent
+                    Intent.ACTION_SCREEN_OFF -> onScreenOff()
+                }
                 send()
             }
         }
