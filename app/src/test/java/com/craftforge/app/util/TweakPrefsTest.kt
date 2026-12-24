@@ -32,4 +32,20 @@ class TweakPrefsTest {
         assertFalse(prefs.contains("core_7_online"))
         assertTrue(prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false))
     }
+
+    @Test
+    fun `crossing the other saved limit keeps the last choice after reboot`() {
+        val prefs = TweakPrefs.open(org.robolectric.RuntimeEnvironment.getApplication())
+        fun save(isMax: Boolean, value: Long) = TweakPrefs.saveFrequencyLimit(prefs, "min", "max", isMax, value)
+        fun saved() = prefs.getString("min", null) to prefs.getString("max", null)
+
+        save(isMax = true, 1_000)
+        assertEquals(null to "1000", saved())
+        save(isMax = false, 1_800)
+        assertEquals("1800" to "1800", saved())
+        save(isMax = true, 2_400)
+        assertEquals("1800" to "2400", saved())
+        save(isMax = true, 600)
+        assertEquals("600" to "600", saved())
+    }
 }

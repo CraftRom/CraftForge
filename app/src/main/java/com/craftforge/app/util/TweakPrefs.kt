@@ -18,6 +18,20 @@ object TweakPrefs {
     /** Стани ядер лишилися від старих версій і при старті не застосовуються, тож їх не рахуємо. */
     fun savedCount(prefs: SharedPreferences): Int = tweakKeys(prefs).count { !it.startsWith("core_") }
 
+    /**
+     * Зберігає межу частоти. Якщо вона перетнула іншу збережену межу, ядро вже підтягнуло ту сусідню,
+     * тож оновлюємо і її: інакше після перезавантаження стара межа скасувала б новий вибір.
+     */
+    fun saveFrequencyLimit(prefs: SharedPreferences, minKey: String, maxKey: String, isMax: Boolean, value: Long) {
+        val otherKey = if (isMax) minKey else maxKey
+        val other = prefs.getString(otherKey, null)?.toLongOrNull()
+        val crossed = other != null && if (isMax) other > value else other < value
+        prefs.edit {
+            putString(if (isMax) maxKey else minKey, value.toString())
+            if (crossed) putString(otherKey, value.toString())
+        }
+    }
+
     /** Забуває твіки, але не чіпає налаштувань самого застосунку (наприклад, автозастосування). */
     fun clearSaved(prefs: SharedPreferences) {
         val keys = tweakKeys(prefs)
