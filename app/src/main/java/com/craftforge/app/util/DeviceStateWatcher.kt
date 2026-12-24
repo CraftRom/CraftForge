@@ -111,6 +111,6 @@ class ForegroundApp(private val context: Context) {
 
         fun hasAccess(context: Context): Boolean =
             context.getSystemService(AppOpsManager::class.java)
-                .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
+                .checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
     }
 }

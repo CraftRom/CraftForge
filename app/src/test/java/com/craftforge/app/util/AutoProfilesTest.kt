@@ -3,10 +3,14 @@ package com.craftforge.app.util
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.BatteryManager
+import android.os.Handler
 import android.os.PowerManager
 import android.os.Process
 import androidx.core.content.edit
@@ -34,6 +38,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -231,12 +236,17 @@ class AutoProfilesTest {
 
     @Test
     fun `battery, charger and screen are watched`() = runBlocking {
-        fun battery(level: Int, plugged: Int) = app.sendStickyBroadcast(
-            Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, level).putExtra(BatteryManager.EXTRA_SCALE, 200).putExtra(BatteryManager.EXTRA_PLUGGED, plugged)
-        )
+        val battery = Intent(Intent.ACTION_BATTERY_CHANGED)
+            .putExtra(BatteryManager.EXTRA_LEVEL, 30).putExtra(BatteryManager.EXTRA_SCALE, 200).putExtra(BatteryManager.EXTRA_PLUGGED, 1)
+        // Останній стан батареї система віддає одразу під час реєстрації приймача.
+        val context = object : ContextWrapper(app) {
+            override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter, permission: String?, scheduler: Handler?, flags: Int): Intent {
+                super.registerReceiver(receiver, filter, permission, scheduler, flags)
+                return battery
+            }
+        }
         shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
-        battery(30, 1)
-        val state = withTimeout(10_000) { DeviceStateWatcher(app, auto.rules).states().first() }
+        val state = withTimeout(10_000) { DeviceStateWatcher(context, auto.rules).states().first() }
         assertEquals(DeviceState(isScreenOn = false, isCharging = true, batteryPercent = 15), state)
     }
 
@@ -244,8 +254,10 @@ class AutoProfilesTest {
     fun `app on screen is known only with the usage access`() {
         val now = System.currentTimeMillis()
         val usage = shadowOf(app.getSystemService(UsageStatsManager::class.java))
-        usage.addEvent("x.game", now - 60_000, UsageEvents.Event.ACTIVITY_RESUMED)
-        usage.addEvent("x.other", now - 50_000, UsageEvents.Event.ACTIVITY_PAUSED)
+        fun event(name: String, time: Long, type: Int) =
+            usage.addEvent(EventBuilder.buildEvent().setPackage(name).setTimeStamp(time).setEventType(type).build())
+        event("x.game", now - 60_000, UsageEvents.Event.ACTIVITY_RESUMED)
+        event("x.other", now - 50_000, UsageEvents.Event.ACTIVITY_PAUSED)
         fun access(mode: Int) = shadowOf(app.getSystemService(AppOpsManager::class.java))
             .setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName, mode)
         access(AppOpsManager.MODE_DEFAULT)
@@ -255,7 +267,7 @@ class AutoProfilesTest {
         assertTrue(ForegroundApp.hasAccess(app))
         val foreground = ForegroundApp(app)
         assertEquals("x.game", foreground.current(now))
-        usage.addEvent("x.home", now + 1_000, UsageEvents.Event.ACTIVITY_RESUMED)
+        event("x.home", now + 1_000, UsageEvents.Event.ACTIVITY_RESUMED)
         assertEquals("x.home", foreground.current(now + 2_000))
         assertEquals("x.home", foreground.current(now + 60_000))
     }
