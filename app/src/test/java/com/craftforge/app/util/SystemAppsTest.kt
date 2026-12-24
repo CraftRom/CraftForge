@@ -3,6 +3,7 @@ package com.craftforge.app.util
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.craftforge.app.shell.ShizukuAccess
+import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -75,5 +76,16 @@ class SystemAppsTest {
 
         shell("java.lang.SecurityException: not allowed")
         assertEquals("java.lang.SecurityException: not allowed", apps.change("com.miui.analytics", AppAction.ENABLE))
+    }
+
+    @Test
+    fun `commands do not depend on the language of the phone`() {
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+            assertEquals("pm enable --user 10 'x.y'", AppAction.ENABLE.commandFor(10, "x.y"))
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 }

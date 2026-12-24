@@ -66,7 +66,7 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
     val auto = remember { AutoProfiles.get(context) }
     val active by auto.active.collectAsStateWithLifecycle()
 
-    var saved by remember { mutableStateOf(auto.base(prefs)) }
+    var saved by rememberFromPrefs(prefs) { auto.base(prefs) }
     var profiles by remember { mutableStateOf(store.list()) }
     var economy by remember { mutableStateOf(store.economy()) }
     var isApplying by remember { mutableStateOf(false) }

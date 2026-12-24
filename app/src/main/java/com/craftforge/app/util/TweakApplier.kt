@@ -82,12 +82,13 @@ object TweakApplier {
      * Перемикає профіль за умовою; з [choice] = null повертає вибір користувача. ZRAM не чіпає: його
      * перебудова вивантажує всю пам'ять підкачки й триває надто довго, щоб робити це самочинно.
      *
-     * @return null, якщо користувач саме вирішує, чи залишити ризиковану зміну.
+     * @return null, якщо користувач саме вирішує, чи залишити ризиковану зміну, або щойно вибрав профіль сам.
      */
     suspend fun switchAuto(prefs: SharedPreferences, auto: AutoProfiles, choice: AutoChoice?, tweaks: Map<String, String>): Summary? = switching.withLock {
         var isBusy = false
         val restored = TweakQueue.run {
-            isBusy = TweakTrial.default?.isActive == true
+            // Поки чекали на чергу, користувач міг вибрати профіль сам.
+            isBusy = TweakTrial.default?.isActive == true || (choice != null && choice == auto.held)
             if (isBusy) return@run null
             val base = auto.base(prefs)
             if (choice == null) {

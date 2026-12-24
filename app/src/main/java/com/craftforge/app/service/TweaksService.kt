@@ -375,8 +375,8 @@ class TweaksService : Service() {
             if (isBoot) guard.disarm()
             startAutoProfiles()
             whileScreenOn(CHECK_INTERVAL_MS, ROOT_RECHECK_MS) { RootManager.hasRoot() }
-            if (isBoot) guard.arm()
         }
+        if (isBoot) guard.arm()
         awake { applySystemTweaksWithProgress() }
     }
 

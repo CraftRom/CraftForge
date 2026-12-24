@@ -4,6 +4,8 @@ import android.content.pm.PackageInfo
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -17,8 +19,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.net.InetSocketAddress
-import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -152,4 +152,35 @@ class UpdaterTest {
         listOf(NoteLine.Heading("🚀 New"), NoteLine.Item("[Breaking] Add x"), NoteLine.Plain("Note: temporary")),
         parseNotes("## [0.3.0] - 2026\n\n### 🚀 New\n\n- **[Breaking]** Add `x`\n\n> **Note:** temporary\n")
     )
+
+    @Test
+    fun `cancelled download frees the screen at once and can be repeated`() {
+        val release = Release.parse("[${entry("v0.3.0", 7)}]", base).single()
+        holdFiles = true
+        updater.downloadAndInstall(release)
+        Thread.sleep(300)
+        updater.cancel()
+        // Сервер досі мовчить, а стан уже вільний.
+        assertEquals(UpdateStep.NONE, updater.state.value.step)
+
+        holdFiles = false
+        updater.downloadAndInstall(release)
+        assertEquals(UpdateStep.DOWNLOADING, updater.state.value.step)
+        assertFalse(updater.isExpected(5))
+        filesGate.countDown()
+        // Це не APK, тож друга спроба доходить до перевірки файлу й чесно про це каже.
+        val state = await { it.step == UpdateStep.NONE }
+        assertEquals(UpdateProblem.DAMAGED, state.problem)
+    }
+
+    @Test
+    fun `lost connection is reported and leaves no partial file`() {
+        val release = Release.parse("[${entry("v0.3.0", 7)}]", base).single()
+        server.stop(0)
+        updater.downloadAndInstall(release)
+        val state = await { it.step == UpdateStep.NONE }
+        assertEquals(UpdateProblem.NETWORK, state.problem)
+        val folder = java.io.File(RuntimeEnvironment.getApplication().cacheDir, "updates")
+        assertTrue(folder.listFiles().orEmpty().none { it.extension == "part" })
+    }
 }

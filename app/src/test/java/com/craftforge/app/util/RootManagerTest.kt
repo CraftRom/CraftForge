@@ -1,5 +1,6 @@
 package com.craftforge.app.util
 
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,7 +10,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 
 class RootManagerTest {
 
@@ -139,5 +139,34 @@ class RootManagerTest {
         assertFalse(RootManager.hasRoot())
         assertTrue(RootManager.hasRoot(retryNow = true))
         assertEquals(true, RootManager.rootState)
+    }
+
+    @Test
+    fun `revoked root is noticed and can be granted again`() {
+        val denied = File(tmp.root, "denied")
+        val su = fakeSu("[ -e '${denied.path}' ] && { echo denied >&2; exit 1; }")
+        RootManager.resetForTests(listOf(su))
+        assertTrue(RootManager.hasRoot())
+        assertEquals("ok", RootManager.execRoot("echo ok").out)
+
+        denied.createNewFile()
+        // Сесія, відкрита раніше, закінчується, а нової менеджер уже не дає.
+        assertEquals("timeout", RootManager.execRoot("sleep 20", timeoutSec = 1).err)
+        assertEquals("no_su", RootManager.execRoot("echo ok").err)
+        assertEquals(false, RootManager.rootState)
+
+        denied.delete()
+        assertTrue(RootManager.hasRoot(retryNow = true))
+        assertEquals("ok", RootManager.execRoot("echo ok").out)
+    }
+
+    @Test
+    fun `su hidden after a revocation means no root`() {
+        val su = fakeSu("[ \$# -eq 0 ] && exit 1")
+        RootManager.resetForTests(listOf(su))
+        assertEquals("ok", RootManager.execRoot("echo ok").out)
+        File(su).delete()
+        assertFalse(RootManager.execRoot("echo ok").ok)
+        assertEquals(false, RootManager.rootState)
     }
 }

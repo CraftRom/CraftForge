@@ -147,7 +147,7 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
     fun enable(on: Boolean) {
         change(rules.copy(enabled = on))
         if (TweaksService.isRunning) return
-        if (on) TweaksService.start(app) else tweakScope.launch { releaseAutoProfile(app) }
+        if (on) startTweaksService(app) else tweakScope.launch { releaseAutoProfile(app) }
     }
 
     if (isAdding) {

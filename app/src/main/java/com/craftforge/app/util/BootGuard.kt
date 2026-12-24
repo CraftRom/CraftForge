@@ -30,28 +30,37 @@ class BootGuard(private val prefs: SharedPreferences) {
         prefs.edit(commit = true) {
             putInt(KEY_UNSTABLE_BOOTS, unstable + 1)
             putInt(KEY_LAST_BOOT, boot)
+            remove(KEY_DISARMED)
         }
         return true
     }
 
     /** Твіки застосовуються вперше після завантаження. */
-    val isPending: Boolean get() = prefs.getInt(KEY_UNSTABLE_BOOTS, 0) > 0
+    val isPending: Boolean get() = isDisarmed || prefs.getInt(KEY_UNSTABLE_BOOTS, 0) > 0
+
+    /** Зберігається: службу можуть перезапустити, поки вона чекає на root, і захист не повинен зникнути. */
+    private val isDisarmed: Boolean get() = prefs.getBoolean(KEY_DISARMED, false)
 
     /** Твіки застосувати не вдалося, тож це завантаження не рахуємо; [arm] повертає позначку. */
-    fun disarm() = add(-1)
+    fun disarm() { if (!isDisarmed) add(-1, disarmed = true) }
 
-    fun arm() = add(1)
+    fun arm() { if (isDisarmed) add(1, disarmed = false) }
 
-    private fun add(change: Int) = prefs.edit(commit = true) {
+    private fun add(change: Int, disarmed: Boolean) = prefs.edit(commit = true) {
         putInt(KEY_UNSTABLE_BOOTS, (prefs.getInt(KEY_UNSTABLE_BOOTS, 0) + change).coerceAtLeast(0))
+        putBoolean(KEY_DISARMED, disarmed)
     }
 
-    fun markStable() = prefs.edit(commit = true) { putInt(KEY_UNSTABLE_BOOTS, 0) }
+    fun markStable() = prefs.edit(commit = true) {
+        putInt(KEY_UNSTABLE_BOOTS, 0)
+        remove(KEY_DISARMED)
+    }
 
     companion object {
         const val KEY_RUN_ON_BOOT = "run_on_boot"
         const val KEY_UNSTABLE_BOOTS = "unstable_boot_count"
         private const val KEY_LAST_BOOT = "last_counted_boot"
+        private const val KEY_DISARMED = "boot_guard_disarmed"
         const val MAX_UNSTABLE_BOOTS = 2
         const val STABILITY_WINDOW_MS = 90_000L
     }

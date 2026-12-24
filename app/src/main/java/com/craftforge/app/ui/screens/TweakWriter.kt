@@ -4,10 +4,14 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import com.craftforge.app.R
+import com.craftforge.app.service.TweaksService
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakQueue
@@ -22,6 +26,24 @@ import kotlinx.coroutines.launch
  * й зберегти, інакше після перезавантаження твік мовчки зникне.
  */
 internal val tweakScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+/** Відмову системи показуємо: перемикач інакше просто не ввімкнувся б без пояснень. */
+internal fun startTweaksService(context: Context) {
+    if (!TweaksService.start(context)) Toast.makeText(context.applicationContext, R.string.start_failed_title, Toast.LENGTH_LONG).show()
+}
+
+/** Стежить за збереженими твіками: їх змінюють і плитка, і служба, і дія, розпочата до повороту екрана. */
+@Composable
+internal fun <T> rememberFromPrefs(prefs: SharedPreferences, read: () -> T): MutableState<T> {
+    val state = remember(prefs) { mutableStateOf(read()) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> state.value = read() }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        state.value = read()
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return state
+}
 
 /** Викликати з головного потоку: саме тоді місце в черзі займається в порядку натискань. */
 internal fun launchTweak(action: suspend () -> Unit) {

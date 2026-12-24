@@ -89,7 +89,7 @@ fun AccessScreen(isRooted: Boolean, onBack: () -> Unit) {
                 val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAccess.PACKAGE)
                 when {
                     shizuku == ShizukuState.NEEDS_PERMISSION -> ShizukuAccess.requestPermission()
-                    launch != null -> context.startActivity(launch)
+                    launch != null -> runCatching { context.startActivity(launch) }.onFailure { openPage(context, SHIZUKU_PAGE) }
                     else -> openPage(context, SHIZUKU_PAGE)
                 }
             }

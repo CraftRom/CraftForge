@@ -89,11 +89,11 @@ class HyperOsFlagController(
     }
 
     /** Команди, що повернуть початкові значення всіх змінених прапорців. */
-    private fun updateRescue() {
+    private fun updateRescue(): RootManager.CmdResult {
         val commands = HyperOsFlag.entries.flatMap { it.values.keys }.mapNotNull { key ->
             prefs.getString(originalKey(key), null)?.let { writeCommand(key, it) }
         }
-        if (commands.isEmpty()) rescue.remove() else rescue.install(commands)
+        return if (commands.isEmpty()) rescue.remove() else rescue.install(commands)
     }
 
     /** Або застосовує всі значення, або повертає попередні. */
@@ -102,8 +102,15 @@ class HyperOsFlagController(
             read(key) ?: return RootManager.CmdResult(-1, "", "read_failed", used = key.name)
         }
         // Спершу зберігаємо: якщо процес вб'ють посеред запису, початкові значення не загубляться.
-        prefs.edit(commit = true) { originals.forEach { (key, value) -> putString(originalKey(key), value) } }
-        updateRescue()
+        // Збережене раніше не замінюємо: після невдалого вимкнення в системі лишилося вже наше значення.
+        val fresh = originals.filterKeys { !prefs.contains(originalKey(it)) }
+        prefs.edit(commit = true) { fresh.forEach { (key, value) -> putString(originalKey(key), value) } }
+        val guard = updateRescue()
+        // Властивості діють ще до запуску застосунку, тож без захисту від бутлупу їх не змінюємо.
+        if (!guard.ok && !flag.worksWithShell) {
+            prefs.edit(commit = true) { fresh.keys.forEach { remove(originalKey(it)) } }
+            return guard.copy(err = guard.err.ifBlank { "rescue_not_installed" })
+        }
         for ((key, value) in flag.values) {
             val result = write(key, value)
             if (!result.ok) {

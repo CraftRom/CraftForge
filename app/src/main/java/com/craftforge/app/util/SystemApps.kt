@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.webkit.WebView
 import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShizukuAccess
+import java.util.Locale
 
 enum class AppState { ENABLED, DISABLED, REMOVED }
 
@@ -27,7 +28,8 @@ enum class AppAction(internal val result: AppState, private val command: String)
     REMOVE(AppState.REMOVED, "pm uninstall -k --user %d %s"),
     RESTORE(AppState.ENABLED, "cmd package install-existing --user %d %s");
 
-    internal fun commandFor(user: Int, packageName: String) = command.format(user, RootManager.shellQuote(packageName))
+    /** Не мовою телефону: арабською чи перською номер користувача записався б іншими цифрами. */
+    internal fun commandFor(user: Int, packageName: String) = command.format(Locale.ROOT, user, RootManager.shellQuote(packageName))
 }
 
 /** Передвстановлені застосунки, зокрема ті, яких HyperOS не показує. Викликати поза головним потоком. */

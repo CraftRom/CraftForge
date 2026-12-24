@@ -153,6 +153,8 @@ class TweakTrial internal constructor(
         // Час минув, поки застосунок спав: значення вже міг повернути окремий процес.
         if (SystemClock.elapsedRealtime() >= current.deadline) return revert()
         val id = current.id
+        // Відповідь має пережити й застосунок: черга до журналу може бути довгою.
+        store.edit(commit = true) { putString(KEY_KEPT, id) }
         timer?.cancel()
         _pending.value = null
         token.delete()
@@ -261,6 +263,11 @@ class TweakTrial internal constructor(
             node.keys().asSequence().associateWith { key -> if (node.isNull(key)) null else node.getString(key) }
         }
         fun texts(name: String) = map(name)?.mapNotNull { (key, value) -> value?.let { key to it } }?.toMap()
+        // Лишилося тільки прибрати журнал; якщо ж є snapshot, то вже тривала наступна зміна.
+        if (!json.has("snapshot") && json.getString("id") == store.getString(KEY_KEPT, null)) {
+            clear()
+            return null
+        }
         Journal(json.getInt("boot"), json.getString("id"), LinkedHashMap(texts("nodes").orEmpty()), map("choices").orEmpty().toMutableMap(), texts("snapshot"))
     }.getOrNull()
 
@@ -268,6 +275,7 @@ class TweakTrial internal constructor(
         private const val TAG = "TweakTrial"
         private const val KEY_ENABLED = "trial_enabled"
         private const val KEY_JOURNAL = "journal"
+        private const val KEY_KEPT = "kept"
         private const val DURATION_MS = 15_000L
 
         /** Спершу має спрацювати сам застосунок: він поверне ще й збережений вибір. */
