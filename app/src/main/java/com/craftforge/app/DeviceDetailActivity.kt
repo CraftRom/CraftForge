@@ -3,20 +3,19 @@ package com.craftforge.app
 import android.Manifest
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.craftforge.app.base.BaseActivity
 import com.craftforge.app.ui.screens.DeviceDetailScreen
-import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.util.PermissionManager
 import kotlinx.coroutines.launch
 
-class DeviceDetailActivity : ComponentActivity() {
+class DeviceDetailActivity : BaseActivity() {
 
     private val viewModel: DeviceDetailViewModel by viewModels {
         DeviceDetailViewModel.provideFactory(applicationContext)
@@ -40,11 +39,10 @@ class DeviceDetailActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.observe() }
         }
+    }
 
-        setContent {
-            DeviceTheme {
-                DeviceDetailScreen(viewModel = viewModel)
-            }
-        }
+    @Composable
+    override fun Content() {
+        DeviceDetailScreen(viewModel = viewModel)
     }
 }
