@@ -9,18 +9,25 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.craftforge.app.MainActivity
 import com.craftforge.app.R
+import com.craftforge.app.util.BootGuard
+import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.ZramManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 class TweaksService : Service() {
@@ -50,12 +57,15 @@ class TweaksService : Service() {
 
 
     companion object {
+        private const val TAG = "TweaksService"
         private const val CHANNEL_ID = "craftforge_core_service_v3"
         private const val NOTIFICATION_ID = 1001
         private const val EXECUTION_TIMEOUT = 30_000L
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val applyMutex = Mutex()
+    private var applyJob: Job? = null
     private lateinit var notificationManager: NotificationManager
     private lateinit var notificationBuilder: NotificationCompat.Builder
 
@@ -86,11 +96,17 @@ class TweaksService : Service() {
         try {
             startForeground(NOTIFICATION_ID, notificationBuilder.build())
         } catch (e: Exception) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) e.printStackTrace()
+            // Без foreground-стану система однаково вб'є сервіс посеред застосування.
+            Log.e(TAG, "startForeground rejected", e)
+            stopSelf()
+            return START_NOT_STICKY
         }
 
-        serviceScope.launch {
-            applySystemTweaksWithProgress()
+        applyJob?.cancel()
+        applyJob = serviceScope.launch {
+            applyMutex.withLock { applySystemTweaksWithProgress() }
+            delay(BootGuard.STABILITY_WINDOW_MS)
+            BootGuard(getSharedPreferences("TweaksPrefs", MODE_PRIVATE)).markStable()
         }
 
         return START_STICKY
@@ -107,21 +123,20 @@ class TweaksService : Service() {
         val savedZramComp = prefs.getString("saved_zram_comp", null)?.trim().orEmpty()
         if (savedZramComp.isNotEmpty()) {
             updateNotificationProgress(getString(R.string.service_notification_zram), 2, 4)
-            withTimeoutOrNull(EXECUTION_TIMEOUT) {
-                ZramManager.applyCompressionAlgorithm(savedZramComp) { stage, progress ->
-                    val text = when (stage) {
-                        ZramApplyStage.PREPARING -> getString(R.string.zram_progress_preparing)
-                        ZramApplyStage.SWAPOFF -> getString(R.string.zram_progress_swapoff)
-                        ZramApplyStage.RESETTING -> getString(R.string.zram_progress_reset)
-                        ZramApplyStage.SETTING_ALGO -> getString(R.string.zram_progress_set_algo)
-                        ZramApplyStage.RESTORING_SIZE -> getString(R.string.zram_progress_restore_size)
-                        ZramApplyStage.REENABLING_SWAP -> getString(R.string.zram_progress_reenable_swap)
-                        ZramApplyStage.VERIFYING -> getString(R.string.zram_progress_verify)
-                        ZramApplyStage.DONE -> getString(R.string.zram_progress_done)
-                    }
-                    notificationBuilder.setContentText(text).setProgress(100, progress, false)
-                    notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
+            // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
+            ZramManager.default.applyCompressionAlgorithm(savedZramComp) { stage, progress ->
+                val text = when (stage) {
+                    ZramApplyStage.PREPARING -> getString(R.string.zram_progress_preparing)
+                    ZramApplyStage.SWAPOFF -> getString(R.string.zram_progress_swapoff)
+                    ZramApplyStage.RESETTING -> getString(R.string.zram_progress_reset)
+                    ZramApplyStage.SETTING_ALGO -> getString(R.string.zram_progress_set_algo)
+                    ZramApplyStage.RESTORING_SIZE -> getString(R.string.zram_progress_restore_size)
+                    ZramApplyStage.REENABLING_SWAP -> getString(R.string.zram_progress_reenable_swap)
+                    ZramApplyStage.VERIFYING -> getString(R.string.zram_progress_verify)
+                    ZramApplyStage.DONE -> getString(R.string.zram_progress_done)
                 }
+                notificationBuilder.setContentText(text).setProgress(100, progress, false)
+                notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
             }
         }
 
@@ -134,46 +149,23 @@ class TweaksService : Service() {
             }
         }
 
-        val failedCpuWrites = cpuResults.count { !it.ok }
-        val appliedCpuWrites = cpuResults.count { it.ok }
+        val gpuResults = withTimeoutOrNull(EXECUTION_TIMEOUT) { GpuController.applySaved(prefs) }.orEmpty()
+
+        val failedWrites = cpuResults.count { !it.ok } + gpuResults.count { !it.ok }
+        val appliedWrites = cpuResults.count { it.ok } + gpuResults.count { it.ok }
 
         updateNotificationProgress(getString(R.string.service_notification_finalize), 4, 4)
         updateNotificationFinal(
-            if (failedCpuWrites == 0) {
-                getString(R.string.service_notification_active_ok, appliedCpuWrites)
+            if (failedWrites == 0) {
+                getString(R.string.service_notification_active_ok, appliedWrites)
             } else {
-                getString(R.string.service_notification_active_mixed, appliedCpuWrites, failedCpuWrites)
+                getString(R.string.service_notification_active_mixed, appliedWrites, failedWrites)
             }
         )
     }
 
     private fun buildNonCpuCommands(prefs: android.content.SharedPreferences): List<String> {
         val commands = linkedSetOf<String>()
-
-        // GPU - Qualcomm KGSL + generic devfreq GPU fallbacks
-        addWrites(commands, prefs.getString("saved_gpu_governor", null),
-            "/sys/class/kgsl/kgsl-3d0/devfreq/governor"
-        )
-        addLoopWrites(commands, prefs.getString("saved_gpu_governor", null), "/sys/class/devfreq/*gpu*", "governor")
-        addLoopWrites(commands, prefs.getString("saved_gpu_governor", null), "/sys/class/devfreq/*mali*", "governor")
-
-        addWrites(commands, prefs.getString("saved_gpu_max_freq", null),
-            "/sys/class/kgsl/kgsl-3d0/devfreq/max_freq"
-        )
-        addLoopWrites(commands, prefs.getString("saved_gpu_max_freq", null), "/sys/class/devfreq/*gpu*", "max_freq")
-        addLoopWrites(commands, prefs.getString("saved_gpu_min_freq", null), "/sys/class/devfreq/*gpu*", "min_freq")
-        addWrites(commands, prefs.getString("saved_gpu_min_freq", null),
-            "/sys/class/kgsl/kgsl-3d0/devfreq/min_freq"
-        )
-        addWrites(commands, prefs.getString("saved_adreno_idler", null),
-            "/sys/module/adreno_idler/parameters/adreno_idler_active"
-        )
-        addWrites(commands, prefs.getString("saved_gpu_idle_timer", null),
-            "/sys/class/kgsl/kgsl-3d0/idle_timer"
-        )
-        addWrites(commands, prefs.getString("saved_adrenoboost", null),
-            "/sys/class/kgsl/kgsl-3d0/devfreq/adrenoboost"
-        )
 
         // I/O - generic loop across block devices
         addLoopWrites(commands, prefs.getString("saved_scheduler", null), "/sys/block/*/queue", "scheduler")
@@ -222,6 +214,8 @@ class TweaksService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // Сервіс зупинили штатно — це не ознака нестабільних твіків.
+        BootGuard(getSharedPreferences("TweaksPrefs", MODE_PRIVATE)).markStable()
         serviceScope.cancel()
     }
 

@@ -13,10 +13,12 @@
 
 - **Smart Probing Engine**: Dynamically detects supported kernel features (EAS, MGLRU, Adreno Idler) without hardcoding paths, making it universally compatible across different kernels (v4.9 to v6.1+).
 - **CPU Engineering**: Deep control over CPU Governors, Frequencies, Energy Aware Scheduling (EAS), Multicore Power Savings, and Governor Tunables.
-- **GPU Tuning**: Supports Qualcomm Adreno (and detects unsupported/Mali GPUs). Adjust frequencies, Adreno Boost, and Adreno Idler states.
+- **GPU Tuning**: Governor and frequency limits for Qualcomm Adreno (KGSL) and other GPUs exposed through devfreq (e.g. Mali), plus Adreno Boost and Adreno Idler where the kernel supports them.
 - **Advanced Memory & I/O**: Manage ZRAM algorithms, Swappiness, Multi-Gen LRU (MGLRU), Dirty Cache Ratios, and Storage I/O Queues (supports both UFS and eMMC).
 - **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, and IPv6 settings.
 - **Silent Boot Service**: A lightweight, invisible background service that seamlessly reapplies your custom configurations on every device reboot.
+- **Bootloop Guard**: If the device restarts repeatedly right after tweaks are applied, *Apply on Boot* is switched off automatically and you get a notification.
+- **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.
 
 ## ⚠️ Disclaimer
 
@@ -35,6 +37,15 @@
 - **Language**: Kotlin
 - **Asynchrony**: Kotlin Coroutines & Dispatchers
 - **Architecture**: Smart Feature Probing & Background Services
+
+## 🧪 Building & Testing
+
+Requires JDK 21 and the Android SDK (platform 36). Without the release keystore, builds are signed with the local debug key.
+
+```bash
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug
+```
 
 ## 🤝 Contributing
 

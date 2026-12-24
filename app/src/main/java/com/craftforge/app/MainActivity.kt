@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import com.craftforge.app.base.BaseActivity
 import com.craftforge.app.ui.navigation.CraftForgeApp
 import com.craftforge.app.util.PermissionManager
+import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -35,12 +36,8 @@ class MainActivity : BaseActivity() {
             requestPermissionLauncher.launch(missingPermissions.toTypedArray())
         }
 
-        if (!PermissionManager.canWriteSettings(this)) {
-            PermissionManager.openWriteSettings(this)
-        }
-
         lifecycleScope.launch(Dispatchers.IO) {
-            PermissionManager.requestRootAccess()
+            RootManager.hasRoot()
         }
     }
 

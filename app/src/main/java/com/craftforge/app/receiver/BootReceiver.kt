@@ -3,36 +3,40 @@ package com.craftforge.app.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.util.Log
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.util.BootGuard
+import com.craftforge.app.util.KernelOperationNotifier
 
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action
+        if (intent.action !in BOOT_ACTIONS) return
 
-        // Розширений список екшенів для кращої сумісності
-        val isBoot = action == Intent.ACTION_BOOT_COMPLETED ||
-                action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
-                action == "android.intent.action.QUICKBOOT_POWERON" ||
-                action == "com.htc.intent.action.QUICKBOOT_POWERON"
+        val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) return
 
-        if (isBoot) {
-            val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
-            val runOnBoot = prefs.getBoolean("run_on_boot", false)
-
-            if (runOnBoot) {
-                val serviceIntent = Intent(context, TweaksService::class.java)
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        context.startForegroundService(serviceIntent)
-                    } else {
-                        context.startService(serviceIntent)
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
+        val guard = BootGuard(prefs)
+        if (!guard.onBoot()) {
+            Log.w(TAG, "Apply on boot disabled after repeated unstable boots")
+            KernelOperationNotifier.showBootApplyDisabled(context)
+            return
         }
+
+        try {
+            context.startForegroundService(Intent(context, TweaksService::class.java))
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to start tweaks service", e)
+            guard.markStable()
+        }
+    }
+
+    private companion object {
+        const val TAG = "BootReceiver"
+        val BOOT_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            "android.intent.action.QUICKBOOT_POWERON",
+            "com.htc.intent.action.QUICKBOOT_POWERON"
+        )
     }
 }

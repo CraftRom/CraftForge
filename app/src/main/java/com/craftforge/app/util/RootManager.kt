@@ -2,10 +2,10 @@ package com.craftforge.app.util
 
 import android.util.Log
 import java.io.File
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 object RootManager {
 
@@ -20,14 +20,30 @@ object RootManager {
         val ok: Boolean get() = code == 0
     }
 
+    private class CachedRead(val value: String?, val atNanos: Long)
+
     @Volatile
     private var cachedSu: String? = null
 
-    private const val NULL_SENTINEL = "__NULL__"
+    @Volatile
+    private var lastSuFailureNanos: Long? = null
+
+    private val shellLock = Any()
+    private var shell: RootShell? = null
+    private var persistentShellUnsupported = false
 
     private val existsCache = ConcurrentHashMap<String, Boolean>()
     private val writableCache = ConcurrentHashMap<String, Boolean>()
-    private val readCache = ConcurrentHashMap<String, String>()
+    private val readCache = ConcurrentHashMap<String, CachedRead>()
+
+    /** Значення вузлів змінює й сама система, тому кеш лише згладжує серію читань поспіль. */
+    private val READ_TTL_NANOS = TimeUnit.MILLISECONDS.toNanos(1_500)
+
+    /** Після відмови не перебираємо всі шляхи su на кожну команду. */
+    private val SU_RETRY_NANOS = TimeUnit.SECONDS.toNanos(5)
+
+    /** Користувачеві потрібен час, щоб відповісти на запит root-менеджера. */
+    private const val SU_PROMPT_TIMEOUT_SEC = 30L
 
     private const val CACHE_LIMIT = 512
 
@@ -37,7 +53,7 @@ object RootManager {
     }
 
 
-    private val suCandidates = listOf(
+    private val defaultSuCandidates = listOf(
         "su",
         "/system/bin/su",
         "/system/xbin/su",
@@ -49,57 +65,113 @@ object RootManager {
         "/data/adb/apatch/bin/su"
     )
 
+    /** Замінюється в тестах на локальну оболонку. */
+    @Volatile
+    internal var suCandidates: List<String> = defaultSuCandidates
+
+    internal fun resetForTests(candidates: List<String>) {
+        synchronized(shellLock) {
+            shell?.close()
+            shell = null
+            persistentShellUnsupported = false
+        }
+        cachedSu = null
+        lastSuFailureNanos = null
+        suCandidates = candidates
+        clearNodeCaches()
+    }
+
     private fun shQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 
     fun shellQuote(s: String): String = shQuote(s)
 
+    /**
+     * Потоки вичитуються паралельно з очікуванням: інакше процес із виводом, більшим за буфер
+     * каналу (~64 КБ), блокується назавжди, а виклик завершується хибним тайм-аутом.
+     */
     private fun runProcess(cmd: List<String>, timeoutSec: Long = 12): CmdResult {
         return try {
-            val pb = ProcessBuilder(cmd)
-            val p = pb.start()
+            val p = ProcessBuilder(cmd).start()
+            runCatching { p.outputStream.close() }
+            val out = drain(p.inputStream)
+            val err = drain(p.errorStream)
 
-            val finished = p.waitFor(timeoutSec, TimeUnit.SECONDS)
-            if (!finished) {
+            if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
                 p.destroy()
                 return CmdResult(-1, "", "timeout", used = cmd.firstOrNull())
             }
-
-            val out = BufferedReader(InputStreamReader(p.inputStream)).readText()
-            val err = BufferedReader(InputStreamReader(p.errorStream)).readText()
-            CmdResult(p.exitValue(), out.trim(), err.trim(), used = cmd.firstOrNull())
-        } catch (t: Throwable) {
+            CmdResult(p.exitValue(), out(), err(), used = cmd.firstOrNull())
+        } catch (t: Exception) {
+            if (t is InterruptedException) Thread.currentThread().interrupt()
             CmdResult(-1, "", t.message ?: "exception", used = cmd.firstOrNull())
         }
     }
 
+    private fun drain(stream: InputStream): () -> String {
+        val buffer = StringBuffer()
+        val reader = thread(isDaemon = true) {
+            runCatching { stream.bufferedReader().forEachLine { buffer.append(it).append('\n') } }
+        }
+        return {
+            reader.join(1_000)
+            buffer.toString().trim()
+        }
+    }
+
     private fun testSu(suPath: String): Boolean {
-        val r = runProcess(listOf(suPath, "-c", "id -u"))
+        val r = runProcess(listOf(suPath, "-c", "id -u"), SU_PROMPT_TIMEOUT_SEC)
         val ok = r.ok && r.out.trim() == "0"
         Log.d(TAG, "testSu: $suPath -> ok=$ok code=${r.code} out='${r.out}' err='${r.err}'")
         return ok
     }
 
+    /** Чи реально надано root (а не лише знайдено файл su). Може показати запит root-менеджера. */
+    fun hasRoot(): Boolean = resolveSu() != null
+
     @Synchronized
     fun resolveSu(): String? {
         cachedSu?.let { return it }
+        lastSuFailureNanos?.let { if (System.nanoTime() - it < SU_RETRY_NANOS) return null }
 
         for (candidate in suCandidates) {
             if (testSu(candidate)) {
                 cachedSu = candidate
+                lastSuFailureNanos = null
+                // До отримання root недоступні вузли могли закешуватись як відсутні.
+                clearNodeCaches()
                 Log.i(TAG, "resolveSu: using $candidate")
                 return candidate
             }
         }
 
+        lastSuFailureNanos = System.nanoTime()
         Log.w(TAG, "resolveSu: no working su found")
         return null
+    }
+
+    /** Повертає робочу постійну оболонку або null, якщо менеджер root її не підтримує. */
+    private fun obtainShell(su: String): RootShell? = synchronized(shellLock) {
+        if (persistentShellUnsupported) return null
+        shell?.takeIf { it.isAlive }?.let { return it }
+        shell = null
+        val fresh = runCatching { RootShell(listOf(su)) }.getOrNull() ?: return null
+        val probe = fresh.exec("id -u", timeoutSec = 12)
+        if (probe.ok && probe.out == "0") {
+            shell = fresh
+            fresh
+        } else {
+            Log.w(TAG, "obtainShell: persistent shell unavailable (${probe.err}), using one-shot su")
+            fresh.close()
+            persistentShellUnsupported = true
+            null
+        }
     }
 
     fun execRoot(cmd: String, timeoutSec: Long = 12): CmdResult {
         val su = resolveSu()
             ?: return CmdResult(-1, "", "no_su", used = null)
 
-        val r = runProcess(listOf(su, "-c", cmd), timeoutSec)
+        val r = obtainShell(su)?.exec(cmd, timeoutSec) ?: runProcess(listOf(su, "-c", cmd), timeoutSec)
         if (!r.ok) {
             Log.w(TAG, "execRoot FAIL code=${r.code} used=${r.used} cmd=$cmd err=${r.err}")
         } else {
@@ -108,35 +180,18 @@ object RootManager {
         return r
     }
 
-    fun execRootScript(commands: List<String>, timeoutSec: Long = 20): CmdResult {
-        if (commands.isEmpty()) return CmdResult(0, "", "", used = "script")
+    /** Окремий процес для довгих операцій (swapoff, mkswap), щоб вони не блокували спільну сесію. */
+    fun execRootIsolated(cmd: String, timeoutSec: Long): CmdResult {
         val su = resolveSu() ?: return CmdResult(-1, "", "no_su", used = null)
-
-        return try {
-            val process = ProcessBuilder(listOf(su)).start()
-            process.outputStream.bufferedWriter().use { writer ->
-                commands.forEach { line ->
-                    writer.write(line)
-                    writer.newLine()
-                }
-                writer.write("exit")
-                writer.newLine()
-                writer.flush()
-            }
-
-            val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroy()
-                return CmdResult(-1, "", "timeout", used = su)
-            }
-
-            val out = BufferedReader(InputStreamReader(process.inputStream)).readText().trim()
-            val err = BufferedReader(InputStreamReader(process.errorStream)).readText().trim()
-            CmdResult(process.exitValue(), out, err, used = su)
-        } catch (t: Throwable) {
-            CmdResult(-1, "", t.message ?: "exception", used = su)
-        }
+        return runProcess(listOf(su, "-c", cmd), timeoutSec)
     }
+
+    fun execRootScript(commands: List<String>, timeoutSec: Long = 20): CmdResult =
+        if (commands.isEmpty()) {
+            CmdResult(0, "", "", used = "script")
+        } else {
+            execRootIsolated(commands.joinToString("\n"), timeoutSec)
+        }
 
     fun clearNodeCaches() {
         existsCache.clear()
@@ -162,8 +217,10 @@ object RootManager {
             return true
         }
 
-        val ok = execRoot("[ -e ${shQuote(path)} ] && echo 1 || echo 0").out == "1"
-        cachePut(existsCache, path, ok)
+        val r = execRoot("[ -e ${shQuote(path)} ] && echo 1 || echo 0")
+        val ok = r.out == "1"
+        // Невдала перевірка (немає root, тайм-аут) не означає, що вузла не існує.
+        if (r.ok) cachePut(existsCache, path, ok)
         return ok
     }
 
@@ -180,69 +237,62 @@ object RootManager {
             return true
         }
 
-        val ok = execRoot("[ -w ${shQuote(path)} ] && echo 1 || echo 0").out == "1"
-        cachePut(existsCache, path, existsCache[path] ?: ok)
-        cachePut(writableCache, path, ok)
+        val r = execRoot("[ -w ${shQuote(path)} ] && echo 1 || echo 0")
+        val ok = r.out == "1"
+        if (r.ok) {
+            if (ok) cachePut(existsCache, path, true)
+            cachePut(writableCache, path, ok)
+        }
         return ok
     }
 
     fun readNode(path: String, forceRefresh: Boolean = false): String? {
         if (!forceRefresh) {
-            readCache[path]?.let { cached -> return if (cached == NULL_SENTINEL) null else cached }
+            readCache[path]?.let { if (System.nanoTime() - it.atNanos < READ_TTL_NANOS) return it.value }
         }
-        if (!nodeExists(path, forceRefresh)) return null
+        if (!nodeExists(path)) return null
 
-        val direct = runCatching {
+        val value = runCatching {
             val file = File(path)
             if (file.canRead()) file.readText().trim().ifEmpty { null } else null
-        }.getOrNull()
+        }.getOrNull() ?: execRoot("cat ${shQuote(path)}").let { r -> if (r.ok) r.out.ifEmpty { null } else null }
 
-        if (direct != null) {
-            cachePut(readCache, path, direct.ifEmpty { NULL_SENTINEL })
-            return direct
-        }
-
-        val r = execRoot("cat ${shQuote(path)}")
-        val value = if (r.ok) r.out.trim().ifEmpty { null } else null
-        cachePut(readCache, path, value ?: NULL_SENTINEL)
+        cachePut(readCache, path, CachedRead(value, System.nanoTime()))
         return value
     }
 
+    /**
+     * Записує значення й перевіряє, що ядро його прийняло. Успіх визначає [NodeValues.matches],
+     * бо більшість вузлів повертають значення в іншому форматі.
+     */
     fun writeNode(path: String, value: String, verify: Boolean = true, timeoutSec: Long = 12): CmdResult {
         if (!nodeExists(path)) {
             return CmdResult(-1, "", "node_missing", used = path)
         }
-        val trimmed = value.trim()
-        val before = readNode(path)
-        if (before?.trim() == trimmed) {
-            return CmdResult(0, trimmed, "noop_same_value", used = path)
+        val target = value.trim()
+        if (verify) {
+            val before = readNode(path, forceRefresh = true)
+            if (NodeValues.matches(target, before)) {
+                return CmdResult(0, before.orEmpty(), "noop_same_value", used = path)
+            }
         }
 
-        val primary = execRoot("printf %s ${shQuote(trimmed)} > ${shQuote(path)}", timeoutSec)
-        if (!verify) {
-            invalidateNodeCache(path)
-            return primary
-        }
+        val write = execRoot("printf %s ${shQuote(target)} > ${shQuote(path)}", timeoutSec)
+        readCache.remove(path)
+        if (!verify) return write
 
-        val afterPrimary = readNode(path, forceRefresh = true)?.trim()
-        if (primary.ok && afterPrimary == trimmed) {
-            return CmdResult(0, afterPrimary ?: trimmed, primary.err, used = path)
-        }
-
-        val fallback = execRoot("printf %s ${shQuote(trimmed)} | tee ${shQuote(path)} >/dev/null", timeoutSec)
-        val afterFallback = readNode(path, forceRefresh = true)?.trim()
-        return when {
-            fallback.ok && afterFallback == trimmed -> CmdResult(0, afterFallback ?: trimmed, fallback.err, used = path)
-            else -> CmdResult(
-                code = if (fallback.code != 0) fallback.code else primary.code,
-                out = afterFallback ?: afterPrimary ?: "",
-                err = listOf(primary.err, fallback.err).filter { it.isNotBlank() }.joinToString(" | ").ifBlank { "readback_mismatch" },
+        val after = readNode(path, forceRefresh = true)
+        return if (write.ok && NodeValues.matches(target, after)) {
+            CmdResult(0, after.orEmpty(), write.err, used = path)
+        } else {
+            CmdResult(
+                code = if (write.code != 0) write.code else -1,
+                out = after.orEmpty(),
+                err = write.err.ifBlank { "readback_mismatch" },
                 used = path
             )
         }
     }
-
-    fun executeRootCommand(cmd: String): CmdResult = execRoot(cmd)
 
     fun readNodeViaRoot(cmdOrPath: String): String? {
         val trimmed = cmdOrPath.trim()

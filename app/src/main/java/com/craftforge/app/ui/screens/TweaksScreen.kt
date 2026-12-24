@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,8 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.craftforge.app.R
-import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.util.KernelControlEngine
+import com.craftforge.app.util.RootManager
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -36,24 +37,13 @@ enum class TweaksRoute {
 
 @Composable
 fun TweaksScreen() {
-    var currentRoute by remember { mutableStateOf(TweaksRoute.MAIN) }
-    val context = LocalContext.current
+    var currentRoute by rememberSaveable { mutableStateOf(TweaksRoute.MAIN) }
     var isRooted by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val rooted = withContext(Dispatchers.IO) {
-            val provider = DeviceInfoProvider(context)
-            val result = provider.isRootedFast()
-            provider.warmUpBackgroundCaches()
-            if (result) {
-                try {
-                    KernelControlEngine.warmUpBackgroundScan()
-                } catch (_: Throwable) {
-                }
-            }
-            result
-        }
-        isRooted = rooted
+        // Саме надані права, а не наявність файлу su: інакше після відмови екрани були б порожні.
+        isRooted = withContext(Dispatchers.IO) { RootManager.hasRoot() }
+        if (isRooted) withContext(Dispatchers.IO) { runCatching { KernelControlEngine.warmUpBackgroundScan() } }
     }
 
     BackHandler(enabled = currentRoute != TweaksRoute.MAIN) {
@@ -79,7 +69,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
     var runInBg by remember { mutableStateOf(isServiceRunning(context, TweaksService::class.java)) }
     var runOnBoot by remember { mutableStateOf(prefs.getBoolean("run_on_boot", false)) }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.surface) { _ ->
+    Surface(color = MaterialTheme.colorScheme.background) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -165,7 +155,7 @@ fun SettingsNavigationRow(title: String, subtitle: String, styles: InfoCardStyle
 
 @Composable
 fun ConfigScreenLayout(title: String, styles: InfoCardStyles, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Scaffold(containerColor = MaterialTheme.colorScheme.surface) { _ ->
+    Surface(color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Row(
                 modifier = Modifier
