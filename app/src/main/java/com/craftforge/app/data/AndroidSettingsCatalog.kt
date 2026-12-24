@@ -201,7 +201,8 @@ object AndroidSettingsCatalog {
         ),
         android(
             "memory_protection", HiddenCategory.PRIVACY, R.string.hidden_memory_protection, R.string.hidden_memory_protection_desc,
-            HiddenTarget.Action("android.settings.ADVANCED_MEMORY_PROTECTION_SETTINGS", minApi = 34)
+            HiddenTarget.Action("android.settings.ADVANCED_MEMORY_PROTECTION_SETTINGS", minApi = 34),
+            requiredProp = "ro.arm64.memtag.bootctl_settings_toggle"
         ),
         android(
             "notification_history", HiddenCategory.SYSTEM, R.string.hidden_notification_history, R.string.hidden_notification_history_desc,
@@ -242,7 +243,8 @@ object AndroidSettingsCatalog {
         ),
         android(
             "one_handed", HiddenCategory.SYSTEM, R.string.hidden_one_handed, R.string.hidden_one_handed_desc,
-            HiddenTarget.Action("android.settings.action.ONE_HANDED_SETTINGS", minApi = 33)
+            HiddenTarget.Action("android.settings.action.ONE_HANDED_SETTINGS", minApi = 33),
+            requiredProp = "ro.support_one_handed_mode"
         ),
         android(
             "double_tap_power", HiddenCategory.SYSTEM, R.string.hidden_double_tap_power, R.string.hidden_double_tap_power_desc,
@@ -299,6 +301,6 @@ object AndroidSettingsCatalog {
         )
     )
 
-    private fun android(id: String, category: HiddenCategory, title: Int, description: Int, vararg targets: HiddenTarget) =
-        HiddenSetting(id, HiddenOrigin.ANDROID, category, title, description, targets.toList())
+    private fun android(id: String, category: HiddenCategory, title: Int, description: Int, vararg targets: HiddenTarget, requiredProp: String? = null) =
+        HiddenSetting(id, HiddenOrigin.ANDROID, category, title, description, targets.toList(), requiredProp)
 }

@@ -14,6 +14,7 @@ import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.PrivilegeLevel
 import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.shell.ShizukuState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -81,7 +82,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
 
         if (!isRooted) {
             section("Kernel nodes")
-            appendLine("read without root: some values are missing")
+            appendLine("read without root${if (canUseShell()) ", as shell and as the app" else ""}: some values are missing")
         }
         SECTIONS.forEach { (title, paths) ->
             section(title)
@@ -94,8 +95,10 @@ class DiagnosticsReport internal constructor(private val root: String) {
     /** `режим шлях = значення`. Час на вузол обмежено: читання деяких службових файлів може зависнути. */
     private fun readNodes(patterns: List<String>): String {
         val globs = patterns.joinToString(" ") { "$root$it" }
-        return output(
-            "for f in $globs; do [ -f \"\$f\" ] || continue; " +
+        return nodes(
+            "for f in $globs; do [ -f \"\$f\" ] || { " +
+                // Заборонений вузол не можна сплутати з відсутнім: від цього залежить, чи потрібна його підтримка.
+                "case \"\$(LC_ALL=C stat \"\$f\" 2>&1)\" in *'ermission denied'*) echo \"- \$f: denied\";; esac; continue; }; " +
                 "m=\$(stat -L -c %a \"\$f\"); " +
                 "[ -r \"\$f\" ] || { echo \"\$m \$f: denied\"; continue; }; " +
                 "v=\$(timeout 1 head -c $MAX_VALUE \"\$f\" 2>/dev/null | tr '\\n\\t' '; '); " +
@@ -104,12 +107,34 @@ class DiagnosticsReport internal constructor(private val root: String) {
     }
 
     /** Який диск насправді зберігає /data: на різних пристроях це sda, sdc, mmcblk0 чи шар dm поверх них. */
-    private fun blockDevices(): String = output(
+    private fun blockDevices(): String = shellOrOwn(
         "grep ' /data ' $root/proc/mounts; " +
             "echo \"userdata -> \$(readlink -f $root/dev/block/by-name/userdata)\"; " +
             "for d in $root/sys/block/*; do n=\${d##*/}; case \$n in loop*|ram*) continue;; esac; " +
             "echo \"\$n sectors=\$(cat \$d/size) removable=\$(cat \$d/removable) slaves=\$(ls \$d/slaves | tr '\\n' ' ')\"; done"
     )
+
+    private fun canUseShell() = RootManager.rootState != true && ShizukuAccess.state.value == ShizukuState.READY
+
+    /** SELinux відкриває shell і застосунку різні вузли, тож із Shizuku читаємо двічі й беремо краще. */
+    private fun nodes(command: String): String {
+        val own = output(command)
+        if (!canUseShell()) return own
+        val shell = ShizukuAccess.exec("{ $command; } 2>/dev/null", SECTION_TIMEOUT_SEC).out.removeRootPrefix()
+        val best = linkedMapOf<String, String>()
+        (own.lines() + shell.lines()).mapNotNull { line -> NODE.find(line)?.let { it.groupValues[1] to line } }.forEach { (path, line) ->
+            val known = best[path]
+            if (known == null || known.isEmptyNode()) best[path] = line
+        }
+        return if (best.isEmpty()) own else best.values.joinToString("\n")
+    }
+
+    /** Диски застосунку зазвичай не видно взагалі. */
+    private fun shellOrOwn(command: String): String =
+        (if (canUseShell()) ShizukuAccess.exec("{ $command; } 2>/dev/null", SECTION_TIMEOUT_SEC).out.removeRootPrefix() else "")
+            .ifBlank { output(command) }
+
+    private fun String.isEmptyNode() = endsWith(": denied") || endsWith(" = ")
 
     private fun output(command: String): String {
         val quiet = "{ $command; } 2>/dev/null"
@@ -128,6 +153,9 @@ class DiagnosticsReport internal constructor(private val root: String) {
 
     companion object {
         val default = DiagnosticsReport(root = "")
+
+        /** Режим, шлях, а далі значення або відмова. */
+        private val NODE = Regex("^\\S+ (/.+?)(?: = |: denied$)")
 
         private const val MAX_VALUE = 600
         private const val SECTION_TIMEOUT_SEC = 40L
