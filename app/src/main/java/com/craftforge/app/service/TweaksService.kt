@@ -113,7 +113,7 @@ class TweaksService : Service() {
             return boot > 0 && TweakPrefs.open(context).getInt(KEY_WANTED_BOOT, 0) == boot
         }
 
-        private fun bootCount(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        internal fun bootCount(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
         /** Тримає процес, доки плитка перемикає профіль: закрита панель інакше дала б системі його заморозити. */
         fun holdForTile(context: Context): Boolean =
@@ -466,10 +466,16 @@ class TweaksService : Service() {
     }
 }
 
+private const val RELEASE_RETRY_MS = 300L
+
 /** Повертає вибір користувача, якщо діє автоматичний профіль. */
 suspend fun releaseAutoProfile(context: Context) = withContext(Dispatchers.IO) {
     val auto = AutoProfiles.get(context)
     auto.forget()
-    TweakTrial.default?.pending?.first { it == null }
-    if (auto.active.value != null) TweakApplier.switchAuto(TweakPrefs.open(context), auto, choice = null, tweaks = emptyMap())
+    // Журнал випробування закривається трохи пізніше за саме повідомлення, і тоді перемкнути ще не можна.
+    while (auto.active.value != null) {
+        TweakTrial.default?.pending?.first { it == null }
+        if (TweakApplier.switchAuto(TweakPrefs.open(context), auto, choice = null, tweaks = emptyMap()) != null) break
+        delay(RELEASE_RETRY_MS)
+    }
 }

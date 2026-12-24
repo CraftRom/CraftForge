@@ -162,7 +162,7 @@ private fun ValueText(value: String, color: Color) {
         textAlign = TextAlign.End,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.widthIn(max = 150.dp)
+        modifier = Modifier.widthIn(max = 132.dp)
     )
 }
 

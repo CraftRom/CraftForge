@@ -97,7 +97,8 @@ class Updater internal constructor(
                 _state.update { it.copy(releases = releases, checkedAt = now) }
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to check for updates", e)
-                if (!isQuiet) fail(e, UpdateProblem.SERVER)
+                // Перевірка могла йти одночасно із завантаженням, тож його стану не чіпаємо.
+                if (!isQuiet) _state.update { it.withProblem(e, UpdateProblem.SERVER) }
             } finally {
                 _state.update { it.copy(isChecking = false) }
             }
@@ -142,7 +143,7 @@ class Updater internal constructor(
                 // Після скасування запис у закритий сеанс теж завершується помилкою, але користувачеві вона не потрібна.
                 ensureActive()
                 Log.w(TAG, "Unable to update", e)
-                fail(e, UpdateProblem.INSTALL)
+                _state.update { it.withProblem(e, UpdateProblem.INSTALL).copy(step = UpdateStep.NONE) }
             }
         }
     }
@@ -161,10 +162,10 @@ class Updater internal constructor(
         mySessions.forEach { runCatching { abandonSession(it.sessionId) } }
     }
 
-    private fun fail(error: Exception, unknown: UpdateProblem) = _state.update {
-        val problem = (error as? UpdateException)?.problem ?: if (error is IOException) UpdateProblem.NETWORK else unknown
-        it.copy(step = UpdateStep.NONE, problem = problem, details = error.message)
-    }
+    private fun UpdateState.withProblem(error: Exception, unknown: UpdateProblem) = copy(
+        problem = (error as? UpdateException)?.problem ?: if (error is IOException) UpdateProblem.NETWORK else unknown,
+        details = error.message
+    )
 
     internal suspend fun download(release: Release): File {
         folder.mkdirs()

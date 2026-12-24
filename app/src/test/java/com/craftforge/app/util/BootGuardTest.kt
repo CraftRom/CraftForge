@@ -39,6 +39,13 @@ class BootGuardTest {
     }
 
     @Test
+    fun `several broadcasts about one boot count once`() {
+        repeat(3) { assertTrue(guard.onBoot(boot = 7)) }
+        repeat(3) { assertTrue(guard.onBoot(boot = 8)) }
+        assertFalse(guard.onBoot(boot = 9))
+    }
+
+    @Test
     fun `boots without root do not count but late tweaks are still guarded`() {
         repeat(5) {
             assertTrue(guard.onBoot())

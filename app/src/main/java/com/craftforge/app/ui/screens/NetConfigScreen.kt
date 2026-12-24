@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.*
 import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
@@ -42,8 +43,10 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var ipv6DefaultPath by remember { mutableStateOf<String?>(null) }
     var isIpv6Disabled by remember { mutableStateOf(false) }
 
+    var isLoading by remember { mutableStateOf(isRooted) }
     LaunchedEffect(isRooted) {
         if (isRooted) {
+            isLoading = true
             withContext(Dispatchers.IO) {
                 fun probeReadableWritable(path: String): String? {
                     val exists = RootManager.nodeExists(path)
@@ -77,6 +80,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 ipv6DefaultPath = ipv6DefaultRaw?.let { "/proc/sys/net/ipv6/conf/default/disable_ipv6" }
                 isIpv6Disabled = ipv6AllRaw == "1" || ipv6DefaultRaw == "1"
             }
+            isLoading = false
         } else {
             currentTcp = resources.getString(R.string.common_locked)
         }
@@ -89,6 +93,10 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 .verticalScroll(scrollState)
                 .padding(bottom = 24.dp)
         ) {
+            if (isLoading) {
+                LoadingCards(styles)
+                return@Column
+            }
             val showCongestionSection = ((tcpPath != null && availableTcps.isNotEmpty()) || !isRooted)
             if (showCongestionSection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.net_congestion_section)) {
@@ -166,6 +174,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             }
 
             val showProtocolSection = ipv6AllPath != null || ipv6DefaultPath != null || !isRooted
+            if (!showCongestionSection && !showAdvancedSection && !showProtocolSection) NothingSupportedCard(styles)
             if (showProtocolSection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.net_protocol_section)) {
                     SettingsSwitchRow(
