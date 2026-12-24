@@ -26,6 +26,18 @@ class BootGuard(private val prefs: SharedPreferences) {
         return true
     }
 
+    /** Твіки застосовуються вперше після завантаження. */
+    val isPending: Boolean get() = prefs.getInt(KEY_UNSTABLE_BOOTS, 0) > 0
+
+    /** Твіки застосувати не вдалося, тож це завантаження не рахуємо; [arm] повертає позначку. */
+    fun disarm() = add(-1)
+
+    fun arm() = add(1)
+
+    private fun add(change: Int) = prefs.edit(commit = true) {
+        putInt(KEY_UNSTABLE_BOOTS, (prefs.getInt(KEY_UNSTABLE_BOOTS, 0) + change).coerceAtLeast(0))
+    }
+
     fun markStable() = prefs.edit(commit = true) { putInt(KEY_UNSTABLE_BOOTS, 0) }
 
     companion object {

@@ -10,8 +10,10 @@ import android.content.Intent
 import android.os.BatteryManager
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
 import com.craftforge.app.MainActivity
 import com.craftforge.app.R
 import com.craftforge.app.ui.screens.label
@@ -39,15 +41,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,21 +79,54 @@ class TweaksService : Service() {
         private const val ROOT_ATTEMPTS = 6
         private const val ROOT_RETRY_MS = 10_000L
 
+        /** Одразу після вмикання екрана система ще зайнята. */
+        private const val SCREEN_ON_DELAY_MS = 5_000L
+
+        /** Без root питаємо зрідка: root-менеджер може щоразу показувати запит. */
+        private const val ROOT_RECHECK_MS = 300_000L
+
+        /** Перебудова ZRAM разом з очікуванням root. */
+        private const val APPLY_WAKE_MS = 300_000L
+
+        private val _running = MutableStateFlow(false)
+
         /** Служба працює в процесі застосунку, тож прапорця досить: разом із процесом зникають обоє. */
-        @Volatile
-        var isRunning = false
-            private set
+        val running: StateFlow<Boolean> = _running.asStateFlow()
+        val isRunning: Boolean get() = _running.value
 
         private const val ACTION_STOP = "com.craftforge.app.STOP"
+        private const val ACTION_HOLD = "com.craftforge.app.HOLD"
+        private const val KEY_WANTED_BOOT = "service_wanted_boot"
 
         /** Система може відмовити у запуску; застосунок через це падати не повинен. */
-        fun start(context: Context): Boolean = send(context) { context.startForegroundService(it) }
+        fun start(context: Context): Boolean {
+            TweakPrefs.open(context).edit { putInt(KEY_WANTED_BOOT, bootCount(context)) }
+            return send(context) { context.startForegroundService(it) }
+        }
+
+        /**
+         * Чи просив користувач службу працювати. Діє до перезавантаження: далі вирішує «Застосовувати при
+         * старті», інакше небезпечні твіки поверталися б, щойно відкрити застосунок.
+         */
+        fun isWanted(context: Context): Boolean {
+            val boot = bootCount(context)
+            return boot > 0 && TweakPrefs.open(context).getInt(KEY_WANTED_BOOT, 0) == boot
+        }
+
+        private fun bootCount(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+
+        /** Тримає процес, доки плитка перемикає профіль: закрита панель інакше дала б системі його заморозити. */
+        fun holdForTile(context: Context): Boolean =
+            isRunning || send(context) { context.startForegroundService(it.setAction(ACTION_HOLD)) }
 
         /**
          * Команда, а не `stopService`: якщо зупинити службу раніше, ніж вона встигне показати сповіщення,
          * система завершить увесь застосунок.
          */
-        fun stop(context: Context): Boolean = send(context) { context.startService(it.setAction(ACTION_STOP)) }
+        fun stop(context: Context): Boolean {
+            TweakPrefs.open(context).edit { remove(KEY_WANTED_BOOT) }
+            return send(context) { context.startService(it.setAction(ACTION_STOP)) }
+        }
 
         private fun send(context: Context, action: (Intent) -> Unit): Boolean =
             runCatching { action(Intent(context, TweaksService::class.java)) }
@@ -101,12 +142,16 @@ class TweaksService : Service() {
     private var applyJob: Job? = null
     private var autoJob: Job? = null
     private var historyJob: Job? = null
+
+    /** Запущено лише заради плитки. */
+    private var isOnlyHeld = false
+    @Volatile
+    private var isDestroyed = false
     private lateinit var notificationManager: NotificationManager
     private lateinit var notificationBuilder: NotificationCompat.Builder
 
     override fun onCreate() {
         super.onCreate()
-        isRunning = true
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannel()
     }
@@ -117,7 +162,8 @@ class TweaksService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
 
-        notificationBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
+        // Команда до служби, яка вже працює, не повинна стирати її сповіщення.
+        if (!::notificationBuilder.isInitialized) notificationBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.service_notification_title))
             .setContentText(getString(R.string.service_notification_init))
             .setSmallIcon(android.R.drawable.ic_menu_manage)
@@ -138,28 +184,87 @@ class TweaksService : Service() {
             return START_NOT_STICKY
         }
 
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                isOnlyHeld = false
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_HOLD -> {
+                if (applyJob != null) return START_STICKY
+                isOnlyHeld = true
+                show { setContentText(getString(R.string.profile_applying)) }
+                serviceScope.launch {
+                    ProfileTileService.awaitSwitch()
+                    // Не зупинить, якщо тим часом службу запустили по-справжньому.
+                    stopSelf(startId)
+                }
+                return START_NOT_STICKY
+            }
         }
 
-        if (historyJob == null) historyJob = serviceScope.launch { recordBattery() }
+        isOnlyHeld = false
+        _running.value = true
+        if (historyJob == null) historyJob = serviceScope.launch { keepRunning { recordBattery() } }
         applyJob?.cancel()
         applyJob = serviceScope.launch {
-            safely { applyMutex.withLock { applySystemTweaksWithProgress() } }
-            // Окремо від цієї роботи: повторний запуск служби не повинен переривати перемикання.
-            if (autoJob == null) autoJob = serviceScope.launch {
-                while (true) {
-                    safely { switchProfiles() }
-                    delay(CHECK_INTERVAL_MS)
-                }
-            }
-            delay(BootGuard.STABILITY_WINDOW_MS)
-            BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
-            keepTweaks()
+            val guard = BootGuard(TweakPrefs.open(this@TweaksService))
+            val isBoot = guard.isPending
+            safely { applyMutex.withLock { applyWhenRootAnswers(guard, isBoot) } }
+            startAutoProfiles()
+            // Після завантаження не даємо заснути: інакше вікно розтяглося б, і звичайне перезавантаження
+            // здалося б збоєм через твіки.
+            if (isBoot) awake { delay(BootGuard.STABILITY_WINDOW_MS) } else delay(BootGuard.STABILITY_WINDOW_MS)
+            guard.markStable()
+            keepRunning { keepTweaks() }
         }
 
         return START_STICKY
+    }
+
+    /** Окремо від застосування: повторний запуск служби не повинен переривати перемикання. */
+    @Synchronized
+    private fun startAutoProfiles() {
+        if (autoJob == null) autoJob = serviceScope.launch { keepRunning { switchProfiles() } }
+    }
+
+    /** Робота, що має тривати весь час: після помилки починаємо її знову. */
+    private suspend fun keepRunning(work: suspend () -> Unit) {
+        while (true) {
+            safely(work)
+            delay(CHECK_INTERVAL_MS)
+        }
+    }
+
+    /** Foreground-служба не заважає процесору заснути, а твіки застосовуються і з вимкненим екраном. */
+    private suspend fun <T> awake(work: suspend () -> T): T {
+        val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CraftForge:apply")
+        lock.setReferenceCounted(false)
+        lock.acquire(APPLY_WAKE_MS)
+        return try {
+            work()
+        } finally {
+            if (lock.isHeld) lock.release()
+        }
+    }
+
+    /**
+     * Виконує [check], лише поки екран увімкнено, і завершується, коли той поверне true. У сні [delay] не
+     * йде, тож після вмикання екрана відлік починаємо знову, а не чекаємо решту старого.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun whileScreenOn(firstMs: Long, everyMs: Long, check: suspend () -> Boolean) {
+        DeviceStateWatcher(this, flowOf()).powerStates().map { it.isScreenOn }.distinctUntilChanged()
+            .transformLatest { isOn ->
+                if (!isOn) return@transformLatest
+                delay(firstMs)
+                while (true) {
+                    // Вимкнений екран не повинен обірвати запис на півдорозі.
+                    if (withContext(NonCancellable) { check() }) emit(Unit)
+                    delay(everyMs)
+                }
+            }
+            .first()
     }
 
     private suspend fun safely(action: suspend () -> Unit) = try {
@@ -177,11 +282,10 @@ class TweaksService : Service() {
 
     /**
      * Прошивка й служби виробника самі міняють частоти та параметри ядра. Перевіряємо, лише поки екран
-     * увімкнено: у сні [delay] не йде, а будити пристрій заради твіків не варто.
+     * увімкнено: будити пристрій заради твіків не варто.
      */
     private suspend fun keepTweaks() {
         val prefs = TweakPrefs.open(this)
-        val power = getSystemService(PowerManager::class.java)
         val monitor = TweakMonitor(
             targets = {
                 KernelControlEngine.savedTargets(prefs) + GpuController.default.savedTargets(prefs) + SavedNodeTweaks.default.targets(prefs)
@@ -195,22 +299,22 @@ class TweaksService : Service() {
             }
         )
         var shown = TweakMonitor.Report(watched = 0, restored = 0, abandoned = 0)
-        while (true) {
-            delay(CHECK_INTERVAL_MS)
-            if (!power.isInteractive || !RootManager.hasRoot()) continue
+        whileScreenOn(SCREEN_ON_DELAY_MS, CHECK_INTERVAL_MS) {
+            if (!RootManager.hasRoot()) return@whileScreenOn false
             val report = try {
                 monitor.check()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to check tweaks", e)
-                continue
+                return@whileScreenOn false
             }
             // Поки втручань не було, лишаємо підсумок застосування: у ньому видно й відмови.
             if (report != shown && (report.restored > 0 || report.abandoned > 0)) {
                 showFinal(getString(R.string.service_notification_watching, report.watched, report.restored, report.abandoned))
             }
             shown = report
+            false
         }
     }
 
@@ -262,13 +366,22 @@ class TweaksService : Service() {
         ).run()
     }
 
+    /** Root-менеджер може відповісти й за кілька хвилин після завантаження: твіки тоді однаково потрібні. */
+    private suspend fun applyWhenRootAnswers(guard: BootGuard, isBoot: Boolean) {
+        if (!awake { awaitRoot() }) {
+            Log.w(TAG, "No root access yet, saved tweaks are not applied")
+            showFinal(getString(R.string.service_notification_no_root))
+            // Поки нічого не застосовано, перезавантаження не означає, що винні твіки.
+            if (isBoot) guard.disarm()
+            startAutoProfiles()
+            whileScreenOn(CHECK_INTERVAL_MS, ROOT_RECHECK_MS) { RootManager.hasRoot() }
+            if (isBoot) guard.arm()
+        }
+        awake { applySystemTweaksWithProgress() }
+    }
+
     private suspend fun applySystemTweaksWithProgress() {
         val prefs = TweakPrefs.open(this)
-        if (!awaitRoot()) {
-            Log.w(TAG, "No root access, saved tweaks are not applied")
-            showFinal(getString(R.string.service_notification_no_root))
-            return
-        }
         val (applied, failed) = TweakApplier.applySaved(prefs, onStep = ::showStep) { stage, progress ->
             val text = when (stage) {
                 ZramApplyStage.PREPARING -> getString(R.string.zram_progress_preparing)
@@ -280,8 +393,7 @@ class TweaksService : Service() {
                 ZramApplyStage.VERIFYING -> getString(R.string.zram_progress_verify)
                 ZramApplyStage.DONE -> getString(R.string.zram_progress_done)
             }
-            notificationBuilder.setContentText(text).setProgress(100, progress, false)
-            notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
+            show { setContentText(text).setProgress(100, progress, false) }
         }
         showFinal(
             when {
@@ -308,15 +420,19 @@ class TweaksService : Service() {
             TweakApplier.Step.DONE -> R.string.service_notification_finalize
         }
         val total = TweakApplier.Step.entries.size
-        notificationBuilder
-            .setContentText(getString(R.string.service_notification_step_format, getString(text), step.ordinal + 1, total))
-            .setProgress(total, step.ordinal + 1, false)
-        notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
+        show {
+            setContentText(getString(R.string.service_notification_step_format, getString(text), step.ordinal + 1, total))
+                .setProgress(total, step.ordinal + 1, false)
+        }
     }
 
-    private fun showFinal(finalText: String) {
-        notificationBuilder.setContentText(finalText)
-            .setProgress(0, 0, false)
+    private fun showFinal(finalText: String) = show { setContentText(finalText).setProgress(0, 0, false) }
+
+    /** Пишуть кілька корутин. Після зупинки мовчимо: сповіщення лишилося б висіти без служби. */
+    @Synchronized
+    private fun show(change: NotificationCompat.Builder.() -> Unit) {
+        if (isDestroyed) return
+        notificationBuilder.change()
         notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build())
     }
 
@@ -324,10 +440,13 @@ class TweaksService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        isRunning = false
+        synchronized(this) { isDestroyed = true }
+        _running.value = false
+        serviceScope.cancel()
+        notificationManager.cancel(NOTIFICATION_ID)
+        if (isOnlyHeld) return
         // Сервіс зупинили штатно — це не ознака нестабільних твіків.
         BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
-        serviceScope.cancel()
         // Без служби нікому помітити, що умова вже не діє.
         val app = applicationContext
         tweakScope.launch { releaseAutoProfile(app) }

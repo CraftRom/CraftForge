@@ -43,8 +43,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Службу могли зупинити примусово, поки діяв автоматичний профіль: нехай вона доведе справу до кінця.
-        if (AutoProfiles.get(this).active.value != null && !TweaksService.isRunning) TweaksService.start(this)
+        // Службу могла зупинити система: повертаємо її, а автоматичному профілю даємо завершитися.
+        val isNeeded = TweaksService.isWanted(this) || AutoProfiles.get(this).active.value != null
+        if (isNeeded && !TweaksService.isRunning) TweaksService.start(this)
     }
 
     private fun requestNotifications() {

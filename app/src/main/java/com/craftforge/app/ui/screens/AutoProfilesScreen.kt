@@ -52,6 +52,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import androidx.core.content.edit
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.service.releaseAutoProfile
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -123,7 +124,7 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
     val store = remember { TweakProfiles.open(app) }
     val rules by auto.rules.collectAsStateWithLifecycle()
     val active by auto.active.collectAsStateWithLifecycle()
-    val runsOnBoot = remember { TweakPrefs.open(app).getBoolean(BootGuard.KEY_RUN_ON_BOOT, false) }
+    var runsOnBoot by remember { mutableStateOf(TweakPrefs.open(app).getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) }
     var hasAccess by remember { mutableStateOf(ForegroundApp.hasAccess(app)) }
     var isAdding by rememberSaveable { mutableStateOf(false) }
 
@@ -140,12 +141,12 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
     }
 
     // Без служби умов ніхто не перевіряє, тож і перемикач тоді вимкнено.
-    var isWatching by remember { mutableStateOf(rules.enabled && TweaksService.isRunning) }
+    val isRunning by TweaksService.running.collectAsStateWithLifecycle()
+    val isWatching = rules.enabled && isRunning
 
     fun change(new: AutoRules) = auto.setRules(new)
 
     fun enable(on: Boolean) {
-        isWatching = on
         change(rules.copy(enabled = on))
         if (TweaksService.isRunning) return
         if (on) TweaksService.start(app) else tweakScope.launch { releaseAutoProfile(app) }
@@ -171,12 +172,15 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
             )
             if (isWatching && !runsOnBoot) {
                 SettingsDivider(styles)
-                SettingsRow(
+                SettingsNavigationRow(
                     title = stringResource(R.string.auto_boot_hint),
                     subtitle = stringResource(R.string.auto_boot_hint_subtitle),
                     icon = Icons.Default.RestartAlt,
                     styles = styles
-                )
+                ) {
+                    TweakPrefs.open(app).edit { putBoolean(BootGuard.KEY_RUN_ON_BOOT, true) }
+                    runsOnBoot = true
+                }
             }
         }
 

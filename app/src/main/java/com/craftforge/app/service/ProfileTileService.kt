@@ -63,6 +63,7 @@ class ProfileTileService : TileService() {
             switching = null
             show()
         }
+        TweaksService.holdForTile(app)
     }
 
     private fun show(status: String? = null) {
@@ -79,9 +80,13 @@ class ProfileTileService : TileService() {
         tile.updateTile()
     }
 
-    private companion object {
+    companion object {
         /** Спільне для екземплярів: система створює службу заново щоразу, як відкривають панель. */
         @Volatile
-        var switching: Job? = null
+        private var switching: Job? = null
+
+        internal suspend fun awaitSwitch() {
+            switching?.join()
+        }
     }
 }
