@@ -223,9 +223,16 @@ jobs:
     name: Notify Telegram
     runs-on: ubuntu-latest
     needs: [build, publish]
-    permissions: {}
+    permissions:
+      contents: read
 
     steps:
+      # The script comes from the workflow's own revision: an older tag may not have it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -247,29 +254,17 @@ jobs:
             exit 0
           fi
 
-          # Telegram allows 4096 characters: cut first, then escape, so entities stay whole.
-          CHANGELOG=$(cat CHANGELOG.md)
-          if (( ${#CHANGELOG} > 3500 )); then CHANGELOG="${CHANGELOG:0:3500}…"; fi
-          CHANGELOG=$(sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<< "$CHANGELOG")
-
-          MESSAGE="<b>New CraftForge Release ($STATUS)</b>
-
-          <b>Version:</b> <code>$VERSION_NAME</code>
-
-          <b>Changelog:</b>
-          $CHANGELOG
-
-          <a href=\"$RELEASE_URL\">🔗 View on GitHub</a>"
+          MESSAGE=$(python3 .github/scripts/telegram_message.py CHANGELOG.md)
 
           TARGET=(--form-string "chat_id=$TG_CHAT_ID")
           if [ -n "$TG_THREAD_ID" ]; then TARGET+=(--form-string "message_thread_id=$TG_THREAD_ID"); fi
           API="https://api.telegram.org/bot$TG_BOT_TOKEN"
 
-          curl -sS --fail-with-body "$API/sendMessage" "${TARGET[@]}" \
+          curl -sS --fail-with-body --retry 3 "$API/sendMessage" "${TARGET[@]}" \
             --form-string "text=$MESSAGE" \
             --form-string parse_mode=HTML \
             --form-string disable_web_page_preview=true
 
           zip -jq "$APK_NAME.zip" "dist/$APK_NAME"
-          curl -sS --fail-with-body "$API/sendDocument" "${TARGET[@]}" \
+          curl -sS --fail-with-body --retry 3 "$API/sendDocument" "${TARGET[@]}" \
             -F "document=@$APK_NAME.zip"
