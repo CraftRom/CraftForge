@@ -68,7 +68,8 @@ fun infoCardStyles(): InfoCardStyles {
     val colors = MaterialTheme.colorScheme
 
     return InfoCardStyles(
-        cardBackgroundColor = colors.surface,
+        // Не surface: у палітрі зі шпалер він збігається з фоном, і картки зникли б.
+        cardBackgroundColor = colors.surfaceContainer,
         titleTextColor = colors.onSurface,
         valueTextColor = colors.onSurface,
         progressTrackColor = colors.onSurface.copy(alpha = 0.1f),

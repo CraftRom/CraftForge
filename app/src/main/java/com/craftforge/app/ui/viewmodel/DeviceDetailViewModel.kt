@@ -21,9 +21,12 @@ import com.craftforge.app.util.RootManager
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class DeviceDetailViewModel(context: Context) : ViewModel() {
@@ -45,15 +48,22 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
 
     private var staticInfoCache: StaticDeviceInfo? = null
 
+    /** Попередній екран має зупинити спостереження, перш ніж його почне наступний. */
+    private val watching = Mutex()
+
     /**
      * Оновлює дані, лише поки корутина активна (екран видно). Підписи беруться з ресурсів, тому
      * після зміни мови застосунку статична частина збирається наново.
+     *
+     * @param detailed false — лише живі показники, без повільного збирання відомостей про пристрій.
      */
-    suspend fun observe() = withContext(Dispatchers.IO) {
+    suspend fun observe(detailed: Boolean = true) = watching.withLock { withContext(Dispatchers.IO) { watch(detailed) } }
+
+    private suspend fun watch(detailed: Boolean) = coroutineScope {
         // Окремо від екрана: поки root-менеджер чекає на відповідь, решту даних уже видно.
         if (RootManager.rootState == null) viewModelScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
 
-        networkMonitor.start()
+        if (detailed) networkMonitor.start()
         try {
             while (isActive) {
                 val loopStartedAt = SystemClock.elapsedRealtime()
@@ -61,6 +71,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                     val dynamic = provider.getDynamicDeviceInfo()
                     // Графіки не чекають на незмінні дані: перше їх збирання триває помітно довше.
                     live.value = live.value.next(dynamic, provider.getStorageBytes(), staticInfoCache?.cpuMaxFrequencies.orEmpty())
+                    if (!detailed) return@runCatching
                     refreshStaticInfoIfNeeded()
                     staticInfoCache?.let { updateDynamicData(it, dynamic) }
                 }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
@@ -68,7 +79,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 delay((refreshIntervalMs - spent).coerceAtLeast(400L))
             }
         } finally {
-            networkMonitor.stop()
+            if (detailed) networkMonitor.stop()
         }
     }
 

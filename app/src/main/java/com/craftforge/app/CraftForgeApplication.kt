@@ -2,6 +2,7 @@ package com.craftforge.app
 
 import android.app.Application
 import android.widget.Toast
+import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.RootManager
@@ -12,6 +13,7 @@ class CraftForgeApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.open(this).install()
+        AppearanceStore.get(this)
         StockValues.default = StockValues.open(this)
         RootManager.beforeWrite = { path, current -> StockValues.default?.remember(path, current) }
 

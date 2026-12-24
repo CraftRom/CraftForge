@@ -1,7 +1,10 @@
 package com.craftforge.app.ui.screens
 
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,13 +27,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LeadingIconTab
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
@@ -49,6 +57,7 @@ import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
+import com.craftforge.app.util.PermissionManager
 import kotlinx.coroutines.launch
 
 enum class InfoTab(@param:StringRes val title: Int, val icon: ImageVector) {
@@ -63,44 +72,57 @@ enum class InfoTab(@param:StringRes val title: Int, val icon: ImageVector) {
 
 @Composable
 fun DeviceDetailScreen(viewModel: DeviceDetailViewModel, onBack: () -> Unit) {
+    AskPhonePermission()
     val styles = infoCardStyles()
     val pager = rememberPagerState { InfoTab.entries.size }
     val scope = rememberCoroutineScope()
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { insets ->
-        Box(Modifier.padding(insets)) {
-            ConfigScreenLayout(title = stringResource(R.string.detail_title), styles = styles, onBack = onBack) {
-                PrimaryScrollableTabRow(
-                    selectedTabIndex = pager.currentPage,
-                    containerColor = MaterialTheme.colorScheme.background,
-                    contentColor = styles.accentColor,
-                    edgePadding = 8.dp
-                ) {
-                    InfoTab.entries.forEachIndexed { index, tab ->
-                        LeadingIconTab(
-                            selected = pager.currentPage == index,
-                            onClick = { scope.launch { pager.animateScrollToPage(index) } },
-                            unselectedContentColor = styles.mutedTextColor,
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            text = { Text(stringResource(tab.title), maxLines = 1, style = MaterialTheme.typography.labelLarge) }
-                        )
-                    }
-                }
-                // Дані читає лише видима сторінка: решта від щосекундних оновлень не перемальовується.
-                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-                    val tab = InfoTab.entries[page]
-                    val sections = when (tab) {
-                        InfoTab.OVERVIEW -> viewModel.overviewData
-                        InfoTab.SYSTEM -> viewModel.systemData
-                        InfoTab.CPU_GPU -> viewModel.cpuGpuData
-                        InfoTab.MEMORY -> viewModel.memoryData
-                        InfoTab.BATTERY -> viewModel.batteryDetailsData
-                        InfoTab.DISPLAY -> viewModel.displayCameraData
-                        InfoTab.CONNECTIVITY -> viewModel.connectivityData
-                    }
-                    InfoPage(tab, sections.value, viewModel.live.value)
-                }
+    ConfigScreenLayout(title = stringResource(R.string.detail_title), styles = styles, onBack = onBack) {
+        PrimaryScrollableTabRow(
+            selectedTabIndex = pager.currentPage,
+            containerColor = MaterialTheme.colorScheme.background,
+            contentColor = styles.accentColor,
+            edgePadding = 8.dp
+        ) {
+            InfoTab.entries.forEachIndexed { index, tab ->
+                LeadingIconTab(
+                    selected = pager.currentPage == index,
+                    onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                    unselectedContentColor = styles.mutedTextColor,
+                    icon = { Icon(tab.icon, contentDescription = null) },
+                    text = { Text(stringResource(tab.title), maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+                )
             }
+        }
+        // Дані читає лише видима сторінка: решта від щосекундних оновлень не перемальовується.
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+            val tab = InfoTab.entries[page]
+            val sections = when (tab) {
+                InfoTab.OVERVIEW -> viewModel.overviewData
+                InfoTab.SYSTEM -> viewModel.systemData
+                InfoTab.CPU_GPU -> viewModel.cpuGpuData
+                InfoTab.MEMORY -> viewModel.memoryData
+                InfoTab.BATTERY -> viewModel.batteryDetailsData
+                InfoTab.DISPLAY -> viewModel.displayCameraData
+                InfoTab.CONNECTIVITY -> viewModel.connectivityData
+            }
+            InfoPage(tab, sections.value, viewModel.live.value)
+        }
+    }
+}
+
+/** Без дозволу решта даних однаково доступна, тож питаємо один раз за відкриття. */
+@Composable
+private fun AskPhonePermission() {
+    val app = LocalContext.current.applicationContext
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) Toast.makeText(app, R.string.permission_phone_denied, Toast.LENGTH_SHORT).show()
+    }
+    LaunchedEffect(Unit) {
+        if (!asked && !PermissionManager.hasPermission(app, Manifest.permission.READ_PHONE_STATE)) {
+            asked = true
+            launcher.launch(Manifest.permission.READ_PHONE_STATE)
         }
     }
 }
@@ -145,7 +167,7 @@ fun InfoPage(tab: InfoTab, sections: List<DeviceInfoSection>, live: LiveStats) {
     }
 }
 
-private fun celsius(value: Float) = "%.1f°C".format(value)
+internal fun celsius(value: Float) = "%.1f°C".format(value)
 private fun watts(value: Float) = "%.1f W".format(value)
 private fun percent(value: Float) = "${value.toInt()}%"
 
@@ -172,7 +194,7 @@ private fun LazyListScope.ram(live: LiveStats, styles: InfoCardStyles) {
 }
 
 /** Графік зі шкалою навколо значень; якщо даних немає, картки теж немає. */
-private fun LazyListScope.metric(
+internal fun LazyListScope.metric(
     @StringRes title: Int,
     series: LiveSeries,
     format: (Float) -> String,
@@ -188,7 +210,7 @@ private fun LazyListScope.metric(
 }
 
 @Composable
-private fun NowCard(live: LiveStats, styles: InfoCardStyles, warning: Color) {
+internal fun NowCard(live: LiveStats, styles: InfoCardStyles, warning: Color) {
     val battery = live.batteryPercent
     StyledBlockCard(title = stringResource(R.string.detail_now), styles = styles) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 16.dp)) {

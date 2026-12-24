@@ -64,4 +64,19 @@ class DeviceDetailViewModelTest {
         delay(3_000)
         assertTrue(snapshot === viewModel.batteryDetailsData.value)
     }
+
+    @Test
+    fun `home watches only live values and hands over to the details`() = runBlocking {
+        val viewModel = DeviceDetailViewModel(RuntimeEnvironment.getApplication())
+        val initial = viewModel.live.value
+        val home = launch(Dispatchers.IO) { viewModel.observe(detailed = false) }
+        withTimeout(20_000) { while (viewModel.live.value === initial) delay(50) }
+        assertTrue(viewModel.overviewData.value.isEmpty())
+
+        // Новий екран починає, не чекаючи, поки зупиниться попередній.
+        home.cancel()
+        val details = launch(Dispatchers.IO) { viewModel.observe() }
+        withTimeout(30_000) { while (viewModel.connectivityData.value.isEmpty()) delay(50) }
+        details.cancelAndJoin()
+    }
 }
