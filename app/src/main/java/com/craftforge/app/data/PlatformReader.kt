@@ -185,21 +185,8 @@ class PlatformReader(context: Context) : InfoReader(context) {
         return abPaths.any { File(it).exists() }
     }
 
-    fun checkIsSystemAsRoot(): Boolean {
-        if (prop("ro.build.system_root_image") == "true") return true
-        if (prop("ro.boot.system_root_image") == "true") return true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return true
-
-        return runCatching {
-            File("/proc/mounts")
-                .takeIf(File::exists)
-                ?.readLines()
-                ?.any { line ->
-                    val parts = line.split(" ")
-                    parts.size >= 3 && parts[1] == "/" && parts[2] !in setOf("rootfs", "tmpfs")
-                } == true
-        }.getOrDefault(false)
-    }
+    /** Обов'язковий для всіх пристроїв, що оновилися до Android 10 чи новішого, тобто для всіх підтримуваних. */
+    fun checkIsSystemAsRoot(): Boolean = true
 
     fun detectRomInfo(): RomInfo {
         fun versioned(display: String, family: String, version: String, type: String) = RomInfo(

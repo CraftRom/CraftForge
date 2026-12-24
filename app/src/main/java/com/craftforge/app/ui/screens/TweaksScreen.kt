@@ -2,7 +2,6 @@ package com.craftforge.app.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -103,7 +102,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit) {
     val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
 
-    var runInBg by remember { mutableStateOf(isServiceRunning(context, TweaksService::class.java)) }
+    var runInBg by remember { mutableStateOf(TweaksService.isRunning) }
     var savedCount by remember { mutableIntStateOf(TweakPrefs.savedCount(prefs)) }
     val scope = rememberCoroutineScope()
     var isExporting by remember { mutableStateOf(false) }
@@ -295,14 +294,5 @@ fun ConfigScreenLayout(title: String, styles: InfoCardStyles, onBack: () -> Unit
 
 private fun startTweakService(context: Context) {
     val intent = Intent(context, TweaksService::class.java)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
-}
-
-@Suppress("DEPRECATION")
-private fun isServiceRunning(context: Context, serviceClass: Class<*>): Boolean {
-    val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-    for (service in manager.getRunningServices(Int.MAX_VALUE)) {
-        if (serviceClass.name == service.service.className) return true
-    }
-    return false
+    context.startForegroundService(intent)
 }

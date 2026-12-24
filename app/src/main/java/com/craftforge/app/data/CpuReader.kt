@@ -1,7 +1,6 @@
 package com.craftforge.app.data
 
 import android.content.Context
-import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import com.craftforge.app.R
@@ -79,7 +78,6 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
     }
 
     private fun getThermalStatus(): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return str(R.string.common_unknown_or_unsupported)
         val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
         return when (powerManager.currentThermalStatus) {
             PowerManager.THERMAL_STATUS_NONE -> str(R.string.value_thermal_none)

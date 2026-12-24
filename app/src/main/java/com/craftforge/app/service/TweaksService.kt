@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -46,6 +45,11 @@ class TweaksService : Service() {
         /** Після завантаження root-менеджер може підніматися довше за сам BOOT_COMPLETED. */
         private const val ROOT_ATTEMPTS = 6
         private const val ROOT_RETRY_MS = 10_000L
+
+        /** Служба працює в процесі застосунку, тож прапорця досить: разом із процесом зникають обоє. */
+        @Volatile
+        var isRunning = false
+            private set
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -56,6 +60,7 @@ class TweaksService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannel()
     }
@@ -199,23 +204,22 @@ class TweaksService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isRunning = false
         // Сервіс зупинили штатно — це не ознака нестабільних твіків.
         BootGuard(TweakPrefs.open(this@TweaksService)).markStable()
         serviceScope.cancel()
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.service_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = getString(R.string.service_channel_desc)
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-            notificationManager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.service_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.service_channel_desc)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
+        notificationManager.createNotificationChannel(channel)
     }
 }

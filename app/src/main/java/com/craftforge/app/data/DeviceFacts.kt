@@ -11,6 +11,14 @@ data class ThermalZone(val path: String, val type: String, val rawTemp: String?)
 /** Чиста (без звернень до системи) логіка визначення характеристик пристрою. */
 object DeviceFacts {
 
+    /** CDMA: з Android 16 ці сталі застаріли, але старіший телефон у такій мережі ще може їх повернути. */
+    private const val CDMA = 4
+    private const val EVDO_0 = 5
+    private const val EVDO_A = 6
+    private const val CDMA_1XRTT = 7
+    private const val EVDO_B = 12
+    private const val EHRPD = 14
+
     private class RomRule(val name: String, val family: String, vararg val props: String)
 
     /**
@@ -246,15 +254,15 @@ object DeviceFacts {
             TelephonyManager.NETWORK_TYPE_HSDPA,
             TelephonyManager.NETWORK_TYPE_HSUPA,
             TelephonyManager.NETWORK_TYPE_UMTS,
-            TelephonyManager.NETWORK_TYPE_EVDO_0,
-            TelephonyManager.NETWORK_TYPE_EVDO_A,
-            TelephonyManager.NETWORK_TYPE_EVDO_B,
-            TelephonyManager.NETWORK_TYPE_EHRPD,
+            EVDO_0,
+            EVDO_A,
+            EVDO_B,
+            EHRPD,
             TelephonyManager.NETWORK_TYPE_TD_SCDMA -> "3G"
             TelephonyManager.NETWORK_TYPE_EDGE,
             TelephonyManager.NETWORK_TYPE_GPRS,
-            TelephonyManager.NETWORK_TYPE_CDMA,
-            TelephonyManager.NETWORK_TYPE_1xRTT,
+            CDMA,
+            CDMA_1XRTT,
             TelephonyManager.NETWORK_TYPE_GSM -> "2G"
             else -> null
         }
