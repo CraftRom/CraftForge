@@ -160,4 +160,21 @@ class HiddenSettingsResolverTest {
         val ids = HiddenSettingsCatalog.settings.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
     }
+
+    @Test
+    fun `screens the phone cannot use are not offered`() {
+        installAction("android.settings.ADVANCED_MEMORY_PROTECTION_SETTINGS", "com.android.settings", "com.android.settings.Memtag")
+        fun found(value: String) = HiddenSettingsResolver(app, 36, true) { if (it == "ro.arm64.memtag.bootctl_settings_toggle") value else "" }.resolve()
+        assertTrue(found("").isEmpty())
+        assertTrue(found("0").isEmpty())
+        assertEquals("memory_protection", found("1").single().setting.id)
+    }
+
+    @Test
+    fun `an item is offered only where the page has it`() {
+        installAction("android.intent.action.POWER_USAGE_SUMMARY", "com.miui.securitycenter", "com.miui.powercenter.PowerMainActivity")
+        assertTrue(resolver().resolve().isEmpty())
+        installAction("android.intent.action.POWER_USAGE_SUMMARY", "com.android.settings", "com.android.settings.Power")
+        assertEquals("adaptive_battery", resolver().resolve().single().setting.id)
+    }
 }

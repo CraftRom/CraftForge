@@ -4,6 +4,7 @@ import android.app.Application
 import android.provider.Settings
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
+import com.craftforge.app.shell.ShizukuAccess
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -83,5 +84,27 @@ class DiagnosticsReportTest {
         node("sys/block/sda/queue/scheduler", "none\n")
         assertTrue("data disk: sda" in DiagnosticsReport(root.path).build(app))
         assertFalse("Private name" in report)
+    }
+
+    @Test
+    fun `shizuku adds what the app cannot read`() {
+        RootManager.resetForTests(listOf("/nonexistent/su"))
+        node("proc/sys/vm/swappiness", "60\n")
+        val commands = mutableListOf<String>()
+        ShizukuAccess.resetForTests { command ->
+            commands += command
+            val out = if ("swappiness" in command) "644 ${root.path}/proc/sys/vm/swappiness: denied\n444 ${root.path}/proc/swaps = zram0" else ""
+            RootManager.CmdResult(0, out, "")
+        }
+        try {
+            val report = DiagnosticsReport(root.path).build(app)
+            assertTrue(report, "as shell and as the app" in report)
+            assertTrue(report, "/proc/sys/vm/swappiness = 60" in report)
+            assertTrue(report, "444 /proc/swaps = zram0" in report)
+            assertFalse(report, "swappiness: denied" in report)
+            assertTrue(commands.isNotEmpty())
+        } finally {
+            ShizukuAccess.resetForTests(null)
+        }
     }
 }

@@ -32,7 +32,8 @@ data class ResolvedHiddenSetting(
 class HiddenSettingsResolver(
     context: Context,
     private val sdk: Int = Build.VERSION.SDK_INT,
-    isXiaomi: Boolean? = null
+    isXiaomi: Boolean? = null,
+    private val prop: (String) -> String = SystemProps::get
 ) {
     private val appContext = context.applicationContext
     private val packageManager = appContext.packageManager
@@ -45,7 +46,7 @@ class HiddenSettingsResolver(
     val codes: List<ServiceCode> get() = HiddenSettingsCatalog.codes.filter { isAllowed(it.origin) }
 
     fun resolve(catalog: List<HiddenSetting> = HiddenSettingsCatalog.settings): List<ResolvedHiddenSetting> =
-        catalog.filter { isAllowed(it.origin) }.mapNotNull { setting ->
+        catalog.filter { isAllowed(it.origin) && isSupported(it) }.mapNotNull { setting ->
             val found = setting.targets.filter { sdk in it.minApi..it.maxApi }.flatMap { target -> find(setting, target) }
             found.firstOrNull { it.access == HiddenAccess.DIRECT } ?: found.firstOrNull()
         }.distinctBy { it.component to it.key } // Деякі оболонки ведуть кілька дій на той самий екран.
@@ -73,6 +74,9 @@ class HiddenSettingsResolver(
             error?.trim() ?: result.err.ifBlank { result.out }.takeIf { !result.ok }
         }
     }
+
+    private fun isSupported(setting: HiddenSetting) =
+        setting.requiredProp == null || prop(setting.requiredProp).lowercase() in setOf("1", "true", "y", "yes", "on")
 
     private fun isAllowed(origin: HiddenOrigin) = origin != HiddenOrigin.XIAOMI || isXiaomi
 
@@ -102,6 +106,8 @@ class HiddenSettingsResolver(
             .queryIntentActivities(Intent(target.action), PackageManager.MATCH_DEFAULT_ONLY)
             .mapNotNull { it.activityInfo }
             .filter { it.applicationInfo.isSystem }
+            // Пункт є лише на сторінці самих «Налаштувань»; HyperOS веде дію батареї до «Безпеки», де його немає.
+            .filter { target.key == null || it.packageName == SETTINGS_PACKAGE }
     }
 
     private fun isSystemPackage(name: String): Boolean =
@@ -120,6 +126,7 @@ class HiddenSettingsResolver(
     }
 
     private companion object {
+        const val SETTINGS_PACKAGE = "com.android.settings"
         val XIAOMI_PACKAGES = listOf("com.miui.securitycenter", "com.miui.securitycore")
 
         /** Так «Налаштування» Android передають пункт, який треба підсвітити; решта оболонок це ігнорує. */

@@ -40,13 +40,15 @@ sealed interface HiddenTarget {
     ) : HiddenTarget
 }
 
+/** @param requiredProp властивість, без якої телефон цього не вміє: екран тоді є, але порожній. */
 data class HiddenSetting(
     val id: String,
     val origin: HiddenOrigin,
     val category: HiddenCategory,
     @param:StringRes val title: Int,
     @param:StringRes val description: Int,
-    val targets: List<HiddenTarget>
+    val targets: List<HiddenTarget>,
+    val requiredProp: String? = null
 )
 
 /** Сервісний код для набирача номера. */
