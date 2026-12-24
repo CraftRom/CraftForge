@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,7 +30,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.craftforge.app.R
-import com.craftforge.app.service.TweaksService
+import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.ui.components.BatteryChart
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
@@ -36,12 +38,14 @@ import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
+import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.Drain
 import com.craftforge.app.util.ProfileDrain
+import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,7 +60,7 @@ private fun load(history: BatteryHistory, periodMs: Long): BatteryPeriod {
     val now = System.currentTimeMillis()
     val samples = history.list(now - periodMs).filter { it.timeMs <= now }
     // Останній відомий стан триває досі, якщо служба працює.
-    val current = samples.lastOrNull()?.takeIf { TweaksService.isRunning }?.copy(timeMs = now, isStart = false)
+    val current = samples.lastOrNull()?.takeIf { BatteryHistoryService.isRunning }?.copy(timeMs = now, isStart = false)
     val from = maxOf(now - periodMs, samples.firstOrNull()?.timeMs ?: 0L).coerceAtMost(now - 1)
     return BatteryPeriod(samples + listOfNotNull(current), BatteryHistory.drain(samples), from, now)
 }
@@ -69,7 +73,8 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var isWeek by rememberSaveable { mutableStateOf(false) }
-    val isRecording by TweaksService.running.collectAsStateWithLifecycle()
+    val isRecording by BatteryHistoryService.running.collectAsStateWithLifecycle()
+    val isRooted by produceState(RootManager.rootState) { value = withContext(Dispatchers.IO) { RootManager.hasRoot() } }
     var period by remember { mutableStateOf<BatteryPeriod?>(null) }
     val periodMs = if (isWeek) BatteryHistory.KEEP_MS else BatteryHistory.DAY_MS
 
@@ -89,17 +94,19 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                     SegmentedButton(isWeek == week, { isWeek = week }, SegmentedButtonDefaults.itemShape(index, 2)) { Text(stringResource(title)) }
                 }
             }
-            if (!isRecording) {
-                StyledBlockCard(title = "", styles = styles) {
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.battery_service_off),
-                        subtitle = stringResource(R.string.battery_service_off_text),
-                        icon = AppIcons.Play,
-                        styles = styles
-                    ) {
-                        startTweaksService(app)
+            StyledBlockCard(title = "", styles = styles) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.battery_record), subtitle = stringResource(R.string.battery_record_text),
+                    checked = isRecording, styles = styles,
+                    onCheckedChange = { on ->
+                        if (!on) {
+                            BatteryHistoryService.disable(app)
+                        } else if (!BatteryHistoryService.enable(app)) {
+                            Toast.makeText(app, R.string.start_failed_title, Toast.LENGTH_LONG).show()
+                        }
                     }
-                }
+                )
+                if (isRecording) BackgroundLimitRow(isRooted == true, styles)
             }
             period?.let { BatteryPeriodCards(it, styles) } ?: LoadingCards(styles)
             if (period?.samples?.isNotEmpty() == true) {

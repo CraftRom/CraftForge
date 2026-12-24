@@ -10,15 +10,16 @@ import com.craftforge.app.BuildConfig
 import com.craftforge.app.data.DeviceFacts
 import com.craftforge.app.data.GlInfoReader
 import com.craftforge.app.data.HiddenSettingsResolver
+import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.PrivilegeLevel
 import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Текстовий звіт про вузли ядра цього пристрою. Назви вузлів у виробників різні, і без такого звіту
@@ -58,6 +59,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         section("Background")
         val prefs = TweakPrefs.open(context)
         appendLine("service: ${if (TweaksService.isRunning) "running" else "stopped"}")
+        appendLine("battery history: ${if (BatteryHistoryService.isRunning) "running" else "stopped"}, enabled ${BatteryHistoryService.isEnabled(context)}")
         appendLine("apply on boot: ${prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)}")
         appendLine("limited by the system: ${BackgroundAccess(context).isLimited(Privileged.level() != PrivilegeLevel.NONE)}")
         appendLine("notifications: ${NotificationManagerCompat.from(context).areNotificationsEnabled()}")

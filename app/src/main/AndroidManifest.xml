@@ -249,6 +249,15 @@
         </service>
 
         <service
+            android:name=".service.BatteryHistoryService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Records the battery level history that the user turned on. The system reports these changes only to a running app." />
+        </service>
+
+        <service
             android:name=".service.ProfileTileService"
             android:exported="true"
             android:icon="@drawable/ic_tile"

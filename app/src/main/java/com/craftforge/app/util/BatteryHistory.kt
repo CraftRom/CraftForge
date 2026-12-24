@@ -43,6 +43,8 @@ class BatteryHistory internal constructor(private val file: File) {
         return file.useLines { lines -> lines.mapNotNull(::parse).filter { it.timeMs >= sinceMs }.toList() }.sortedBy { it.timeMs }
     }
 
+    val isStarted: Boolean get() = file.length() > 0
+
     @Synchronized
     fun clear() { file.delete() }
 

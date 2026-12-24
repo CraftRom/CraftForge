@@ -1,6 +1,8 @@
 package com.craftforge.app
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,19 +13,32 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.craftforge.app.service.BatteryHistoryService
+import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.navigation.CraftForgeApp
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
-import com.craftforge.app.service.TweaksService
 import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.PermissionManager
 import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        private const val EXTRA_BATTERY = "open_battery_history"
+
+        fun batteryHistoryIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .putExtra(EXTRA_BATTERY, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
+    /** Сповіщення просить відкрити історію батареї. */
+    private val isHistoryRequested = MutableStateFlow(false)
 
     private val deviceInfo: DeviceDetailViewModel by viewModels { DeviceDetailViewModel.provideFactory(applicationContext) }
 
@@ -36,10 +51,26 @@ class MainActivity : ComponentActivity() {
         val appearance = AppearanceStore.get(this)
         setContent {
             val current by appearance.state.collectAsStateWithLifecycle()
-            DeviceTheme(current) { CraftForgeApp(deviceInfo, current, appearance::set) }
+            val openHistory by isHistoryRequested.collectAsStateWithLifecycle()
+            DeviceTheme(current) {
+                CraftForgeApp(deviceInfo, current, appearance::set, openHistory = openHistory, onHistoryOpened = { isHistoryRequested.value = false })
+            }
         }
-        if (savedInstanceState == null) requestNotifications()
+        if (savedInstanceState == null) {
+            requestNotifications()
+            // Повернення з «Недавніх» приносить той самий намір ще раз.
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handle(intent)
+        }
         lifecycleScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_BATTERY, false)) isHistoryRequested.value = true
     }
 
     override fun onStart() {
@@ -48,6 +79,7 @@ class MainActivity : ComponentActivity() {
         // Службу могла зупинити система: повертаємо її, а автоматичному профілю даємо завершитися.
         val isNeeded = TweaksService.isWanted(this) || AutoProfiles.get(this).active.value != null
         if (isNeeded && !TweaksService.isRunning) TweaksService.start(this)
+        BatteryHistoryService.restore(this)
     }
 
     private fun requestNotifications() {

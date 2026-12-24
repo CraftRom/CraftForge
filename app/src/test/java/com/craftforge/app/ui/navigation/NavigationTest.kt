@@ -1,6 +1,9 @@
 package com.craftforge.app.ui.navigation
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -35,6 +38,7 @@ class NavigationTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var nav: NavHostController
+    private var openHistory by mutableStateOf(false)
     private val route get() = nav.currentDestination?.route
 
     @Before
@@ -44,7 +48,7 @@ class NavigationTest {
         val viewModel = DeviceDetailViewModel(RuntimeEnvironment.getApplication())
         compose.setContent {
             nav = rememberNavController()
-            DeviceTheme { CraftForgeApp(viewModel, Appearance(), {}, nav) }
+            DeviceTheme { CraftForgeApp(viewModel, Appearance(), {}, nav, openHistory, onHistoryOpened = { openHistory = false }) }
         }
         compose.waitForIdle()
     }
@@ -99,6 +103,18 @@ class NavigationTest {
         assertEquals(TweaksRoute.HIDDEN.path, route)
         tapBack()
         assertEquals(TweaksRoute.SYSTEM.path, route)
+        tapBack()
+        assertEquals(HOME_ROUTE, route)
+    }
+
+    @Test
+    fun `notification opens the battery history once`() {
+        repeat(2) {
+            openHistory = true
+            compose.waitForIdle()
+            assertEquals(TweaksRoute.BATTERY.path, route)
+            assertEquals(false, openHistory)
+        }
         tapBack()
         assertEquals(HOME_ROUTE, route)
     }
