@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import com.craftforge.app.R
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.TweakPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,6 +64,6 @@ fun rememberTweakWriter(): TweakWriter {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     return remember(context, scope) {
-        TweakWriter(context.applicationContext, scope, context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE))
+        TweakWriter(context.applicationContext, scope, TweakPrefs.open(context))
     }
 }

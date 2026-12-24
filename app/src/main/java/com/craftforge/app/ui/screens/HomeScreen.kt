@@ -11,9 +11,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import com.craftforge.app.DeviceDetailActivity
-
+import com.craftforge.app.R
 import com.craftforge.app.ui.theme.InfoCardUniversal
 
 @Composable
@@ -23,21 +24,14 @@ fun HomeScreen() {
         "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
     }
 
-    val deviceInfo = remember {
-        val socInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            "${Build.SOC_MANUFACTURER}-${Build.SOC_MODEL}"
-        } else {
-            "unknown"
-        }
-
-        listOf(
-            "Device" to Build.DEVICE,
-            "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-            "Security patch" to (Build.VERSION.SECURITY_PATCH ?: "Unknown"),
-            "Board" to "${Build.BOARD} ($socInfo)",
-            "Kernel" to (System.getProperty("os.version") ?: "Unknown")
-        )
-    }
+    val unknown = stringResource(R.string.common_unknown)
+    val deviceInfo = listOf(
+        stringResource(R.string.home_device) to Build.DEVICE,
+        "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        stringResource(R.string.home_security_patch) to (Build.VERSION.SECURITY_PATCH ?: unknown),
+        stringResource(R.string.home_board) to "${Build.BOARD} (${Build.SOC_MANUFACTURER}-${Build.SOC_MODEL})",
+        stringResource(R.string.home_kernel) to (System.getProperty("os.version") ?: unknown)
+    )
 
     Box(
         modifier = Modifier.fillMaxSize(),

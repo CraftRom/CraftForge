@@ -31,12 +31,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.craftforge.app.R
 
 // ================= КОМПОНЕНТИ ІНФОРМАЦІЇ (ДЛЯ ХАРАКТЕРИСТИК) =================
 
@@ -199,7 +201,7 @@ fun CpuGraphsGrid(histories: List<List<Float>>, maxFreq: Float, styles: InfoCard
     val rows = histories.chunked(2)
 
     // Обгортаємо сітку ЦП у новий StyledBlockCard!
-    StyledBlockCard(title = "Per-Core Usage (60s)", styles = styles) {
+    StyledBlockCard(title = stringResource(R.string.detail_core_usage), styles = styles) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

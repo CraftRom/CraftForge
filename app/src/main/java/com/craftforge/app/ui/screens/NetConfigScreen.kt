@@ -10,7 +10,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.craftforge.app.R
 import com.craftforge.app.ui.theme.*
 import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
@@ -20,11 +23,13 @@ import kotlinx.coroutines.withContext
 fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val styles = infoCardStyles()
     val writer = rememberTweakWriter()
+    val resources = LocalResources.current
 
     val scrollState = rememberScrollState()
 
     var tcpPath by remember { mutableStateOf<String?>(null) }
-    var currentTcp by remember { mutableStateOf("Loading...") }
+    val loadingText = stringResource(R.string.common_loading)
+    var currentTcp by remember { mutableStateOf(loadingText) }
     var availableTcps by remember { mutableStateOf(listOf<String>()) }
 
     var tcpFastOpenPath by remember { mutableStateOf<String?>(null) }
@@ -52,7 +57,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                 val tcpRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_congestion_control")
                 tcpPath = tcpRaw?.let { "/proc/sys/net/ipv4/tcp_congestion_control" }
-                currentTcp = tcpRaw ?: "Unknown"
+                currentTcp = tcpRaw ?: resources.getString(R.string.common_unknown)
 
                 val tcpListRaw = RootManager.readNode("/proc/sys/net/ipv4/tcp_available_congestion_control")?.trim().orEmpty()
                 availableTcps = tcpListRaw.split(" ").filter { it.isNotBlank() }
@@ -76,11 +81,11 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 isIpv6Disabled = ipv6AllRaw == "1" || ipv6DefaultRaw == "1"
             }
         } else {
-            currentTcp = "LOCKED"
+            currentTcp = resources.getString(R.string.common_locked)
         }
     }
 
-    ConfigScreenLayout(title = "Network Tuning", styles = styles, onBack = onBack) {
+    ConfigScreenLayout(title = stringResource(R.string.net_screen_title), styles = styles, onBack = onBack) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -89,10 +94,10 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         ) {
             val showCongestionSection = ((tcpPath != null && availableTcps.isNotEmpty()) || !isRooted)
             if (showCongestionSection) {
-                StyledBlockCard(styles = styles, title = "Congestion & Flow") {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.net_congestion_section)) {
                     SettingsDropdownRow(
-                        title = "TCP Congestion",
-                        subtitle = "Select 'bbr' or 'westwood' for best latency & throughput.",
+                        title = stringResource(R.string.net_tcp),
+                        subtitle = stringResource(R.string.net_tcp_subtitle),
                         currentValue = currentTcp,
                         availableValues = availableTcps,
                         isRooted = isRooted,
@@ -100,7 +105,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         onValueSelected = { selected ->
                             val previous = currentTcp
                             currentTcp = selected
-                            writer.write("TCP Congestion", listOfNotNull(tcpPath), selected, "saved_tcp") { currentTcp = previous }
+                            writer.write(resources.getString(R.string.net_tcp), listOfNotNull(tcpPath), selected, "saved_tcp") { currentTcp = previous }
                         }
                     )
                 }
@@ -110,20 +115,20 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
             val showAdvancedSection = tcpFastOpenPath != null || tcpEcnPath != null || windowScalingPath != null || !isRooted
             if (showAdvancedSection) {
-                StyledBlockCard(styles = styles, title = "Advanced Kernel Networking") {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.net_advanced_section)) {
                     var rowShown = false
 
                     if (tcpFastOpenPath != null || !isRooted) {
                         SettingsSwitchRow(
-                            title = "TCP Fast Open (TFO)",
-                            subtitle = "Send data during handshake. Massively speeds up page loads.",
+                            title = stringResource(R.string.net_tfo),
+                            subtitle = stringResource(R.string.net_tfo_subtitle),
                             checked = isTcpFastOpenEnabled,
                             styles = styles,
                             onCheckedChange = { isChecked ->
                                 if (!isRooted) return@SettingsSwitchRow
                                 isTcpFastOpenEnabled = isChecked
                                 val value = if (isChecked) "3" else "1"
-                                writer.write("TCP Fast Open", listOfNotNull(tcpFastOpenPath), value, "saved_tcp_fastopen") { isTcpFastOpenEnabled = !isChecked }
+                                writer.write(resources.getString(R.string.net_tfo), listOfNotNull(tcpFastOpenPath), value, "saved_tcp_fastopen") { isTcpFastOpenEnabled = !isChecked }
                             }
                         )
                         rowShown = true
@@ -132,15 +137,15 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (tcpEcnPath != null || !isRooted) {
                         if (rowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsSwitchRow(
-                            title = "Explicit Congestion (ECN)",
-                            subtitle = "Reduces gaming latency by avoiding packet drops.",
+                            title = stringResource(R.string.net_ecn),
+                            subtitle = stringResource(R.string.net_ecn_subtitle),
                             checked = isTcpEcnEnabled,
                             styles = styles,
                             onCheckedChange = { isChecked ->
                                 if (!isRooted) return@SettingsSwitchRow
                                 isTcpEcnEnabled = isChecked
                                 val value = if (isChecked) "1" else "0"
-                                writer.write("ECN", listOfNotNull(tcpEcnPath), value, "saved_tcp_ecn") { isTcpEcnEnabled = !isChecked }
+                                writer.write(resources.getString(R.string.net_ecn), listOfNotNull(tcpEcnPath), value, "saved_tcp_ecn") { isTcpEcnEnabled = !isChecked }
                             }
                         )
                         rowShown = true
@@ -149,15 +154,15 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (windowScalingPath != null || !isRooted) {
                         if (rowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsSwitchRow(
-                            title = "TCP Window Scaling",
-                            subtitle = "Crucial for >100Mbps speeds (Wi‑Fi 5/6, 5G).",
+                            title = stringResource(R.string.net_window),
+                            subtitle = stringResource(R.string.net_window_subtitle),
                             checked = isWindowScalingEnabled,
                             styles = styles,
                             onCheckedChange = { isChecked ->
                                 if (!isRooted) return@SettingsSwitchRow
                                 isWindowScalingEnabled = isChecked
                                 val value = if (isChecked) "1" else "0"
-                                writer.write("Window Scaling", listOfNotNull(windowScalingPath), value, "saved_tcp_window") { isWindowScalingEnabled = !isChecked }
+                                writer.write(resources.getString(R.string.net_window), listOfNotNull(windowScalingPath), value, "saved_tcp_window") { isWindowScalingEnabled = !isChecked }
                             }
                         )
                     }
@@ -168,17 +173,17 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
             val showProtocolSection = ipv6AllPath != null || ipv6DefaultPath != null || !isRooted
             if (showProtocolSection) {
-                StyledBlockCard(styles = styles, title = "Protocol Management") {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.net_protocol_section)) {
                     SettingsSwitchRow(
-                        title = "Disable IPv6",
-                        subtitle = "Improves battery and fixes DNS leaks/delays on unsupported networks.",
+                        title = stringResource(R.string.net_ipv6_off),
+                        subtitle = stringResource(R.string.net_ipv6_off_subtitle),
                         checked = isIpv6Disabled,
                         styles = styles,
                         onCheckedChange = { isChecked ->
                             if (!isRooted) return@SettingsSwitchRow
                             isIpv6Disabled = isChecked
                             val value = if (isChecked) "1" else "0"
-                            writer.write("IPv6", listOfNotNull(ipv6AllPath, ipv6DefaultPath), value, "saved_disable_ipv6") { isIpv6Disabled = !isChecked }
+                            writer.write(resources.getString(R.string.net_ipv6_off), listOfNotNull(ipv6AllPath, ipv6DefaultPath), value, "saved_disable_ipv6") { isIpv6Disabled = !isChecked }
                         }
                     )
                 }

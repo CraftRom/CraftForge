@@ -20,10 +20,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.craftforge.app.R
 import com.craftforge.app.data.DeviceInfoItem
 import com.craftforge.app.data.models.BatteryData
 import com.craftforge.app.data.models.RamData
@@ -101,20 +103,20 @@ fun InfoBlock(
 
 @Composable
 fun RamInfoBlock(data: RamData, styles: InfoCardStyles = infoCardStyles()) {
-    InfoBlock(title = "Random Access Memory", icon = null, contentPadding = styles.cardPadding, styles = styles) {
+    InfoBlock(title = stringResource(R.string.block_ram), icon = null, contentPadding = styles.cardPadding, styles = styles) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
             Text(
-                text = "RAM - ${data.totalMb} MB Total",
+                text = stringResource(R.string.block_ram_total, data.totalMb),
                 fontSize = styles.rowFontSize,
                 fontWeight = FontWeight.Bold,
                 color = styles.titleTextColor
             )
             Text(
-                text = "${data.usedMb} MB Used (${data.usedPercent}%)",
+                text = stringResource(R.string.block_ram_used, data.usedMb, data.usedPercent),
                 fontSize = styles.rowFontSize,
                 color = styles.valueTextColor
             )
@@ -130,7 +132,7 @@ fun RamInfoBlock(data: RamData, styles: InfoCardStyles = infoCardStyles()) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${data.freeMb} MB Free",
+                text = stringResource(R.string.block_ram_free, data.freeMb),
                 fontSize = styles.rowFontSize,
                 color = styles.labelTextColor,
                 modifier = Modifier.align(Alignment.End)
@@ -142,7 +144,7 @@ fun RamInfoBlock(data: RamData, styles: InfoCardStyles = infoCardStyles()) {
 @Composable
 fun StorageInfoBlock(data: StorageData, styles: InfoCardStyles = infoCardStyles()) {
     val progress = if (data.totalGb > 0) data.usedPercent / 100f else 0f
-    InfoBlock(title = "Internal Storage", icon = Icons.Default.Storage, styles = styles) {
+    InfoBlock(title = stringResource(R.string.block_storage), icon = Icons.Default.Storage, styles = styles) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             InfoProgressBar(progress = progress, styles = styles, modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.width(6.dp))
@@ -155,7 +157,7 @@ fun StorageInfoBlock(data: StorageData, styles: InfoCardStyles = infoCardStyles(
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = "Free: ${"%.1f".format(data.freeGb)} GB / ${"%.1f".format(data.totalGb)} GB",
+            text = stringResource(R.string.block_storage_free, data.freeGb, data.totalGb),
             fontSize = styles.rowFontSize,
             color = styles.labelTextColor
         )
@@ -165,7 +167,7 @@ fun StorageInfoBlock(data: StorageData, styles: InfoCardStyles = infoCardStyles(
 @Composable
 fun BatteryInfoBlock(data: BatteryData, styles: InfoCardStyles = infoCardStyles()) {
     val progress = data.levelPercent / 100f
-    InfoBlock(title = "Battery", icon = Icons.Default.BatteryChargingFull, styles = styles) {
+    InfoBlock(title = stringResource(R.string.detail_tab_battery), icon = Icons.Default.BatteryChargingFull, styles = styles) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             InfoProgressBar(progress = progress, styles = styles, modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.width(6.dp))
@@ -177,17 +179,14 @@ fun BatteryInfoBlock(data: BatteryData, styles: InfoCardStyles = infoCardStyles(
             )
         }
         Spacer(modifier = Modifier.height(2.dp))
-        val baseInfo = if (data.temperature.toFloat() != -1f) {
-            "Voltage: ${data.voltageMv} mV / Temp: ${data.temperature}°C"
-        } else {
-            "Voltage: ${data.voltageMv} mV"
+        val details = buildList {
+            add(stringResource(R.string.block_battery_voltage, data.voltageMv))
+            if (data.temperature != -1) add(stringResource(R.string.block_battery_temp, data.temperature))
+            if (data.isCharging && data.batteryChargePower > 0.0) {
+                add(stringResource(R.string.block_battery_charging, data.batteryChargePower))
+            }
         }
-        val secondaryInfoText = if (data.isCharging && data.batteryChargePower > 0.0) {
-            "$baseInfo / Charging: ${"%.1f".format(data.batteryChargePower)} W"
-        } else {
-            baseInfo
-        }
-        Text(text = secondaryInfoText, fontSize = styles.rowFontSize, color = styles.labelTextColor)
+        Text(text = details.joinToString(" / "), fontSize = styles.rowFontSize, color = styles.labelTextColor)
     }
 }
 
@@ -239,10 +238,9 @@ fun DeviceInfoRow(
     styles: InfoCardStyles = infoCardStyles(),
     showDivider: Boolean = true
 ) {
-    val permissionMessages = setOf("READ_PHONE_STATE permission required", "Permission Denied")
     val valueColor = when {
         item.isError -> MaterialTheme.colorScheme.error
-        item.value in permissionMessages -> Color(0xFFFFC285)
+        item.value == stringResource(R.string.permission_missing) -> Color(0xFFFFC285)
         else -> styles.valueTextColor
     }
 

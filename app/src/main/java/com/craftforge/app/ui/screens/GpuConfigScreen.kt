@@ -29,7 +29,6 @@ import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.GpuState
 import com.craftforge.app.util.NodeValues
 
-private val ADRENO_BOOST_LEVELS = listOf("0 (Off)", "1 (Low)", "2 (Medium)", "3 (High)")
 private val IDLE_TIMERS_MS = listOf("10", "50", "80", "120", "250")
 
 private sealed interface GpuUiState {
@@ -49,7 +48,7 @@ fun GpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         }
     }
 
-    ConfigScreenLayout(title = "GPU Tuning", styles = styles, onBack = onBack) {
+    ConfigScreenLayout(title = stringResource(R.string.gpu_screen_title), styles = styles, onBack = onBack) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -61,15 +60,15 @@ fun GpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 !isRooted -> GpuStatusCard("GPU", "", stringResource(R.string.common_locked), isRooted = false, styles)
                 state is GpuUiState.Ready -> GpuControls(state.gpu, styles) { uiState = GpuUiState.Ready(it) }
                 state is GpuUiState.Unsupported -> GpuStatusCard(
-                    title = "Unsupported GPU",
-                    subtitle = "The kernel does not expose a GPU devfreq device, so it cannot be tuned.",
-                    value = stringResource(R.string.io_value_unavailable),
+                    title = stringResource(R.string.gpu_unsupported),
+                    subtitle = stringResource(R.string.gpu_unsupported_subtitle),
+                    value = stringResource(R.string.common_unavailable),
                     isRooted = true,
                     styles = styles
                 )
                 else -> GpuStatusCard(
                     title = "GPU",
-                    subtitle = "Looking for a supported GPU driver.",
+                    subtitle = stringResource(R.string.gpu_searching),
                     value = stringResource(R.string.common_scanning),
                     isRooted = true,
                     styles = styles
@@ -82,13 +81,15 @@ fun GpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 @Composable
 private fun GpuStatusCard(title: String, subtitle: String, value: String, isRooted: Boolean, styles: InfoCardStyles) {
     StyledBlockCard(styles = styles, title = title) {
-        SettingsBadgeRow(title = "GPU driver", subtitle = subtitle, value = value, isRooted = isRooted, styles = styles)
+        SettingsBadgeRow(title = stringResource(R.string.gpu_driver), subtitle = subtitle, value = value, isRooted = isRooted, styles = styles)
     }
 }
 
 @Composable
 private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuState) -> Unit) {
     val writer = rememberTweakWriter()
+    val maxFrequencyText = stringResource(R.string.common_max_frequency)
+    val minFrequencyText = stringResource(R.string.common_min_frequency)
     val frequencyLabels = remember(gpu.frequencies) {
         gpu.frequencies.map { FrequencyLimits.label(it, gpu.unitsPerMhz) }.distinct()
     }
@@ -97,7 +98,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuSta
         val exact = FrequencyLimits.fromLabel(label, gpu.frequencies, gpu.unitsPerMhz) ?: return
         var applied = gpu
         writer.run(
-            label = if (isMax) "Max Frequency" else "Min Frequency",
+            label = if (isMax) maxFrequencyText else minFrequencyText,
             prefKey = if (isMax) "saved_gpu_max_freq" else "saved_gpu_min_freq",
             prefValue = exact.toString(),
             onFailure = { onChange(applied) },
@@ -114,9 +115,9 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuSta
         }
     }
 
-    StyledBlockCard(styles = styles, title = "Graphics Engine") {
+    StyledBlockCard(styles = styles, title = stringResource(R.string.gpu_engine_section)) {
         SettingsBadgeRow(
-            title = "GPU driver",
+            title = stringResource(R.string.gpu_driver),
             subtitle = gpu.device.devfreqPath.substringAfterLast("/sys/class/"),
             value = if (gpu.device.isAdreno) "Adreno" else "devfreq",
             isRooted = true,
@@ -124,23 +125,24 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuSta
         )
         if (gpu.governors.isNotEmpty()) {
             RowDivider(styles)
+            val governorTitle = stringResource(R.string.gpu_governor)
             SettingsDropdownRow(
-                title = "GPU Governor",
-                subtitle = "How the GPU picks its frequency under load.",
+                title = governorTitle,
+                subtitle = stringResource(R.string.gpu_governor_subtitle),
                 currentValue = gpu.governor,
                 availableValues = gpu.governors,
                 isRooted = true,
                 styles = styles
             ) { selected ->
                 onChange(gpu.copy(governor = selected))
-                writer.write("GPU Governor", listOf(gpu.device.governorPath), selected, "saved_gpu_governor") { onChange(gpu) }
+                writer.write(governorTitle, listOf(gpu.device.governorPath), selected, "saved_gpu_governor") { onChange(gpu) }
             }
         }
         if (frequencyLabels.isNotEmpty()) {
             RowDivider(styles)
             SettingsDropdownRow(
-                title = "Max Frequency",
-                subtitle = "Cap maximum 3D performance to save battery.",
+                title = maxFrequencyText,
+                subtitle = stringResource(R.string.gpu_max_freq_subtitle),
                 currentValue = FrequencyLimits.label(gpu.maxFreq, gpu.unitsPerMhz),
                 availableValues = frequencyLabels,
                 isRooted = true,
@@ -148,8 +150,8 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuSta
             ) { setFrequency(it, isMax = true) }
             RowDivider(styles)
             SettingsDropdownRow(
-                title = "Min Frequency",
-                subtitle = "Raise base frequency to eliminate UI stuttering.",
+                title = minFrequencyText,
+                subtitle = stringResource(R.string.gpu_min_freq_subtitle),
                 currentValue = FrequencyLimits.label(gpu.minFreq, gpu.unitsPerMhz),
                 availableValues = frequencyLabels,
                 isRooted = true,
@@ -160,17 +162,18 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuSta
     Spacer(modifier = Modifier.height(12.dp))
 
     if (gpu.adrenoIdler != null || gpu.idleTimerMs != null) {
-        StyledBlockCard(styles = styles, title = "Power & Idle Management") {
+        StyledBlockCard(styles = styles, title = stringResource(R.string.gpu_idle_section)) {
             gpu.adrenoIdler?.let { enabled ->
+                val idlerTitle = stringResource(R.string.gpu_idler)
                 SettingsSwitchRow(
-                    title = "Adreno Idler",
-                    subtitle = "Aggressively drops GPU freq when idle to save battery.",
+                    title = idlerTitle,
+                    subtitle = stringResource(R.string.gpu_idler_subtitle),
                     checked = enabled,
                     styles = styles
                 ) { checked ->
                     onChange(gpu.copy(adrenoIdler = checked))
                     writer.write(
-                        "Adreno Idler",
+                        idlerTitle,
                         listOf(GpuController.ADRENO_IDLER_PATH),
                         if (checked) "Y" else "N",
                         "saved_adreno_idler"
@@ -179,9 +182,10 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuSta
             }
             gpu.idleTimerMs?.let { timer ->
                 if (gpu.adrenoIdler != null) RowDivider(styles)
+                val timerTitle = stringResource(R.string.gpu_idle_timer)
                 SettingsDropdownRow(
-                    title = "GPU Idle Timer",
-                    subtitle = "Time before GPU sleeps. Higher = Smoother, Lower = Battery.",
+                    title = timerTitle,
+                    subtitle = stringResource(R.string.gpu_idle_timer_subtitle),
                     currentValue = "$timer ms",
                     availableValues = IDLE_TIMERS_MS.map { "$it ms" },
                     isRooted = true,
@@ -189,7 +193,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuSta
                 ) { selected ->
                     val value = selected.removeSuffix(" ms")
                     onChange(gpu.copy(idleTimerMs = value))
-                    writer.write("GPU Idle Timer", listOf(gpu.device.idleTimerPath), value, "saved_gpu_idle_timer") { onChange(gpu) }
+                    writer.write(timerTitle, listOf(gpu.device.idleTimerPath), value, "saved_gpu_idle_timer") { onChange(gpu) }
                 }
             }
         }
@@ -197,18 +201,25 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: (GpuSta
     }
 
     gpu.adrenoBoost?.let { boost ->
-        StyledBlockCard(styles = styles, title = "Advanced Rendering") {
+        val boostLevels = listOf(
+            stringResource(R.string.gpu_boost_0),
+            stringResource(R.string.gpu_boost_1),
+            stringResource(R.string.gpu_boost_2),
+            stringResource(R.string.gpu_boost_3)
+        )
+        StyledBlockCard(styles = styles, title = stringResource(R.string.gpu_boost_section)) {
+            val boostTitle = stringResource(R.string.gpu_boost)
             SettingsDropdownRow(
-                title = "Adreno Boost",
-                subtitle = "Dynamic frequency spike on heavy 3D load.",
-                currentValue = NodeValues.findOption(boost, ADRENO_BOOST_LEVELS) ?: boost,
-                availableValues = ADRENO_BOOST_LEVELS,
+                title = boostTitle,
+                subtitle = stringResource(R.string.gpu_boost_subtitle),
+                currentValue = NodeValues.findOption(boost, boostLevels) ?: boost,
+                availableValues = boostLevels,
                 isRooted = true,
                 styles = styles
             ) { selected ->
                 val level = selected.substringBefore(" ")
                 onChange(gpu.copy(adrenoBoost = level))
-                writer.write("Adreno Boost", listOf(gpu.device.adrenoBoostPath), level, "saved_adrenoboost") { onChange(gpu) }
+                writer.write(boostTitle, listOf(gpu.device.adrenoBoostPath), level, "saved_adrenoboost") { onChange(gpu) }
             }
         }
     }

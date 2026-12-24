@@ -7,13 +7,14 @@ import android.util.Log
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.KernelOperationNotifier
+import com.craftforge.app.util.TweakPrefs
 
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in BOOT_ACTIONS) return
 
-        val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
+        val prefs = TweakPrefs.open(context)
         if (!prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) return
 
         val guard = BootGuard(prefs)

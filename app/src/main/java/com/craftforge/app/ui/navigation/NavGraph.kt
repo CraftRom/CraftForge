@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.compose.*
 import androidx.navigation.compose.NavHost
 import com.craftforge.app.ui.screens.*
@@ -21,8 +22,8 @@ fun CraftForgeApp() {
         navigationSuiteItems = {
             AppDestinations.entries.forEach { destination ->
                 item(
-                    icon = { Icon(destination.icon, contentDescription = destination.label) },
-                    label = { Text(destination.label) },
+                    icon = { Icon(destination.icon, contentDescription = null) },
+                    label = { Text(stringResource(destination.label)) },
                     selected = currentDestination == destination,
                     onClick = {
                         if (currentDestination != destination) {

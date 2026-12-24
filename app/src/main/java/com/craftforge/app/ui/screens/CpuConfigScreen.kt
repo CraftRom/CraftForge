@@ -4,6 +4,7 @@ package com.craftforge.app.ui.screens
 import android.content.Context
 import android.util.Log
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,12 +14,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.ui.theme.*
 import com.craftforge.app.util.FrequencyLimits
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.NodeValues
+import com.craftforge.app.util.TweakPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -26,13 +29,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 
-private val CPU_SCHED_BOOST_LEVELS = listOf("0 (Disabled)", "1 (Performance)", "2 (Aggressive)", "3 (Max Load)")
-private val CPU_MIGRATE_LEVELS = listOf("95 85 (Battery)", "85 75 (Default)", "75 65 (Performance)", "60 50 (Gaming)")
-private val CPU_INIT_UTIL_LEVELS = listOf("0 (Max Battery)", "15 (Balanced)", "30 (Performance)", "50 (Gaming)")
-private val CPU_CAPACITY_MARGIN_LEVELS = listOf("1024 (Balanced)", "1150 (Smooth)", "1280 (Performance)", "1536 (Gaming)")
 private val CPU_TIMING_RATES = listOf("500", "1000", "2000", "4000", "8000", "10000", "20000")
 
 private const val KHZ_PER_MHZ = 1_000L
+private val UNKNOWN_FAMILIES = setOf("Generic", "Unknown")
 
 private fun khzLabel(khz: Long): String = FrequencyLimits.label(khz, KHZ_PER_MHZ)
 
@@ -40,7 +40,7 @@ private fun khzLabel(khz: Long): String = FrequencyLimits.label(khz, KHZ_PER_MHZ
 fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val prefs = context.getSharedPreferences("TweaksPrefs", Context.MODE_PRIVATE)
+    val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
     val scope = rememberCoroutineScope()
 
@@ -55,10 +55,30 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     // ----------------------------
     // UI lists
     // ----------------------------
-    val schedBoostLevels = CPU_SCHED_BOOST_LEVELS
-    val migrateLevels = CPU_MIGRATE_LEVELS
-    val initUtilLevels = CPU_INIT_UTIL_LEVELS
-    val capacityMarginLevels = CPU_CAPACITY_MARGIN_LEVELS
+    val schedBoostLevels = listOf(
+        stringResource(R.string.cpu_boost_0),
+        stringResource(R.string.cpu_boost_1),
+        stringResource(R.string.cpu_boost_2),
+        stringResource(R.string.cpu_boost_3)
+    )
+    val migrateLevels = listOf(
+        stringResource(R.string.cpu_migrate_battery),
+        stringResource(R.string.cpu_migrate_default),
+        stringResource(R.string.cpu_migrate_performance),
+        stringResource(R.string.cpu_migrate_gaming)
+    )
+    val initUtilLevels = listOf(
+        stringResource(R.string.cpu_init_util_0),
+        stringResource(R.string.cpu_init_util_15),
+        stringResource(R.string.cpu_init_util_30),
+        stringResource(R.string.cpu_init_util_50)
+    )
+    val capacityMarginLevels = listOf(
+        stringResource(R.string.cpu_margin_1024),
+        stringResource(R.string.cpu_margin_1150),
+        stringResource(R.string.cpu_margin_1280),
+        stringResource(R.string.cpu_margin_1536)
+    )
     val timingRates = CPU_TIMING_RATES
 
     // ----------------------------
@@ -98,6 +118,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
     val coreOnline = remember { mutableStateMapOf<Int, Boolean>() }
 
+    val mixedText = stringResource(R.string.cpu_governor_mixed)
     var globalGovernorSelection by remember { mutableStateOf("—") }
     var commonGovernorOptions by remember { mutableStateOf<List<String>>(emptyList()) }
     var totalCoreCount by remember { mutableStateOf(0) }
@@ -131,28 +152,32 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         interactiveHispeedFreqKHz = hispeed
     }
 
+    /** Рушій позначає невизначене сталими словами: вони порівнюються в коді, тож перекладаємо лише тут. */
+    fun known(value: String): String = if (value in UNKNOWN_FAMILIES) resources.getString(R.string.common_unknown) else value
+
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
-    fun displayFromRawBoost(raw: String): String =
-        NodeValues.findOption(raw, schedBoostLevels) ?: "$raw (Custom)"
-
-    fun displayFromRawCapacity(raw: String): String =
-        NodeValues.findOption(raw, capacityMarginLevels) ?: "$raw (Custom)"
-
-    fun displayFromRawInit(raw: String): String =
-        NodeValues.findOption(raw, initUtilLevels) ?: "$raw (Custom)"
-
-    fun displayFromRawMigrate(up: String, down: String): String {
-        val raw = "$up $down"
-        return NodeValues.findOption(raw, migrateLevels) ?: "$raw (Custom)"
+    suspend fun reportFailure(label: String, result: KernelControlEngine.WriteResult?) = withContext(Dispatchers.Main) {
+        val reason = result?.reason ?: resources.getString(R.string.common_unknown)
+        Toast.makeText(context, resources.getString(R.string.tweak_apply_failed, label, reason), Toast.LENGTH_LONG).show()
     }
+
+    fun clusterLabel(clusterId: Int, @StringRes parameter: Int): String =
+        resources.getString(R.string.cpu_cluster_label, clusterId, resources.getString(parameter))
+
+    fun labelFor(raw: String, options: List<String>): String = when {
+        raw.isBlank() -> "—"
+        else -> NodeValues.findOption(raw, options) ?: resources.getString(R.string.common_custom_format, raw)
+    }
+
+    fun displayFromRawMigrate(up: String, down: String): String = labelFor("$up $down", migrateLevels)
 
     fun clusterTierLabel(clusterId: Int): String {
         val maxByCluster = clusters.associate { cluster ->
             cluster.id to (clusterMax[cluster.id]?.substringBefore(" ")?.toLongOrNull() ?: 0L)
         }
         val distinctMax = maxByCluster.values.filter { it > 0L }.distinct().sorted()
-        if (distinctMax.isEmpty()) return "Cluster"
+        if (distinctMax.isEmpty()) return "CPU"
         val current = maxByCluster[clusterId] ?: 0L
         val highest = distinctMax.last()
         return when {
@@ -277,7 +302,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             .map { it.governor }
             .distinct()
             .singleOrNull()
-            ?: "Mixed"
+            ?: mixedText
 
         isEasEnabled = snapshot.eas
         currentSchedBoost = snapshot.schedBoost
@@ -285,7 +310,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         currentDownMigrate = snapshot.downMigrate
         currentMigrateDisplay = if (snapshot.upMigrate.isNotBlank() && snapshot.downMigrate.isNotBlank()) displayFromRawMigrate(snapshot.upMigrate, snapshot.downMigrate) else "—"
         currentInitTaskUtilRaw = snapshot.initTaskUtil
-        currentInitTaskUtilDisplay = if (snapshot.initTaskUtil.isNotBlank()) displayFromRawInit(snapshot.initTaskUtil) else "—"
+        currentInitTaskUtilDisplay = if (snapshot.initTaskUtil.isNotBlank()) labelFor(snapshot.initTaskUtil, initUtilLevels) else "—"
         isAutoGroupEnabled = snapshot.autoGroup
         currentCapacityMarginRaw = snapshot.capacityMargin
         schedutilUpRate = snapshot.schedutilUpRate
@@ -301,18 +326,18 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     // ----------------------------
     // UI
     // ----------------------------
-    ConfigScreenLayout(title = "CPU Engineering", styles = styles, onBack = onBack) {
+    ConfigScreenLayout(title = stringResource(R.string.cpu_screen_title), styles = styles, onBack = onBack) {
         if (!isRooted) {
-            StyledBlockCard(styles = styles, title = "LOCKED") {}
+            StyledBlockCard(styles = styles, title = stringResource(R.string.common_locked)) {}
             return@ConfigScreenLayout
         }
 
         if (isLoading) {
-            StyledBlockCard(styles = styles, title = "Scanning kernel") {
+            StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_scanning_title)) {
                 SettingsBadgeRow(
-                    title = "Preparing profile",
-                    subtitle = "Scanning available nodes, CPU topology, and compatible kernel tunables for the current ROM.",
-                    value = "SCANNING",
+                    title = stringResource(R.string.cpu_scanning_row),
+                    subtitle = stringResource(R.string.cpu_scanning_subtitle),
+                    value = stringResource(R.string.common_scanning),
                     isRooted = true,
                     styles = styles
                 )
@@ -328,24 +353,24 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         ) {
 
             InfoCardUniversal(
-                title = "Kernel runtime profile",
+                title = stringResource(R.string.cpu_profile_title),
                 info = listOf(
-                    "ROM" to runtimeProfile.romFamily,
-                    "Vendor" to runtimeProfile.vendorFamily,
-                    "SoC" to runtimeProfile.socFamily,
-                    "Kernel" to runtimeProfile.kernelFlavor,
-                    "Features" to "$supportCount / 12",
-                    "Clusters" to clusters.size.toString(),
-                    "Hints" to runtimeProfile.hints.joinToString().ifBlank { "—" }
+                    stringResource(R.string.cpu_profile_rom) to known(runtimeProfile.romFamily),
+                    stringResource(R.string.cpu_profile_vendor) to known(runtimeProfile.vendorFamily),
+                    stringResource(R.string.cpu_profile_soc) to known(runtimeProfile.socFamily),
+                    stringResource(R.string.cpu_profile_kernel) to known(runtimeProfile.kernelFlavor),
+                    stringResource(R.string.cpu_profile_features) to "$supportCount / 12",
+                    stringResource(R.string.cpu_profile_clusters) to clusters.size.toString(),
+                    stringResource(R.string.cpu_profile_hints) to runtimeProfile.hints.filterNot { it in UNKNOWN_FAMILIES }.joinToString().ifBlank { "—" }
                 ),
                 styles = styles
             )
 
-            StyledBlockCard(styles = styles, title = "Cluster control center") {
+            StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_clusters_section)) {
                 SettingsBadgeRow(
-                    title = "Topology",
-                    subtitle = "Виявлено $totalCoreCount ядер у ${clusters.size} кластерах. Кожен cluster має власні межі частот і governor, тому масові дії йдуть лише по сумісних параметрах.",
-                    value = if (clusters.isEmpty()) "EMPTY" else "READY",
+                    title = stringResource(R.string.cpu_topology),
+                    subtitle = stringResource(R.string.cpu_topology_subtitle, totalCoreCount, clusters.size),
+                    value = if (clusters.isEmpty()) stringResource(R.string.common_empty) else stringResource(R.string.common_ready),
                     isRooted = true,
                     styles = styles
                 )
@@ -353,9 +378,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
 
                 SettingsDropdownRow(
-                    title = "Governor для всіх кластерів",
-                    subtitle = "Застосовує спільний governor до всіх кластерів, якщо він підтримується на кожному policy. Корисно для швидкого переходу між balanced/performance.",
-                    currentValue = globalGovernorSelection,
+                    title = stringResource(R.string.cpu_governor_all),
+                    subtitle = stringResource(R.string.cpu_governor_all_subtitle),
+                    currentValue = known(globalGovernorSelection),
                     availableValues = commonGovernorOptions,
                     isRooted = true,
                     styles = styles,
@@ -373,10 +398,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 refreshGovernorTunables()
                             } else {
                                 oldGovByCluster.forEach { (id, value) -> clusterGov[id] = value }
-                                globalGovernorSelection = oldGovByCluster.values.distinct().singleOrNull() ?: "Mixed"
-                                withContext(Dispatchers.Main) {
-                                    toast("All clusters governor: ${results.firstOrNull { !it.ok }?.short() ?: "FAIL"}")
-                                }
+                                globalGovernorSelection = oldGovByCluster.values.distinct().singleOrNull() ?: mixedText
+                                reportFailure(resources.getString(R.string.cpu_governor_all), results.firstOrNull { !it.ok })
                             }
                         }
                     }
@@ -388,18 +411,18 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             // =================================================
             clusters.forEach { cluster ->
                 val cid = cluster.id
-                val govValue = clusterGov[cid] ?: "Loading..."
+                val govValue = clusterGov[cid] ?: stringResource(R.string.common_loading)
                 val govList = clusterGovs[cid] ?: emptyList()
-                val minValue = clusterMin[cid] ?: "Loading..."
-                val maxValue = clusterMax[cid] ?: "Loading..."
+                val minValue = clusterMin[cid] ?: stringResource(R.string.common_loading)
+                val maxValue = clusterMax[cid] ?: stringResource(R.string.common_loading)
                 val freqList = clusterFreqs[cid] ?: emptyList()
 
-                StyledBlockCard(styles = styles, title = "${clusterTierLabel(cid)} cluster $cid • cores ${cluster.cores.joinToString { it.id.toString() }}") {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_cluster_title, clusterTierLabel(cid), cid, cluster.cores.joinToString { it.id.toString() })) {
 
                     SettingsDropdownRow(
-                        title = "Governor",
-                        subtitle = "Режим керування частотою. Performance = швидше, Powersave = економніше.",
-                        currentValue = govValue,
+                        title = stringResource(R.string.cpu_governor),
+                        subtitle = stringResource(R.string.cpu_governor_subtitle),
+                        currentValue = known(govValue),
                         availableValues = govList,
                         isRooted = true,
                         styles = styles,
@@ -411,12 +434,12 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 val r = KernelControlEngine.setClusterGovernor(cluster, selected)
                                 if (r.ok) {
                                     prefs.edit().putString("cluster_${cid}_gov", selected).apply()
-                                    globalGovernorSelection = clusters.map { clusterGov[it.id] ?: selected }.distinct().singleOrNull() ?: "Mixed"
+                                    globalGovernorSelection = clusters.map { clusterGov[it.id] ?: selected }.distinct().singleOrNull() ?: mixedText
                                     refreshGovernorTunables()
                                 } else {
                                     clusterGov[cid] = old ?: govValue
-                                    globalGovernorSelection = clusters.map { clusterGov[it.id] ?: "" }.distinct().singleOrNull() ?: "Mixed"
-                                    withContext(Dispatchers.Main) { toast("Cluster $cid governor: ${r.short()}") }
+                                    globalGovernorSelection = clusters.map { clusterGov[it.id] ?: "" }.distinct().singleOrNull() ?: mixedText
+                                    reportFailure(clusterLabel(cid, R.string.cpu_governor), r)
                                 }
                             }
                         }
@@ -426,8 +449,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
 
                         SettingsDropdownRow(
-                            title = "Max Frequency",
-                            subtitle = "Максимальна межа частоти для цього кластера. Вище = більше FPS/швидкодії, але більше нагрів.",
+                            title = stringResource(R.string.common_max_frequency),
+                            subtitle = stringResource(R.string.cpu_max_freq_subtitle),
                             currentValue = maxValue,
                             availableValues = freqList.map(::khzLabel).distinct(),
                             isRooted = true,
@@ -448,7 +471,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     if (allOk) {
                                         prefs.edit().putString("cluster_${cid}_max_khz", newMax.toString()).apply()
                                     } else {
-                                        withContext(Dispatchers.Main) { toast("Cluster $cid max: ${rs.firstOrNull { !it.ok }?.short() ?: "FAIL"}") }
+                                        reportFailure(clusterLabel(cid, R.string.common_max_frequency), rs.firstOrNull { !it.ok })
                                     }
                                 }
                             }
@@ -457,8 +480,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
 
                         SettingsDropdownRow(
-                            title = "Min Frequency",
-                            subtitle = "Мінімальна межа частоти. Вище = плавніше (менше просідань), але гірше для батареї.",
+                            title = stringResource(R.string.common_min_frequency),
+                            subtitle = stringResource(R.string.cpu_min_freq_subtitle),
                             currentValue = minValue,
                             availableValues = freqList.map(::khzLabel).distinct(),
                             isRooted = true,
@@ -479,7 +502,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     if (allOk) {
                                         prefs.edit().putString("cluster_${cid}_min_khz", newMin.toString()).apply()
                                     } else {
-                                        withContext(Dispatchers.Main) { toast("Cluster $cid min: ${rs.firstOrNull { !it.ok }?.short() ?: "FAIL"}") }
+                                        reportFailure(clusterLabel(cid, R.string.common_min_frequency), rs.firstOrNull { !it.ok })
                                     }
                                 }
                             }
@@ -493,8 +516,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         togglableCores.forEach { core ->
                             val online = coreOnline[core.id] ?: true
                             SettingsSwitchRow(
-                                title = "Core ${core.id}",
-                                subtitle = "Вмик/вимик ядра CPU. Деякі ядра (особливо cpu0) не можна вимкнути.",
+                                title = stringResource(R.string.cpu_core, core.id),
+                                subtitle = stringResource(R.string.cpu_core_subtitle),
                                 checked = online,
                                 styles = styles,
                                 onCheckedChange = { enabled ->
@@ -503,11 +526,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                                     scope.launch(Dispatchers.IO) {
                                         val r = KernelControlEngine.setCoreOnline(core, enabled)
-                                        if (r.ok) {
-                                            prefs.edit().putString("core_${core.id}_online", if (enabled) "1" else "0").apply()
-                                        } else {
+                                        // Не зберігаємо: стан ядер свідомо діє лише до перезавантаження.
+                                        if (!r.ok) {
                                             coreOnline[core.id] = old
-                                            withContext(Dispatchers.Main) { toast("Core ${core.id}: ${r.short()}") }
+                                            reportFailure(resources.getString(R.string.cpu_core, core.id), r)
                                         }
                                     }
                                 }
@@ -524,13 +546,13 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             // =================================================
             val showSchedulerSection = support.eas || support.schedBoost || support.migrate || support.initTaskUtil || support.autoGroup || support.capMarginUp
             if (showSchedulerSection) {
-                StyledBlockCard(styles = styles, title = "Scheduler (планувальник задач)") {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_scheduler_section)) {
                     var schedulerRowShown = false
 
                     if (support.eas) {
                         SettingsSwitchRow(
-                            title = "Enable EAS",
-                            subtitle = "Розподіляє навантаження по ядрах з акцентом на економію. Часто добре для батареї.",
+                            title = stringResource(R.string.cpu_eas),
+                            subtitle = stringResource(R.string.cpu_eas_subtitle),
                             checked = isEasEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
@@ -542,7 +564,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_eas_enable", if (checked) "1" else "0").apply()
                                     } else {
                                         isEasEnabled = old
-                                        withContext(Dispatchers.Main) { toast("EAS: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_eas), r)
                                     }
                                 }
                             }
@@ -553,9 +575,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (support.schedBoost) {
                         if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsDropdownRow(
-                            title = "Scheduler Boost",
-                            subtitle = "Підвищує пріоритет/швидкість реакції системи. Вище = швидше, але більше витрат.",
-                            currentValue = displayFromRawBoost(currentSchedBoost),
+                            title = stringResource(R.string.cpu_sched_boost),
+                            subtitle = stringResource(R.string.cpu_sched_boost_subtitle),
+                            currentValue = labelFor(currentSchedBoost, schedBoostLevels),
                             availableValues = schedBoostLevels,
                             isRooted = true,
                             styles = styles,
@@ -570,7 +592,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_sched_boost", raw).apply()
                                     } else {
                                         currentSchedBoost = old
-                                        withContext(Dispatchers.Main) { toast("sched_boost: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_sched_boost), r)
                                     }
                                 }
                             }
@@ -581,8 +603,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (support.migrate) {
                         if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsDropdownRow(
-                            title = "Up/Down Migrate",
-                            subtitle = "Коли таски перекидаються на “сильні” ядра і назад. Нижче пороги = агресивніша продуктивність.",
+                            title = stringResource(R.string.cpu_migrate),
+                            subtitle = stringResource(R.string.cpu_migrate_subtitle),
                             currentValue = currentMigrateDisplay,
                             availableValues = migrateLevels,
                             isRooted = true,
@@ -611,7 +633,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         currentUpMigrate = oldUp
                                         currentDownMigrate = oldDown
                                         currentMigrateDisplay = oldDisplay
-                                        withContext(Dispatchers.Main) { toast("migrate: ${failed.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_migrate), failed)
                                     }
                                 }
                             }
@@ -622,8 +644,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (support.initTaskUtil) {
                         if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsDropdownRow(
-                            title = "Initial Task Util",
-                            subtitle = "Наскільки “важкою” планувальник вважає нову задачу. Вище = швидше розганяє CPU.",
+                            title = stringResource(R.string.cpu_init_util),
+                            subtitle = stringResource(R.string.cpu_init_util_subtitle),
                             currentValue = currentInitTaskUtilDisplay,
                             availableValues = initUtilLevels,
                             isRooted = true,
@@ -634,7 +656,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 val oldDisplay = currentInitTaskUtilDisplay
 
                                 currentInitTaskUtilRaw = raw
-                                currentInitTaskUtilDisplay = displayFromRawInit(raw)
+                                currentInitTaskUtilDisplay = labelFor(raw, initUtilLevels)
 
                                 scope.launch(Dispatchers.IO) {
                                     val r = KernelControlEngine.setInitTaskUtil(raw)
@@ -643,7 +665,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     } else {
                                         currentInitTaskUtilRaw = oldRaw
                                         currentInitTaskUtilDisplay = oldDisplay
-                                        withContext(Dispatchers.Main) { toast("init_task_util: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_init_util), r)
                                     }
                                 }
                             }
@@ -654,8 +676,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (support.autoGroup) {
                         if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsSwitchRow(
-                            title = "Autogroup",
-                            subtitle = "Покращує чуйність UI, групуючи процеси. Іноді може впливати на “ровність” навантаження.",
+                            title = stringResource(R.string.cpu_autogroup),
+                            subtitle = stringResource(R.string.cpu_autogroup_subtitle),
                             checked = isAutoGroupEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
@@ -668,7 +690,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_autogroup", if (checked) "1" else "0").apply()
                                     } else {
                                         isAutoGroupEnabled = old
-                                        withContext(Dispatchers.Main) { toast("autogroup: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_autogroup), r)
                                     }
                                 }
                             }
@@ -679,9 +701,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (support.capMarginUp) {
                         if (schedulerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsDropdownRow(
-                            title = "Capacity Margin (Up)",
-                            subtitle = "Додає “запас” при вирішенні, коли буститись. Вище = агресивніша продуктивність.",
-                            currentValue = displayFromRawCapacity(currentCapacityMarginRaw.ifBlank { "—" }),
+                            title = stringResource(R.string.cpu_capacity_margin),
+                            subtitle = stringResource(R.string.cpu_capacity_margin_subtitle),
+                            currentValue = labelFor(currentCapacityMarginRaw, capacityMarginLevels),
                             availableValues = capacityMarginLevels,
                             isRooted = true,
                             styles = styles,
@@ -696,7 +718,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_capacity_margin", raw).apply()
                                     } else {
                                         currentCapacityMarginRaw = old
-                                        withContext(Dispatchers.Main) { toast("capacity_margin: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_capacity_margin), r)
                                     }
                                 }
                             }
@@ -713,13 +735,13 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             val anyFreqList = clusters.firstOrNull()?.let { c -> clusterFreqs[c.id] } ?: emptyList()
             val showTunablesSection = support.schedutilUpRate || (support.interactiveHispeed && anyFreqList.isNotEmpty()) || support.touchBoost
             if (showTunablesSection) {
-                StyledBlockCard(styles = styles, title = "Governor tunables") {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_tunables_section)) {
                     var tunableRowShown = false
 
                     if (support.schedutilUpRate) {
                         SettingsDropdownRow(
-                            title = "Schedutil Up Rate",
-                            subtitle = "Як швидко schedutil може піднімати частоту. Нижче = швидша реакція, але більше споживання.",
+                            title = stringResource(R.string.cpu_schedutil_rate),
+                            subtitle = stringResource(R.string.cpu_schedutil_rate_subtitle),
                             currentValue = if (schedutilUpRate.isBlank()) "—" else schedutilUpRate,
                             availableValues = timingRates,
                             isRooted = true,
@@ -734,7 +756,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_schedutil_up_rate", selected).apply()
                                     } else {
                                         schedutilUpRate = old
-                                        withContext(Dispatchers.Main) { toast("schedutil: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_schedutil_rate), r)
                                     }
                                 }
                             }
@@ -745,8 +767,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (support.interactiveHispeed && anyFreqList.isNotEmpty()) {
                         if (tunableRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsDropdownRow(
-                            title = "Interactive Hispeed Freq",
-                            subtitle = "Частота, на яку governor стрибає при навантаженні. Вище = швидше, але гарячіше.",
+                            title = stringResource(R.string.cpu_hispeed),
+                            subtitle = stringResource(R.string.cpu_hispeed_subtitle),
                             currentValue = interactiveHispeedFreqKHz.toLongOrNull()?.let { khzLabel(it) } ?: "—",
                             availableValues = anyFreqList.map(::khzLabel).distinct(),
                             isRooted = true,
@@ -762,7 +784,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_interactive_hispeed_khz", khz).apply()
                                     } else {
                                         interactiveHispeedFreqKHz = old
-                                        withContext(Dispatchers.Main) { toast("hispeed: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_hispeed), r)
                                     }
                                 }
                             }
@@ -773,8 +795,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (support.touchBoost) {
                         if (tunableRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsSwitchRow(
-                            title = "TouchBoost",
-                            subtitle = "Короткий буст частоти при торканні екрану. Візуально дає чуйніший UI, але трошки їсть батарею.",
+                            title = stringResource(R.string.cpu_touchboost),
+                            subtitle = stringResource(R.string.cpu_touchboost_subtitle),
                             checked = isTouchBoostEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
@@ -787,7 +809,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_touchboost", if (checked) "1" else "0").apply()
                                     } else {
                                         isTouchBoostEnabled = old
-                                        withContext(Dispatchers.Main) { toast("touchboost: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_touchboost), r)
                                     }
                                 }
                             }
@@ -803,13 +825,13 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             // =================================================
             val showPowerSection = support.mcSaving || support.powerCollapse
             if (showPowerSection) {
-                StyledBlockCard(styles = styles, title = "Power") {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_power_section)) {
                     var powerRowShown = false
 
                     if (support.mcSaving) {
                         SettingsSwitchRow(
-                            title = "Multicore Power Saving",
-                            subtitle = "Обмежує/оптимізує використання багатьох ядер. Може продовжити батарею, але знизити пікову продуктивність.",
+                            title = stringResource(R.string.cpu_mc_saving),
+                            subtitle = stringResource(R.string.cpu_mc_saving_subtitle),
                             checked = isMulticoreSavingEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
@@ -822,7 +844,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_mc", if (checked) "1" else "0").apply()
                                     } else {
                                         isMulticoreSavingEnabled = old
-                                        withContext(Dispatchers.Main) { toast("mc_power: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_mc_saving), r)
                                     }
                                 }
                             }
@@ -833,8 +855,8 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (support.powerCollapse) {
                         if (powerRowShown) HorizontalDivider(color = styles.titleTextColor.copy(alpha = 0.05f), modifier = Modifier.padding(horizontal = 16.dp))
                         SettingsSwitchRow(
-                            title = "Power Collapse",
-                            subtitle = "Дозволяє глибші стани сну CPU. Краще для standby, інколи може впливати на миттєву чуйність.",
+                            title = stringResource(R.string.cpu_power_collapse),
+                            subtitle = stringResource(R.string.cpu_power_collapse_subtitle),
                             checked = isPowerCollapseEnabled,
                             styles = styles,
                             onCheckedChange = { checked ->
@@ -847,7 +869,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         prefs.edit().putString("saved_pc", if (checked) "1" else "0").apply()
                                     } else {
                                         isPowerCollapseEnabled = old
-                                        withContext(Dispatchers.Main) { toast("power_collapse: ${r.short()}") }
+                                        reportFailure(resources.getString(R.string.cpu_power_collapse), r)
                                     }
                                 }
                             }
@@ -861,10 +883,10 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             // =================================================
             if (thermal != null && support.thermal) {
                 Spacer(modifier = Modifier.height(12.dp))
-                StyledBlockCard(styles = styles, title = "Thermal") {
+                StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_thermal_section)) {
                     SettingsSwitchRow(
-                        title = "Thermal throttling",
-                        subtitle = "Захист від перегріву (тротлінг). Вимикати небезпечно: можливі перегрів/вильоти/тротлінг по залізу.",
+                        title = stringResource(R.string.cpu_thermal),
+                        subtitle = stringResource(R.string.cpu_thermal_subtitle),
                         checked = isThermalEnabled,
                         styles = styles,
                         onCheckedChange = { enabled ->
@@ -877,7 +899,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     prefs.edit().putString("saved_thermal", if (enabled) "1" else "0").apply()
                                 } else {
                                     isThermalEnabled = old
-                                    withContext(Dispatchers.Main) { toast("thermal: ${r.short()}") }
+                                    reportFailure(resources.getString(R.string.cpu_thermal), r)
                                 }
                             }
                         }
