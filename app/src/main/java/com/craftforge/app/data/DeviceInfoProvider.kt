@@ -1,231 +1,47 @@
 package com.craftforge.app.data
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.usage.StorageStatsManager
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.hardware.display.DisplayManager
 import android.media.MediaDrm
-import android.net.ConnectivityManager
-import android.net.LinkProperties
-import android.net.wifi.WifiInfo
-import android.net.wifi.WifiManager
-import android.os.BatteryManager
 import android.os.Build
-import android.os.PowerManager
 import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.provider.Settings
-import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import android.view.Display
 import android.view.WindowManager
-import androidx.annotation.StringRes
 import com.craftforge.app.R
 import com.craftforge.app.data.models.BatteryData
+import com.craftforge.app.util.DataDisk
+import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.RootManager
-import com.craftforge.app.util.SystemProps
-import java.io.File
-import java.net.Inet4Address
-import java.net.Inet6Address
-import java.net.NetworkInterface
-import java.util.Collections
 import java.util.Locale
 import java.util.TimeZone
-import java.util.UUID
 import kotlin.math.roundToInt
 
-// ================= DATA CLASSES =================
-data class StaticDeviceInfo(
-    val deviceName: String,
-    val model: String,
-    val manufacturer: String,
-    val brand: String,
-    val deviceCodename: String,
-    val androidVersion: String,
-    val apiLevel: Int,
-    val securityPatch: String,
-    val buildFingerprint: String,
-    val buildId: String,
-    val buildType: String,
-    val socManufacturer: String,
-    val socModel: String,
-    val hardwareSku: String,
-    val odmSku: String,
-    val board: String?,
-    val hardware: String?,
-    val cpuArchitecture: String,
-    val cpuCoreCount: Int,
-    val cpuMaxFrequencies: List<Int>,
-    val supportedAbis: List<String>,
-    val ramTotalMb: Long,
-    val isLowRamDevice: Boolean,
-    val internalTotalGb: Long,
-    val simSupported: Boolean,
-    val activeSimCount: Int,
-    val isEsimSupported: Boolean,
-    val displayResolution: String,
-    val displayDensityDpi: Int,
-    val isHdrSupported: Boolean,
-    val isWideColorGamutSupported: Boolean,
-    val displayMultitouch: String,
-    val gpuRenderer: String,
-    val gpuVendor: String,
-    val gpuOpenGlVersion: String,
-    val gpuVulkanVersion: String?,
-    val cameraHardwareLevel: String,
-    val isConcurrentCameraSupported: Boolean,
-    val rearCameraMegapixels: String,
-    val frontCameraMegapixels: String,
-    val widevineVendor: String,
-    val widevineVersion: String,
-    val widevineDescription: String,
-    val widevineAlgorithms: String,
-    val widevineSecurityLevel: String,
-    val widevineMaxHdcp: String,
-    val dalvikHeapSizeMb: Int,
-    val bluetoothVersion: String?,
-    val timezone: String,
-    val language: String,
-    val isNfcSupported: Boolean,
-    val isWifiSupported: Boolean,
-    val isBluetoothSupported: Boolean,
-    val isUwbSupported: Boolean,
-    val hasFingerprintSensor: Boolean,
-    val sensorCount: Int,
-    val kernelVersion: String?,
-    val miuiVersion: String,
-    val romFamily: String,
-    val romVersion: String,
-    val romType: String,
-    /** null, доки користувач не відповів на запит root-менеджера. */
-    val isRooted: Boolean?,
-    val rootStatus: String,
-    val isTrebleSupported: Boolean,
-    val isSeamlessUpdateSupported: Boolean,
-    val isDynamicPartitions: Boolean,
-    val isRetrofitDynamicPartitions: Boolean,
-    val virtualAbStatus: String,
-    val isSystemAsRoot: Boolean,
-    val gsiStatus: String,
-    val gsiEvidence: String,
-    val gkiStatus: String,
-    val gkiEvidence: String,
-    val isGsiDevice: Boolean,
-    val isGkiDevice: Boolean
-)
+/** Збирає дані про пристрій для екранів; самі дані читають окремі [InfoReader]. */
+class DeviceInfoProvider(context: Context, mobileNetwork: MobileNetworkMonitor? = null) : InfoReader(context) {
 
-data class DynamicDeviceInfo(
-    val ramUsedMb: Long,
-    val ramFreeMb: Long,
-    val internalFreeGb: Long,
-    val batteryPercent: Int?,
-    val batteryStatus: String,
-    val batteryHealth: String,
-    val batteryTechnology: String,
-    val batteryTemperatureC: Float?,
-    val batteryVoltageMv: Int,
-    val batteryCurrentMa: Int,
-    val batteryPowerWatts: Double,
-    val chargingSource: String,
-    val isCharging: Boolean,
-    val isFastCharging: Boolean,
-    val batteryCycleCount: Int,
-    val chargeTimeRemainingMs: Long,
-    val networkOperator: String?,
-    val networkType: String?,
-    val ipv4Address: String,
-    val ipv6Address: String,
-    val displayRefreshRate: Int,
-    val wifiLinkSpeedMbps: Int?,
-    val wifiStandard: String?,
-    val cpuFrequencies: List<Int>,
-    val cpuGovernor: String?,
-    val cpuTemperatureC: Float?,
-    val thermalThrottlingStatus: String,
-    val systemUptimeMs: Long
-)
+    /**
+     * Стан root на момент створення. Запит менеджера може чекати на користувача пів хвилини, тож тут ми
+     * його не викликаємо; коли відповідь з'явиться, екран створить новий екземпляр.
+     */
+    val rootState: Boolean? = RootManager.rootState
+    private val isDeviceRooted: Boolean get() = rootState == true
 
-private data class RomInfo(
-    val displayName: String,
-    val family: String,
-    val version: String,
-    val type: String
-)
+    private val battery = BatteryReader(appContext, isDeviceRooted)
+    private val cpu = CpuReader(appContext, isDeviceRooted)
+    private val network = NetworkReader(appContext, mobileNetwork)
+    private val platform = PlatformReader(appContext)
+    private val gpuDevice by lazy { if (isDeviceRooted) GpuController.default.detect() else null }
 
-private data class WidevineInfo(
-    val vendor: String,
-    val version: String,
-    val description: String,
-    val algorithms: String,
-    val securityLevel: String,
-    val maxHdcp: String
-)
-
-private data class CameraSummary(
-    val hardwareLevel: String,
-    val rearMegapixels: String,
-    val frontMegapixels: String
-)
-
-private data class CompatibilityResult(
-    val detected: Boolean,
-    val status: String,
-    val evidence: String
-)
-
-private data class BatteryRealtimeSnapshot(
-    val percent: Int?,
-    val status: String,
-    val health: String,
-    val technology: String,
-    val temperatureC: Float?,
-    val voltageMv: Int,
-    val currentMa: Int,
-    val powerWatts: Double,
-    val chargingSource: String,
-    val isCharging: Boolean,
-    val isFastCharging: Boolean,
-    val cycleCount: Int,
-    val chargeTimeRemainingMs: Long
-)
-
-private data class ConnectivitySnapshot(
-    val networkOperator: String?,
-    val networkType: String?,
-    val ipv4Address: String,
-    val ipv6Address: String,
-    val wifiLinkSpeedMbps: Int?,
-    val wifiStandard: String?
-)
-
-private data class CpuRuntimeSnapshot(
-    val frequencies: List<Int>,
-    val governor: String?,
-    val temperatureC: Float?,
-    val thermalStatus: String
-)
-
-/** Обсяг накопичувача система й виробники рахують десятковими гігабайтами. */
-const val BYTES_IN_GB = 1_000_000_000L
-
-/** Ідентифікатор Widevine з реєстру DASH-IF. */
-val WIDEVINE_UUID: UUID = UUID.fromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed")
-
-class DeviceInfoProvider(context: Context) {
-    private val appContext = context.applicationContext
-    private val unknown = str(R.string.common_unknown)
-    private val notConnected = str(R.string.value_not_connected)
     private val activityManager by lazy(LazyThreadSafetyMode.NONE) {
         appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     }
@@ -234,88 +50,27 @@ class DeviceInfoProvider(context: Context) {
         appContext.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
     }
 
-    private var sysfsCpuAccessDenied = false
-    private var sysfsBatteryCyclesDenied = false
-    private var sysfsBatteryCurrentDenied = false
-
-    private val systemPropertyCache = mutableMapOf<String, String>()
-    private val readableNodeCache = mutableMapOf<String, String?>()
-    /**
-     * Стан root на момент створення. Запит менеджера може чекати на користувача пів хвилини, тож тут ми
-     * його не викликаємо; коли відповідь з'явиться, екран створить новий екземпляр.
-     */
-    val rootState: Boolean? = RootManager.rootState
-    private val isDeviceRooted: Boolean get() = rootState == true
-    private val rootManagerNameCache: String by lazy(LazyThreadSafetyMode.NONE) { detectRootManagerName() }
-    private val widevineInfoCache: WidevineInfo by lazy(LazyThreadSafetyMode.NONE) { readWidevineInfo() }
-    private val romInfoCache: RomInfo by lazy(LazyThreadSafetyMode.NONE) { detectRomInfo() }
-    private val kernelVersionCache: String by lazy(LazyThreadSafetyMode.NONE) { readKernelVersion() }
-    private val cameraSummaryCache: CameraSummary by lazy(LazyThreadSafetyMode.NONE) { readCameraSummary() }
-    private val cpuCurrentFreqPaths: List<String> by lazy(LazyThreadSafetyMode.NONE) {
-        cpuFreqPaths("scaling_cur_freq")
-    }
-    private val cpuMaxFreqPaths: List<String> by lazy(LazyThreadSafetyMode.NONE) {
-        cpuFreqPaths("cpuinfo_max_freq")
-    }
-
-    private val cpuTemperaturePath: String? by lazy(LazyThreadSafetyMode.NONE) { discoverCpuTemperaturePath() }
-
-    @Volatile
-    private var cachedBatteryIntent: Intent? = null
-    @Volatile
-    private var cachedBatteryIntentAtMs: Long = 0L
-    @Volatile
-    private var cachedBatterySnapshot: BatteryRealtimeSnapshot? = null
-    @Volatile
-    private var cachedBatterySnapshotAtMs: Long = 0L
-    @Volatile
-    private var cachedConnectivitySnapshot: ConnectivitySnapshot? = null
-    @Volatile
-    private var cachedConnectivitySnapshotAtMs: Long = 0L
-    @Volatile
-    private var cachedCpuRuntimeSnapshot: CpuRuntimeSnapshot? = null
-    @Volatile
-    private var cachedCpuRuntimeSnapshotAtMs: Long = 0L
     @Volatile
     private var cachedDisplayRefreshRate: Int? = null
     @Volatile
     private var cachedDisplayRefreshRateAtMs: Long = 0L
 
-    fun isLowRamDeviceFast(): Boolean = activityManager.isLowRamDevice
-
-    fun getBatteryDashboardData(): BatteryData {
-        val snapshot = getBatteryRealtimeSnapshot()
-        return BatteryData(
-            levelPercent = snapshot.percent,
-            voltageMv = snapshot.voltageMv,
-            batteryChargePower = snapshot.powerWatts,
-            temperature = snapshot.temperatureC?.roundToInt(),
-            isCharging = snapshot.isCharging
-        )
-    }
-
-    fun warmUpBackgroundCaches() {
-        runCatching { romInfoCache }
-        runCatching { kernelVersionCache }
-        runCatching { cameraSummaryCache }
-        runCatching { widevineInfoCache }
-        runCatching { getBatteryRealtimeSnapshot(maxAgeMs = 0L) }
-        runCatching { getConnectivitySnapshot(maxAgeMs = 0L) }
-        runCatching { getCpuRuntimeSnapshot(maxAgeMs = 0L) }
-        runCatching { getDisplayRefreshRateCached(maxAgeMs = 0L) }
-    }
+    fun getBatteryDashboardData(): BatteryData = battery.dashboardData()
 
     fun getStaticDeviceInfo(): StaticDeviceInfo {
 
         val gpu = getGpuInfo()
         val displayInfo = getDisplayDetails()
-        val romInfo = romInfoCache
-        val widevineInfo = widevineInfoCache
-        val gsiInfo = analyzeGsiInfo()
-        val gkiInfo = analyzeGkiInfo()
+        val romInfo = platform.detectRomInfo()
+        val widevineInfo = readWidevineInfo()
+        val cameras = CameraReader(appContext).read()
+        val name = getDeviceName()
+        val gsiInfo = platform.analyzeGsiInfo()
+        val gkiInfo = platform.analyzeGkiInfo()
 
         return StaticDeviceInfo(
-            deviceName = getDeviceName(),
+            deviceName = name,
+            customName = getCustomName().takeIf { it != name }.orEmpty(),
             model = Build.MODEL.orUnknown(),
             manufacturer = Build.MANUFACTURER.orUnknown(),
             brand = Build.BRAND.orUnknown(),
@@ -334,11 +89,14 @@ class DeviceInfoProvider(context: Context) {
             hardware = Build.HARDWARE,
             cpuArchitecture = Build.SUPPORTED_ABIS.firstOrNull().orUnknown(System.getProperty("os.arch")),
             cpuCoreCount = Runtime.getRuntime().availableProcessors(),
-            cpuMaxFrequencies = getCpuMaxFrequencies(),
+            cpuCores = cpu.coreNames(),
+            cpuMaxFrequencies = cpu.maxFrequencies(),
             supportedAbis = Build.SUPPORTED_ABIS.toList(),
             ramTotalMb = getTotalRamMb(),
+            ramInstalled = getInstalledRam(),
             isLowRamDevice = activityManager.isLowRamDevice,
             internalTotalGb = getInternalTotalGb(),
+            storageType = getStorageType(),
             simSupported = isSimSupported(),
             activeSimCount = getActiveSimCountCompat(telephonyManager),
             isEsimSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC),
@@ -351,10 +109,11 @@ class DeviceInfoProvider(context: Context) {
             gpuVendor = gpu.second,
             gpuOpenGlVersion = gpu.third,
             gpuVulkanVersion = getVulkanVersion(),
-            cameraHardwareLevel = cameraSummaryCache.hardwareLevel,
+            cameraHardwareLevel = cameras.hardwareLevel,
             isConcurrentCameraSupported = hasFeatureCompat(PackageManager.FEATURE_CAMERA_CONCURRENT, Build.VERSION_CODES.R),
-            rearCameraMegapixels = cameraSummaryCache.rearMegapixels,
-            frontCameraMegapixels = cameraSummaryCache.frontMegapixels,
+            rearCameraMegapixels = cameras.rearMegapixels,
+            frontCameraMegapixels = cameras.frontMegapixels,
+            cameras = cameras.lenses,
             widevineVendor = widevineInfo.vendor,
             widevineVersion = widevineInfo.version,
             widevineDescription = widevineInfo.description,
@@ -370,20 +129,21 @@ class DeviceInfoProvider(context: Context) {
             isBluetoothSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH),
             isUwbSupported = hasFeatureCompat(PackageManager.FEATURE_UWB, Build.VERSION_CODES.S),
             hasFingerprintSensor = packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT),
-            sensorCount = getSensorCount(),
-            kernelVersion = kernelVersionCache,
+            sensors = getSensors(),
+            batteryDesignMah = battery.designCapacityMah,
+            kernelVersion = platform.kernelVersion,
             miuiVersion = romInfo.displayName,
             romFamily = romInfo.family,
             romVersion = romInfo.version,
             romType = romInfo.type,
             isRooted = rootState,
-            rootStatus = rootManagerNameCache,
-            isTrebleSupported = getSystemProperty("ro.treble.enabled", "false") == "true",
-            isSeamlessUpdateSupported = checkIsSeamlessUpdateSupported(),
-            isDynamicPartitions = checkIsDynamicPartitions(),
-            isRetrofitDynamicPartitions = getSystemProperty("ro.boot.dynamic_partitions_retrofit") == "true",
-            virtualAbStatus = getVirtualAbStatus(),
-            isSystemAsRoot = checkIsSystemAsRoot(),
+            rootStatus = platform.detectRootManagerName(rootState),
+            isTrebleSupported = prop("ro.treble.enabled", "false") == "true",
+            isSeamlessUpdateSupported = platform.checkIsSeamlessUpdateSupported(),
+            isDynamicPartitions = platform.checkIsDynamicPartitions(),
+            isRetrofitDynamicPartitions = prop("ro.boot.dynamic_partitions_retrofit") == "true",
+            virtualAbStatus = platform.getVirtualAbStatus(),
+            isSystemAsRoot = platform.checkIsSystemAsRoot(),
             gsiStatus = gsiInfo.status,
             gsiEvidence = gsiInfo.evidence,
             gkiStatus = gkiInfo.status,
@@ -394,9 +154,9 @@ class DeviceInfoProvider(context: Context) {
     }
 
     fun getDynamicDeviceInfo(): DynamicDeviceInfo {
-        val battery = getBatteryRealtimeSnapshot()
-        val connectivity = getConnectivitySnapshot()
-        val cpuRuntime = getCpuRuntimeSnapshot()
+        val battery = battery.snapshot()
+        val connectivity = network.snapshot()
+        val cpuRuntime = cpu.snapshot()
 
         return DynamicDeviceInfo(
             ramUsedMb = getUsedRamMb(),
@@ -414,6 +174,7 @@ class DeviceInfoProvider(context: Context) {
             isCharging = battery.isCharging,
             isFastCharging = battery.isFastCharging,
             batteryCycleCount = battery.cycleCount,
+            batteryFullMah = battery.fullMah,
             chargeTimeRemainingMs = battery.chargeTimeRemainingMs,
             networkOperator = connectivity.networkOperator,
             networkType = connectivity.networkType,
@@ -425,133 +186,57 @@ class DeviceInfoProvider(context: Context) {
             cpuFrequencies = cpuRuntime.frequencies,
             cpuGovernor = cpuRuntime.governor,
             cpuTemperatureC = cpuRuntime.temperatureC,
+            gpuLoad = gpuDevice?.let(GpuController.default::readLoad),
             thermalThrottlingStatus = cpuRuntime.thermalStatus,
             systemUptimeMs = SystemClock.elapsedRealtime()
         )
     }
 
-    private fun getBatteryIntentCached(maxAgeMs: Long = 1_500L): Intent? {
-        val now = SystemClock.elapsedRealtime()
-        val cached = cachedBatteryIntent
-        if (cached != null && now - cachedBatteryIntentAtMs <= maxAgeMs) return cached
+    /** Торгова назва від виробника; ім'я, яке дав користувач, показуємо окремо. */
+    private fun getDeviceName(): String {
+        val marketName = listOf(
+            "ro.product.marketname",
+            "ro.product.odm.marketname",
+            "ro.config.marketing_name",
+            "ro.vendor.oplus.market.name",
+            "ro.vivo.market.name"
+        ).firstNotNullOfOrNull { key -> prop(key).takeIf { it.isNotBlank() } }
+        if (marketName != null) return marketName
 
-        val fresh = runCatching {
-            appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        }.getOrNull()
-        cachedBatteryIntent = fresh
-        cachedBatteryIntentAtMs = now
-        return fresh
+        val manufacturer = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+        val model = Build.MODEL.orUnknown()
+        return if (model.startsWith(manufacturer, ignoreCase = true)) model else "$manufacturer $model"
     }
 
-    private fun getBatteryRealtimeSnapshot(maxAgeMs: Long = 1_500L): BatteryRealtimeSnapshot {
-        val now = SystemClock.elapsedRealtime()
-        cachedBatterySnapshot?.let { if (now - cachedBatterySnapshotAtMs <= maxAgeMs) return it }
+    private fun getCustomName(): String = runCatching {
+        Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME)
+    }.getOrNull().orEmpty().trim()
 
-        val batteryManager = appContext.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val batteryIntent = getBatteryIntentCached(maxAgeMs = maxAgeMs)
-        val batteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            .takeIf { it in 0..100 } ?: batteryIntent?.levelPercent()
-        val batteryVoltageMv = batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
-        // Від'ємна температура — справжнє значення на морозі, а не ознака помилки.
-        val batteryTemperatureC = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-            ?.takeIf { it != Int.MIN_VALUE }
-            ?.let { it / 10f }
-        val batteryTechnology = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnknown()
-        val batteryStatusRaw = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val batteryCurrentMa = getBatteryCurrentMa(batteryManager, batteryStatusRaw == BatteryManager.BATTERY_STATUS_FULL)
-        val isCharging = batteryStatusRaw == BatteryManager.BATTERY_STATUS_CHARGING ||
-            batteryStatusRaw == BatteryManager.BATTERY_STATUS_FULL
-
-        val batteryStatus = when (batteryStatusRaw) {
-            BatteryManager.BATTERY_STATUS_CHARGING -> str(R.string.value_battery_charging)
-            BatteryManager.BATTERY_STATUS_DISCHARGING -> str(R.string.value_battery_discharging)
-            BatteryManager.BATTERY_STATUS_FULL -> str(R.string.value_battery_full)
-            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> str(R.string.value_battery_not_charging)
-            else -> unknown
-        }
-
-        val batteryHealth = when (batteryIntent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)) {
-            BatteryManager.BATTERY_HEALTH_GOOD -> str(R.string.value_health_good)
-            BatteryManager.BATTERY_HEALTH_OVERHEAT -> str(R.string.value_health_overheat)
-            BatteryManager.BATTERY_HEALTH_DEAD -> str(R.string.value_health_dead)
-            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> str(R.string.value_health_over_voltage)
-            BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> str(R.string.value_health_failure)
-            BatteryManager.BATTERY_HEALTH_COLD -> str(R.string.value_health_cold)
-            else -> unknown
-        }
-
-        val chargingSource = when (batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)) {
-            BatteryManager.BATTERY_PLUGGED_USB -> "USB"
-            BatteryManager.BATTERY_PLUGGED_AC -> "AC"
-            BatteryManager.BATTERY_PLUGGED_DOCK -> str(R.string.value_source_dock)
-            BatteryManager.BATTERY_PLUGGED_WIRELESS -> str(R.string.value_source_wireless)
-            else -> str(R.string.value_source_battery)
-        }
-
-        val batteryPowerWatts = if (isCharging && batteryCurrentMa > 0 && batteryVoltageMv > 0) {
-            ((batteryCurrentMa.toDouble() / 1000.0) * (batteryVoltageMv.toDouble() / 1000.0) * 100.0).roundToInt() / 100.0
-        } else {
-            0.0
-        }
-
-        return BatteryRealtimeSnapshot(
-            percent = batteryPercent,
-            status = batteryStatus,
-            health = batteryHealth,
-            technology = batteryTechnology,
-            temperatureC = batteryTemperatureC,
-            voltageMv = batteryVoltageMv,
-            currentMa = batteryCurrentMa,
-            powerWatts = batteryPowerWatts,
-            chargingSource = chargingSource,
-            isCharging = isCharging,
-            isFastCharging = batteryPowerWatts >= 10.0,
-            cycleCount = getBatteryCycleCount(batteryManager, batteryIntent) ?: -1,
-            chargeTimeRemainingMs = getChargeTimeRemainingCompat(batteryManager)
-        ).also {
-            cachedBatterySnapshot = it
-            cachedBatterySnapshotAtMs = now
-        }
+    /**
+     * `totalMem` не містить пам'яті, яку забрали ядро й модем, тож він завжди менший за встановлену.
+     * `advertisedMem` не беремо: без властивості від виробника Android округлює 12 ГБ до 16.
+     */
+    private fun getInstalledRam(): String {
+        val memoryInfo = ActivityManager.MemoryInfo()
+        activityManager.getMemoryInfo(memoryInfo)
+        return DeviceFacts.installedRamGb(memoryInfo.totalMem)?.let { "≈ $it GB" } ?: unknown
     }
 
-    private fun Intent.levelPercent(): Int? {
-        val level = getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        return if (level >= 0 && scale > 0) level * 100 / scale else null
-    }
-
-    private fun getConnectivitySnapshot(maxAgeMs: Long = 4_500L): ConnectivitySnapshot {
-        val now = SystemClock.elapsedRealtime()
-        cachedConnectivitySnapshot?.let { if (now - cachedConnectivitySnapshotAtMs <= maxAgeMs) return it }
-
-        val (ipv4Address, ipv6Address) = getNetworkIpAddresses()
-        return ConnectivitySnapshot(
-            networkOperator = getNetworkOperatorName(),
-            networkType = getReadableNetworkType(),
-            ipv4Address = ipv4Address,
-            ipv6Address = ipv6Address,
-            wifiLinkSpeedMbps = getWifiSpeed(),
-            wifiStandard = getWifiStandard()
-        ).also {
-            cachedConnectivitySnapshot = it
-            cachedConnectivitySnapshotAtMs = now
+    private fun getStorageType(): String {
+        val disk = if (isDeviceRooted) DataDisk.detect() else null
+        if (disk != null) {
+            val model = RootManager.readNode("/sys/block/${disk.name}/device/model") ?: RootManager.readNode("/sys/block/${disk.name}/device/name")
+            return listOfNotNull(disk.type, model?.trim(), disk.name).joinToString(" · ")
         }
+        return DeviceFacts.storageType(listOf("ro.boot.bootdevice", "ro.boot.boot_devices").joinToString(" ") { prop(it) }) ?: unknown
     }
 
-    private fun getCpuRuntimeSnapshot(maxAgeMs: Long = 1_500L): CpuRuntimeSnapshot {
-        val now = SystemClock.elapsedRealtime()
-        cachedCpuRuntimeSnapshot?.let { if (now - cachedCpuRuntimeSnapshotAtMs <= maxAgeMs) return it }
+    private fun getSensors(): List<SensorInfo> =
+        (appContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager).getSensorList(Sensor.TYPE_ALL)
+            .map { SensorInfo(DeviceFacts.sensorType(it.stringType.orEmpty()), it.name.orEmpty().trim()) }
+            .distinct()
 
-        return CpuRuntimeSnapshot(
-            frequencies = getCpuFrequencies(),
-            governor = getCpuGovernor(),
-            temperatureC = getCpuTemperature(),
-            thermalStatus = getThermalStatus()
-        ).also {
-            cachedCpuRuntimeSnapshot = it
-            cachedCpuRuntimeSnapshotAtMs = now
-        }
-    }
+    fun isLowRamDeviceFast(): Boolean = activityManager.isLowRamDevice
 
     private fun getDisplayRefreshRateCached(maxAgeMs: Long = 3_000L): Int {
         val now = SystemClock.elapsedRealtime()
@@ -579,202 +264,6 @@ class DeviceInfoProvider(context: Context) {
 
     private fun hasFeatureCompat(feature: String, minApi: Int): Boolean =
         Build.VERSION.SDK_INT >= minApi && packageManager.hasSystemFeature(feature)
-
-    private fun getChargeTimeRemainingCompat(batteryManager: BatteryManager): Long =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) batteryManager.computeChargeTimeRemaining() else -1L
-
-    // ================= ADVANCED SYSTEM CHECKS =================
-
-    private fun analyzeGsiInfo(): CompatibilityResult {
-        val evidence = linkedSetOf<String>()
-        val props = mapOf(
-            "ro.product.system.name" to getSystemProperty("ro.product.system.name"),
-            "ro.product.system.device" to getSystemProperty("ro.product.system.device"),
-            "ro.build.flavor" to getSystemProperty("ro.build.flavor"),
-            "ro.product.name" to getSystemProperty("ro.product.name"),
-            "ro.system.build.fingerprint" to getSystemProperty("ro.system.build.fingerprint"),
-            "ro.system_ext.build.fingerprint" to getSystemProperty("ro.system_ext.build.fingerprint"),
-            "ro.build.description" to getSystemProperty("ro.build.description")
-        )
-
-        props.forEach { (key, value) ->
-            val normalized = value.lowercase(Locale.ROOT)
-            when {
-                normalized.contains("treble_") -> evidence += "$key contains treble_"
-                normalized.contains("gsi") -> evidence += "$key contains gsi"
-                normalized.contains("phh") -> evidence += "$key contains phh"
-                normalized.contains("aosp") -> evidence += "$key contains aosp"
-                normalized.contains("generic") -> evidence += "$key contains generic"
-            }
-        }
-
-        val phhProps = listOf(
-            "persist.sys.phh.mainkeys",
-            "persist.sys.phh.disable_audio_effects",
-            "ro.treble.phh.rom_hal_version"
-        ).filter { getSystemProperty(it).isNotBlank() }
-        if (phhProps.isNotEmpty()) evidence += "PHH props: ${phhProps.joinToString()}"
-
-        val gsiMarkers = listOf(
-            "/system/phh" to "PHH system marker",
-            "/system/bin/phh-su" to "phh-su present",
-            "/system/etc/treble_app_compat.xml" to "Treble app compat file"
-        ).filter { File(it.first).exists() }.map { it.second }
-        evidence += gsiMarkers
-
-        val systemFp = getSystemProperty("ro.system.build.fingerprint")
-        val vendorFp = getSystemProperty("ro.vendor.build.fingerprint")
-        if (systemFp.isNotBlank() && vendorFp.isNotBlank()) {
-            val systemBrand = systemFp.substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
-            val vendorBrand = vendorFp.substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
-            if (systemBrand.isNotBlank() && vendorBrand.isNotBlank() && systemBrand != vendorBrand) {
-                evidence += "system/vendor fingerprint mismatch"
-            }
-        }
-
-        val strong = evidence.any {
-            it.contains("phh", ignoreCase = true) ||
-                it.contains("contains gsi", ignoreCase = true) ||
-                it.contains("contains treble_", ignoreCase = true)
-        }
-        // Поодинці ці ознаки бувають і на заводських прошивках: Pixel має "generic" у назві системи,
-        // а Xiaomi — різні бренди у відбитках system і vendor.
-        val medium = evidence.any { it.contains("fingerprint mismatch") } &&
-            evidence.any { it.contains("contains aosp") || it.contains("contains generic") }
-
-        return when {
-            strong -> CompatibilityResult(
-                detected = true,
-                status = str(R.string.value_detected),
-                evidence = evidence.take(3).joinToString(" • ")
-            )
-            medium -> CompatibilityResult(
-                detected = true,
-                status = str(R.string.value_likely),
-                evidence = evidence.take(3).joinToString(" • ")
-            )
-            else -> CompatibilityResult(
-                detected = false,
-                status = str(R.string.value_not_detected),
-                evidence = if (checkIsDynamicPartitions() && getSystemProperty("ro.treble.enabled") == "true") {
-                    str(R.string.value_gsi_none_treble)
-                } else {
-                    str(R.string.value_gsi_none)
-                }
-            )
-        }
-    }
-
-    private fun analyzeGkiInfo(): CompatibilityResult {
-        val evidence = linkedSetOf<String>()
-        val kernelVersion = kernelVersionCache.lowercase(Locale.ROOT)
-        val cmdline = readFirstLine("/proc/cmdline").orEmpty().lowercase(Locale.ROOT)
-        val bootConfig = readFirstLine("/proc/bootconfig").orEmpty().lowercase(Locale.ROOT)
-        val firstApiLevel = getSystemProperty("ro.product.first_api_level").toIntOrNull()
-            ?: getSystemProperty("ro.board.first_api_level").toIntOrNull()
-
-        if (kernelVersion.contains("gki")) evidence += "/proc/version contains gki"
-        if (DeviceFacts.isAndroidCommonKernel(kernelVersion)) {
-            evidence += "/proc/version matches android common kernel pattern"
-        }
-        if (cmdline.contains("androidboot.hardware") && cmdline.contains("bootconfig")) {
-            evidence += "/proc/cmdline exposes modern bootconfig markers"
-        }
-        if (bootConfig.contains("androidboot.")) {
-            evidence += "/proc/bootconfig available"
-        }
-        if (firstApiLevel != null && firstApiLevel >= 31) {
-            evidence += "first API level $firstApiLevel suggests GKI era launch"
-        }
-
-        val match = Regex("""(\d+)\.(\d+)\.(\d+)-android(\d+)-""").find(kernelVersion)
-        val kernelMajor = match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-        val kernelMinor = match?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
-        if ((kernelMajor > 5 || (kernelMajor == 5 && kernelMinor >= 4)) && firstApiLevel != null && firstApiLevel >= 31) {
-            evidence += "kernel >= 5.4 on Android 12+ launch device"
-        }
-
-        val strong = evidence.any { it.contains("contains gki") || it.contains("android common kernel pattern") }
-        val medium = evidence.size >= 2
-
-        return when {
-            strong -> CompatibilityResult(
-                detected = true,
-                status = str(R.string.value_detected),
-                evidence = evidence.take(3).joinToString(" • ")
-            )
-            medium -> CompatibilityResult(
-                detected = true,
-                status = str(R.string.value_likely),
-                evidence = evidence.take(3).joinToString(" • ")
-            )
-            else -> CompatibilityResult(
-                detected = false,
-                status = str(R.string.value_not_detected),
-                evidence = if (kernelVersion.contains("perf+") || kernelVersion.contains("silvercore") || kernelVersion.contains("eas")) {
-                    str(R.string.value_gki_none_custom)
-                } else {
-                    str(R.string.value_gki_none)
-                }
-            )
-        }
-    }
-
-    private fun checkIsDynamicPartitions(): Boolean {
-        if (getSystemProperty("ro.boot.dynamic_partitions") == "true") return true
-        val mapperPaths = listOf(
-            "/dev/block/mapper/system",
-            "/dev/block/mapper/system_a",
-            "/dev/block/mapper/vendor",
-            "/dev/block/mapper/vendor_a"
-        )
-        if (mapperPaths.any { File(it).exists() }) return true
-        return File("/dev/block/by-name/super").exists()
-    }
-
-    private fun getVirtualAbStatus(): String {
-        // Утиліти snapshotctl/snapuserd є в кожному образі Android, тож про підтримку свідчать лише властивості.
-        val isVab = getSystemProperty("ro.virtual_ab.enabled") == "true"
-        val isVabc = getSystemProperty("ro.virtual_ab.compression.enabled") == "true"
-        val isRetrofit = getSystemProperty("ro.virtual_ab.retrofit") == "true"
-
-        if (!isVab) return str(R.string.common_not_supported)
-
-        return when {
-            isVabc && isRetrofit -> str(R.string.value_vab_compressed_retrofit)
-            isVabc -> str(R.string.value_vab_compressed)
-            isRetrofit -> str(R.string.value_vab_retrofit)
-            else -> str(R.string.value_vab_standard)
-        }
-    }
-
-    private fun checkIsSeamlessUpdateSupported(): Boolean {
-        if (getSystemProperty("ro.build.ab_update", "false") == "true") return true
-        val abPaths = listOf(
-            "/dev/block/by-name/boot_a",
-            "/dev/block/by-name/system_a",
-            "/dev/block/mapper/system_a"
-        )
-        return abPaths.any { File(it).exists() }
-    }
-
-    private fun checkIsSystemAsRoot(): Boolean {
-        if (getSystemProperty("ro.build.system_root_image") == "true") return true
-        if (getSystemProperty("ro.boot.system_root_image") == "true") return true
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return true
-
-        return runCatching {
-            File("/proc/mounts")
-                .takeIf(File::exists)
-                ?.readLines()
-                ?.any { line ->
-                    val parts = line.split(" ")
-                    parts.size >= 3 && parts[1] == "/" && parts[2] !in setOf("rootfs", "tmpfs")
-                } == true
-        }.getOrDefault(false)
-    }
-
-    // ================= MEDIA & DISPLAY CHECKS =================
 
     private fun readWidevineInfo(): WidevineInfo {
         var mediaDrm: MediaDrm? = null
@@ -844,310 +333,6 @@ class DeviceInfoProvider(context: Context) {
         else -> str(R.string.common_not_supported)
     }
 
-    private fun readCameraSummary(): CameraSummary {
-        return try {
-            val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            var bestHardwareLevel = CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY
-            var rearMp = 0.0
-            var frontMp = 0.0
-
-            for (cameraId in cameraManager.cameraIdList) {
-                val characteristics = cameraManager.getCameraCharacteristics(cameraId)
-                val facing = characteristics.get(CameraCharacteristics.LENS_FACING)
-                val activeArray = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
-                val hardwareLevel = characteristics.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
-                    ?: CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY
-
-                if (hardwareLevelScore(hardwareLevel) > hardwareLevelScore(bestHardwareLevel)) {
-                    bestHardwareLevel = hardwareLevel
-                }
-
-                // Сенсори з об'єднанням пікселів (50 Мп -> 12 Мп) повну роздільність віддають окремо.
-                val fullSize = characteristics.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE_MAXIMUM_RESOLUTION)
-                val megapixels = maxOf(
-                    activeArray?.let { it.width().toDouble() * it.height() } ?: 0.0,
-                    fullSize?.let { it.width.toDouble() * it.height } ?: 0.0
-                ) / 1_000_000.0
-                when (facing) {
-                    CameraCharacteristics.LENS_FACING_BACK -> if (megapixels > rearMp) rearMp = megapixels
-                    CameraCharacteristics.LENS_FACING_FRONT -> if (megapixels > frontMp) frontMp = megapixels
-                }
-            }
-
-            CameraSummary(
-                hardwareLevel = hardwareLevelLabel(bestHardwareLevel),
-                rearMegapixels = rearMp.takeIf { it > 0.0 }?.let { "${it.roundToInt()} MP" } ?: unknown,
-                frontMegapixels = frontMp.takeIf { it > 0.0 }?.let { "${it.roundToInt()} MP" } ?: unknown
-            )
-        } catch (_: Exception) {
-            CameraSummary(
-                hardwareLevel = unknown,
-                rearMegapixels = unknown,
-                frontMegapixels = unknown
-            )
-        }
-    }
-
-    private fun hardwareLevelScore(level: Int): Int = when (level) {
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> 5
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> 4
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> 3
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> 2
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> 1
-        else -> 0
-    }
-
-    private fun hardwareLevelLabel(level: Int): String = when (level) {
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "Level 3"
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "Full"
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "External"
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "Limited"
-        CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "Legacy"
-        else -> unknown
-    }
-
-    private fun getThermalStatus(): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return str(R.string.common_unknown_or_unsupported)
-        val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
-        return when (powerManager.currentThermalStatus) {
-            PowerManager.THERMAL_STATUS_NONE -> str(R.string.value_thermal_none)
-            PowerManager.THERMAL_STATUS_LIGHT -> str(R.string.value_thermal_light)
-            PowerManager.THERMAL_STATUS_MODERATE -> str(R.string.value_thermal_moderate)
-            PowerManager.THERMAL_STATUS_SEVERE -> str(R.string.value_thermal_severe)
-            PowerManager.THERMAL_STATUS_CRITICAL -> str(R.string.value_thermal_critical)
-            PowerManager.THERMAL_STATUS_EMERGENCY -> str(R.string.value_thermal_emergency)
-            PowerManager.THERMAL_STATUS_SHUTDOWN -> str(R.string.value_thermal_shutdown)
-            else -> unknown
-        }
-    }
-
-    private fun getNetworkIpAddresses(): Pair<String, String> {
-        val fromLinkProperties = runCatching {
-            val connectivityManager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            extractIpAddresses(connectivityManager.getLinkProperties(connectivityManager.activeNetwork))
-        }.getOrNull()
-
-        if (fromLinkProperties != null && fromLinkProperties != (notConnected to notConnected)) {
-            return fromLinkProperties
-        }
-
-        return runCatching {
-            var ipv4 = notConnected
-            var ipv6 = notConnected
-            val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
-            interfaces.forEach { networkInterface ->
-                if (!networkInterface.isUp || networkInterface.isLoopback) return@forEach
-                Collections.list(networkInterface.inetAddresses).forEach { address ->
-                    if (address.isLoopbackAddress) return@forEach
-                    when (address) {
-                        is Inet4Address -> ipv4 = address.hostAddress.orUnknown()
-                        is Inet6Address -> if (!address.isLinkLocalAddress) ipv6 = address.hostAddress?.substringBefore('%').orUnknown()
-                    }
-                }
-            }
-            ipv4 to ipv6
-        }.getOrDefault(notConnected to notConnected)
-    }
-
-    private fun extractIpAddresses(linkProperties: LinkProperties?): Pair<String, String> {
-        var ipv4 = notConnected
-        var ipv6 = notConnected
-        linkProperties?.linkAddresses?.forEach { linkAddress ->
-            val address = linkAddress.address ?: return@forEach
-            if (address.isLoopbackAddress) return@forEach
-            when (address) {
-                is Inet4Address -> ipv4 = address.hostAddress.orUnknown()
-                is Inet6Address -> if (!address.isLinkLocalAddress) ipv6 = address.hostAddress?.substringBefore('%').orUnknown()
-            }
-        }
-        return ipv4 to ipv6
-    }
-
-    // ================= ROOT & SYSFS LOGIC =================
-
-    private fun readFirstLine(path: String): String? = runCatching {
-        File(path).takeIf { it.exists() && it.canRead() }?.bufferedReader()?.use { reader ->
-            reader.readLine()?.trim()?.takeIf(String::isNotEmpty)
-        }
-    }.getOrNull()
-
-    private fun readCachedNode(cacheKey: String, candidates: List<String>, isDenied: Boolean): String? {
-        val cachedPath = readableNodeCache[cacheKey]
-        if (!cachedPath.isNullOrBlank()) {
-            val value = readFirstLine(cachedPath)
-            if (!value.isNullOrBlank()) return value
-            readableNodeCache.remove(cacheKey)
-        }
-
-        if (isDenied) return null
-
-        for (path in candidates) {
-            val value = readFirstLine(path)
-            if (!value.isNullOrBlank()) {
-                readableNodeCache[cacheKey] = path
-                return value
-            }
-        }
-        readableNodeCache[cacheKey] = null
-        return null
-    }
-
-    // ================= DYNAMIC SYSFS READERS =================
-
-    private fun getBatteryCurrentMa(batteryManager: BatteryManager, isFull: Boolean): Int {
-        val microAmps = batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-        if (microAmps != Long.MIN_VALUE && microAmps != 0L) {
-            return DeviceFacts.currentMa(microAmps, isFull)
-        }
-
-        val paths = listOf(
-            "/sys/class/power_supply/battery/current_now",
-            "/sys/class/power_supply/bms/current_now",
-            "/sys/class/power_supply/main/current_now",
-            "/sys/class/power_supply/battery/batt_current",
-            "/sys/class/power_supply/battery/batt_current_now",
-            "/sys/devices/platform/battery/power_supply/battery/current_now"
-        )
-        val content = readCachedNode("battery_current", paths, sysfsBatteryCurrentDenied)
-        if (content != null) {
-            val rawValue = content.toLongOrNull() ?: return 0
-            return DeviceFacts.currentMa(rawValue, isFull)
-        }
-        sysfsBatteryCurrentDenied = true
-        return 0
-    }
-
-    private fun getBatteryCycleCount(bm: BatteryManager, batteryIntent: Intent? = null): Int? =
-        getBatteryCycleCountCompat(bm, batteryIntent)
-
-    private fun getBatteryCycleCountCompat(bm: BatteryManager, batteryIntent: Intent? = null): Int? {
-        val fromApi = runCatching {
-            val field = BatteryManager::class.java.getField("BATTERY_PROPERTY_CYCLE_COUNT")
-            val propId = field.getInt(null)
-            bm.getIntProperty(propId)
-        }.getOrNull()?.takeIf { it > 0 && it != Int.MIN_VALUE }
-
-        if (fromApi != null) return fromApi
-
-        val fromIntent = runCatching {
-            val extraField = BatteryManager::class.java.getField("EXTRA_CYCLE_COUNT")
-            val extraKey = extraField.get(null) as? String
-            extraKey?.let { key -> batteryIntent?.getIntExtra(key, -1) }
-        }.getOrNull()?.takeIf { it != null && it > 0 }
-
-        if (fromIntent != null) return fromIntent
-
-        val sysfsCandidates = listOf(
-            "/sys/class/power_supply/battery/cycle_count",
-            "/sys/class/power_supply/bms/cycle_count",
-            "/sys/class/power_supply/maxfg/cycle_count",
-            "/sys/class/power_supply/battery/charge_cycles"
-        )
-
-        val fromSysfs = readCachedNode("battery_cycle_count", sysfsCandidates, sysfsBatteryCyclesDenied)
-            ?.toIntOrNull()
-            ?.takeIf { it > 0 }
-        if (fromSysfs != null) return fromSysfs
-
-        sysfsBatteryCyclesDenied = true
-        return null
-    }
-
-    private fun mapNetworkTypeCompat(networkType: Int): String {
-        return when (networkType) {
-            TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
-            TelephonyManager.NETWORK_TYPE_LTE -> "LTE"
-            TelephonyManager.NETWORK_TYPE_IWLAN -> "IWLAN"
-            TelephonyManager.NETWORK_TYPE_HSPAP,
-            TelephonyManager.NETWORK_TYPE_HSPA,
-            TelephonyManager.NETWORK_TYPE_HSDPA,
-            TelephonyManager.NETWORK_TYPE_HSUPA,
-            TelephonyManager.NETWORK_TYPE_UMTS,
-            TelephonyManager.NETWORK_TYPE_EVDO_0,
-            TelephonyManager.NETWORK_TYPE_EVDO_A,
-            TelephonyManager.NETWORK_TYPE_EVDO_B,
-            TelephonyManager.NETWORK_TYPE_EHRPD,
-            TelephonyManager.NETWORK_TYPE_TD_SCDMA -> "3G"
-            TelephonyManager.NETWORK_TYPE_EDGE,
-            TelephonyManager.NETWORK_TYPE_GPRS,
-            TelephonyManager.NETWORK_TYPE_CDMA,
-            TelephonyManager.NETWORK_TYPE_1xRTT,
-            TelephonyManager.NETWORK_TYPE_IDEN,
-            TelephonyManager.NETWORK_TYPE_GSM -> "2G"
-            TelephonyManager.NETWORK_TYPE_UNKNOWN -> unknown
-            else -> unknown
-        }
-    }
-
-    private fun getNetworkTypeNameCompat(
-        networkType: Int,
-        overrideNetworkType: Int? = null
-    ): String {
-        return when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA -> "LTE CA"
-            else -> mapNetworkTypeCompat(networkType)
-        }
-    }
-
-    private fun getCpuTemperature(): Float? {
-        val path = cpuTemperaturePath ?: return null
-        val raw = readFirstLine(path) ?: if (isDeviceRooted) RootManager.readNode(path) else null
-        return DeviceFacts.celsius(raw)
-    }
-
-    private fun discoverCpuTemperaturePath(): String? {
-        val direct = File("/sys/class/thermal").listFiles().orEmpty()
-            .filter { it.name.startsWith("thermal_zone") }
-            .sortedBy { it.name.removePrefix("thermal_zone").toIntOrNull() ?: Int.MAX_VALUE }
-            .map { ThermalZone("${it.path}/temp", readFirstLine("${it.path}/type").orEmpty(), readFirstLine("${it.path}/temp")) }
-        DeviceFacts.cpuThermalZone(direct)?.let { return it.path }
-        if (!isDeviceRooted) return null
-
-        // Без root SELinux зазвичай ховає датчики від застосунків.
-        val zones = RootManager.execRoot(
-            "for z in /sys/class/thermal/thermal_zone*; do " +
-                "echo \"\$z/temp|\$(cat \$z/type 2>/dev/null)|\$(cat \$z/temp 2>/dev/null)\"; done"
-        ).out.lineSequence().map { it.split('|') }.filter { it.size == 3 }
-            .map { (path, type, temp) -> ThermalZone(path, type, temp) }
-            .toList()
-        return DeviceFacts.cpuThermalZone(zones)?.path
-    }
-
-    private fun getCpuGovernor(): String? {
-        val paths = listOf("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
-        val content = readCachedNode("cpu_governor", paths, sysfsCpuAccessDenied)
-        if (content == null) sysfsCpuAccessDenied = true
-        return content
-    }
-
-    private fun cpuFreqPaths(nodeName: String): List<String> =
-        List(Runtime.getRuntime().availableProcessors()) { "/sys/devices/system/cpu/cpu$it/cpufreq/$nodeName" }
-
-    private fun getCpuMaxFrequencies(): List<Int> {
-        val values = cpuMaxFreqPaths.mapNotNull { readFirstLine(it)?.toIntOrNull()?.div(1000) }
-        if (values.isNotEmpty()) return values
-
-        if (isDeviceRooted) {
-            val rootOutput = RootManager.readNodeViaRoot("cat /sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq")
-            val rootValues = rootOutput
-                ?.lineSequence()
-                ?.mapNotNull { it.trim().toIntOrNull()?.div(1000) }
-                ?.toList()
-                .orEmpty()
-            if (rootValues.isNotEmpty()) return rootValues
-        }
-        return emptyList()
-    }
-
-    /** Індекс у списку — це номер ядра; для вимкненого ядра 0, щоб графіки сусідів не зсувалися. */
-    private fun getCpuFrequencies(): List<Int> = cpuCurrentFreqPaths
-        .map { path -> readFirstLine(path)?.toIntOrNull()?.div(1000) ?: 0 }
-        .takeIf { values -> values.any { it > 0 } }
-        .orEmpty()
-
-    // ================= UTILS & WIFI =================
-
     private fun getUsedRamMb(): Long {
         val memoryInfo = ActivityManager.MemoryInfo()
         activityManager.getMemoryInfo(memoryInfo)
@@ -1171,154 +356,6 @@ class DeviceInfoProvider(context: Context) {
         stats.getTotalBytes(StorageManager.UUID_DEFAULT) to stats.getFreeBytes(StorageManager.UUID_DEFAULT)
     }.getOrElse { appContext.filesDir.totalSpace to appContext.filesDir.freeSpace }
 
-    private fun getNetworkOperatorName(): String? = runCatching {
-        telephonyManager.networkOperatorName?.takeIf(String::isNotBlank)
-    }.getOrNull()
-
-    @SuppressLint("MissingPermission")
-    private fun getReadableNetworkType(): String {
-        if (appContext.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-            return str(R.string.permission_missing)
-        }
-
-        return runCatching {
-            val networkType = telephonyManager.dataNetworkType
-
-            when (getNetworkTypeNameCompat(networkType, null)) {
-                "LTE CA" -> "4G (LTE CA)"
-                "LTE" -> "4G (LTE)"
-                "5G NR" -> "5G"
-                "3G" -> "3G"
-                "2G" -> "2G"
-                "IWLAN" -> str(R.string.value_iwlan)
-                else -> unknown
-            }
-        }.getOrDefault(unknown)
-    }
-
-    private fun getActiveWifiInfo(): WifiInfo? {
-        val connectivityManager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-        val transportInfo = capabilities?.transportInfo as? WifiInfo
-        if (transportInfo != null) return transportInfo
-
-        return runCatching {
-            @Suppress("DEPRECATION")
-            val wifiManager = appContext.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            wifiManager.connectionInfo
-        }.getOrNull()
-    }
-
-    private fun getWifiSpeed(): Int? {
-        if (appContext.checkSelfPermission(Manifest.permission.ACCESS_WIFI_STATE) != PackageManager.PERMISSION_GRANTED) return null
-        return runCatching {
-            getActiveWifiInfo()?.linkSpeed?.takeIf { it > 0 }
-        }.getOrNull()
-    }
-
-    @SuppressLint("SwitchIntDef")
-    private fun getWifiStandard(): String? {
-        if (appContext.checkSelfPermission(Manifest.permission.ACCESS_WIFI_STATE) != PackageManager.PERMISSION_GRANTED) return null
-        val info = getActiveWifiInfo() ?: return null
-
-        return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            when {
-                info.linkSpeed >= 2400 -> "Wi‑Fi 6 / 6E (Estimated)"
-                info.linkSpeed >= 866 -> "Wi‑Fi 5 (Estimated)"
-                info.linkSpeed >= 150 -> "Wi‑Fi 4 (Estimated)"
-                info.linkSpeed > 0 -> "Legacy / Unknown"
-                else -> null
-            }
-        } else {
-            runCatching {
-                when (info.wifiStandard) {
-                    1 -> str(R.string.value_wifi_legacy)
-                    4 -> "Wi‑Fi 4 (802.11n)"
-                    5 -> "Wi‑Fi 5 (802.11ac)"
-                    6 -> "Wi‑Fi 6 (802.11ax)"
-                    7 -> "WiGig (802.11ad)"
-                    8 -> "Wi‑Fi 7 (802.11be)"
-                    else -> unknown
-                }
-            }.getOrNull()
-        }
-    }
-
-    // ================= STATIC HELPERS =================
-
-    private fun getDeviceName(): String {
-        val settingsName = runCatching {
-            Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME)
-        }.getOrNull().orEmpty().trim()
-        if (settingsName.isNotEmpty()) return settingsName
-
-        val marketName = listOf(
-            getSystemProperty("ro.product.marketname"),
-            getSystemProperty("ro.product.odm.marketname"),
-            getSystemProperty("ro.config.marketing_name"),
-            getSystemProperty("ro.vendor.oplus.market.name")
-        ).firstOrNull { it.isNotBlank() }
-        if (!marketName.isNullOrBlank()) return marketName
-
-        val secureBluetoothName = runCatching {
-            Settings.Secure.getString(appContext.contentResolver, "bluetooth_name")
-        }.getOrNull().orEmpty().trim()
-        if (secureBluetoothName.isNotEmpty()) return secureBluetoothName
-
-        return buildList {
-            val manufacturer = Build.MANUFACTURER.orUnknown()
-            val model = Build.MODEL.orUnknown()
-            if (!model.startsWith(manufacturer, ignoreCase = true)) add(manufacturer)
-            add(model)
-        }.joinToString(" ").trim().ifEmpty { unknown }
-    }
-
-    private fun detectRomInfo(): RomInfo {
-        fun versioned(display: String, family: String, version: String, type: String) = RomInfo(
-            displayName = if (version.isBlank()) display else "$display $version".trim(),
-            family = family,
-            version = version.ifBlank { unknown },
-            type = type
-        )
-
-        DeviceFacts.detectRom { getSystemProperty(it) }?.let { rom ->
-            return versioned(rom.name, rom.family, rom.version, if (rom.isCustom) str(R.string.value_rom_custom) else "OEM")
-        }
-        getSystemProperty("ro.modversion").takeIf { it.isNotBlank() }?.let { version ->
-            val custom = str(R.string.value_rom_custom)
-            return versioned(custom, custom, version, custom)
-        }
-
-        val buildDisplay = Build.DISPLAY.orUnknown("")
-        val buildFlavor = getSystemProperty("ro.build.flavor")
-        val fingerprint = Build.FINGERPRINT.orUnknown("")
-        return when {
-            buildDisplay.contains("userdebug", ignoreCase = true) ||
-                buildFlavor.contains("aosp", ignoreCase = true) ||
-                fingerprint.contains("aosp", ignoreCase = true) -> {
-                versioned("AOSP / Custom", "AOSP-like", Build.DISPLAY.orUnknown(Build.VERSION.RELEASE), str(R.string.value_rom_aosp))
-            }
-            brandLooksPixel() -> versioned("Pixel UI", "Google Pixel", Build.VERSION.RELEASE.orUnknown(), "OEM")
-            else -> versioned("Android", detectBrandFamily(), Build.VERSION.RELEASE.orUnknown(), str(R.string.value_rom_stock))
-        }
-    }
-
-    private fun brandLooksPixel(): Boolean {
-        val manufacturer = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
-        val brand = Build.BRAND.orEmpty().lowercase(Locale.ROOT)
-        return manufacturer == "google" || brand == "google"
-    }
-
-    private fun detectBrandFamily(): String {
-        val manufacturer = Build.MANUFACTURER.orUnknown("Android").trim()
-        val brand = Build.BRAND.orUnknown("").trim()
-        return if (brand.isNotEmpty() && !brand.equals(manufacturer, ignoreCase = true)) {
-            "$manufacturer / $brand"
-        } else {
-            manufacturer
-        }
-    }
-
     private fun getGpuInfo(): Triple<String, String, String> {
         val driver = runCatching { GlInfoReader.read() }.getOrNull()
         if (driver != null) {
@@ -1328,7 +365,7 @@ class DeviceInfoProvider(context: Context) {
                 driver.version.orUnknown()
             )
         }
-        val names = listOf("ro.hardware.egl", "ro.hardware.vulkan", "ro.board.platform").map { getSystemProperty(it) }
+        val names = listOf("ro.hardware.egl", "ro.hardware.vulkan", "ro.board.platform").map { prop(it) }
         return Triple(
             names.firstOrNull { it.isNotBlank() }.orUnknown(),
             DeviceFacts.gpuVendor(names.joinToString(" ")) ?: unknown,
@@ -1396,59 +433,4 @@ class DeviceInfoProvider(context: Context) {
         activityManager.getMemoryInfo(memoryInfo)
         return memoryInfo.totalMem / (1024 * 1024)
     }
-
-    private fun getSensorCount(): Int =
-        (appContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager).getSensorList(Sensor.TYPE_ALL).size
-
-    private fun hasSuTraces(): Boolean {
-        val paths = arrayOf(
-            "/system/app/Superuser.apk",
-            "/sbin/su",
-            "/system/bin/su",
-            "/system/xbin/su",
-            "/data/local/xbin/su",
-            "/data/local/bin/su",
-            "/system/sd/xbin/su",
-            "/system/bin/failsafe/su",
-            "/data/local/su",
-            "/su/bin/su",
-            "/sbin/magisk",
-            "/data/adb/magisk",
-            "/data/adb/ksu",
-            "/data/adb/apatch"
-        )
-        return paths.any { File(it).exists() }
-    }
-
-    private fun detectRootManagerName(): String {
-        if (rootState == null) return str(R.string.value_root_checking)
-        val su = (if (isDeviceRooted) RootManager.resolveSu() else null)
-            ?: return if (hasSuTraces()) str(R.string.value_root_su_found) else str(R.string.common_none)
-        val version = RootManager.execRoot("${RootManager.shellQuote(su)} -v", timeoutSec = 4).out
-        return when {
-            version.contains("magisk", ignoreCase = true) -> "Magisk"
-            version.contains("kernelsu", ignoreCase = true) || version.contains("ksu", ignoreCase = true) -> "KernelSU"
-            version.contains("apatch", ignoreCase = true) -> "APatch"
-            version.isNotBlank() -> str(R.string.value_rooted_format, version.lineSequence().first())
-            else -> str(R.string.value_rooted)
-        }
-    }
-
-    private fun readKernelVersion(): String {
-        val procVersion = readFirstLine("/proc/version")
-        if (!procVersion.isNullOrBlank()) return procVersion
-        return System.getProperty("os.version").orUnknown()
-    }
-
-    private fun getSystemProperty(key: String, def: String = ""): String {
-        systemPropertyCache[key]?.let { return if (it.isEmpty()) def else it }
-        val value = SystemProps.get(key)
-        systemPropertyCache[key] = value
-        return if (value.isEmpty()) def else value
-    }
-
-    private fun str(@StringRes id: Int, vararg args: Any): String = appContext.getString(id, *args)
-
-    private fun String?.orUnknown(fallback: String = unknown): String =
-        this?.trim()?.takeIf(String::isNotEmpty) ?: fallback
 }

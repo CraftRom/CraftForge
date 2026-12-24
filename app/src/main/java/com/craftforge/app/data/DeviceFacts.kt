@@ -1,11 +1,14 @@
 package com.craftforge.app.data
 
+import android.telephony.TelephonyDisplayInfo
+import android.telephony.TelephonyManager
+
 /** Оболонка виробника або кастомна прошивка, визначена за системними властивостями. */
 data class RomMatch(val name: String, val family: String, val version: String, val isCustom: Boolean = false)
 
 data class ThermalZone(val path: String, val type: String, val rawTemp: String?)
 
-/** Чиста (без Android) логіка визначення характеристик пристрою. */
+/** Чиста (без звернень до системи) логіка визначення характеристик пристрою. */
 object DeviceFacts {
 
     private class RomRule(val name: String, val family: String, vararg val props: String)
@@ -161,12 +164,12 @@ object DeviceFacts {
 
     /**
      * Номер зони нічого не означає: thermal_zone0 часто є батареєю чи контролером живлення.
-     * Тому обираємо датчик за типом: спершу CPU, далі загальні датчики кристала.
+     * Тому обираємо датчики за типом: спершу CPU, а якщо їх немає — перший загальний датчик кристала.
      */
-    fun cpuThermalZone(zones: List<ThermalZone>): ThermalZone? {
+    fun cpuThermalZones(zones: List<ThermalZone>): List<ThermalZone> {
         val readable = zones.filter { celsius(it.rawTemp) != null }
-        return readable.firstOrNull { "cpu" in it.type.lowercase() }
-            ?: readable.firstOrNull { SOC_ZONE.containsMatchIn(it.type) }
+        return readable.filter { "cpu" in it.type.lowercase() }
+            .ifEmpty { readable.filter { SOC_ZONE.containsMatchIn(it.type) }.take(1) }
     }
 
     /** Драйвери віддають градуси, десяті або тисячні; вимкнені датчики — нуль чи -273. */
@@ -190,6 +193,87 @@ object DeviceFacts {
         return if (value >= 10_000L || isFull) (value / 1000L).toInt() else value.toInt()
     }
 
+    /** Драйвери віддають ємність у мкА·год, рідше — у мА·год. */
+    fun capacityMah(raw: String?): Int? {
+        val value = raw?.trim()?.toLongOrNull() ?: return null
+        val mah = if (value >= 100_000L) value / 1_000L else value
+        return mah.toInt().takeIf { it in 500..50_000 }
+    }
+
+    /** Лічильник показує залишок заряду (мкА·год), тож повна ємність — це залишок, поділений на рівень. */
+    fun estimatedCapacityMah(chargeCounter: Int, percent: Int?): Int? {
+        if (percent == null || percent !in 20..100 || chargeCounter <= 0) return null
+        return capacityMah((chargeCounter.toLong() * 100 / percent).toString())
+    }
+
+    /** Найближчий більший стандартний обсяг: система бачить 7,4 ГБ із 8. */
+    fun installedRamGb(visibleBytes: Long): Int? {
+        val visible = visibleBytes / 1_073_741_824.0
+        return RAM_SIZES_GB.firstOrNull { it >= visible }.takeIf { visible > 0 }
+    }
+
+    /** Назва контролера, з якого завантажився пристрій: `1d84000.ufshc`, `soc/11230000.mmc`. */
+    fun storageType(bootDevices: String): String? = bootDevices.lowercase().let {
+        when {
+            "ufs" in it -> "UFS"
+            "mmc" in it || "msdc" in it || "sdhc" in it || "sdhci" in it -> "eMMC"
+            "nvme" in it -> "NVMe"
+            else -> null
+        }
+    }
+
+    /** `android.sensor.magnetic_field_uncalibrated` -> `Magnetic field uncalibrated`. */
+    fun sensorType(stringType: String): String =
+        stringType.substringAfterLast('.').replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    fun equivalentFocalMm(focalMm: Float, sensorWidthMm: Float, sensorHeightMm: Float): Int? {
+        val diagonal = kotlin.math.hypot(sensorWidthMm, sensorHeightMm)
+        if (diagonal <= 0f || focalMm <= 0f) return null
+        return Math.round(focalMm * FULL_FRAME_DIAGONAL_MM / diagonal)
+    }
+
+    /** @param displayType що показує сама система: у 5G NSA основний тип мережі лишається LTE. */
+    fun mobileNetwork(type: Int, displayType: Int?): String? = when (displayType) {
+        TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA -> "5G (NSA)"
+        TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED -> "5G+"
+        TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA -> "4G (LTE CA)"
+        TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_ADVANCED_PRO -> "4G (LTE-A Pro)"
+        else -> when (type) {
+            TelephonyManager.NETWORK_TYPE_NR -> "5G (SA)"
+            TelephonyManager.NETWORK_TYPE_LTE -> "4G (LTE)"
+            TelephonyManager.NETWORK_TYPE_HSPAP,
+            TelephonyManager.NETWORK_TYPE_HSPA,
+            TelephonyManager.NETWORK_TYPE_HSDPA,
+            TelephonyManager.NETWORK_TYPE_HSUPA,
+            TelephonyManager.NETWORK_TYPE_UMTS,
+            TelephonyManager.NETWORK_TYPE_EVDO_0,
+            TelephonyManager.NETWORK_TYPE_EVDO_A,
+            TelephonyManager.NETWORK_TYPE_EVDO_B,
+            TelephonyManager.NETWORK_TYPE_EHRPD,
+            TelephonyManager.NETWORK_TYPE_TD_SCDMA -> "3G"
+            TelephonyManager.NETWORK_TYPE_EDGE,
+            TelephonyManager.NETWORK_TYPE_GPRS,
+            TelephonyManager.NETWORK_TYPE_CDMA,
+            TelephonyManager.NETWORK_TYPE_1xRTT,
+            TelephonyManager.NETWORK_TYPE_GSM -> "2G"
+            else -> null
+        }
+    }
+
+    /** Моделі ядер із `/proc/cpuinfo` у порядку номерів: `4× Cortex-A55 + 4× Cortex-A78`. */
+    fun cpuCores(cpuInfo: String): String? {
+        fun values(key: String) = Regex("^$key\\s*:\\s*(0x[0-9a-fA-F]+)", RegexOption.MULTILINE)
+            .findAll(cpuInfo).map { it.groupValues[1].removePrefix("0x").toInt(16) }.toList()
+
+        val parts = values("CPU part")
+        val makers = values("CPU implementer")
+        if (parts.isEmpty() || parts.size != makers.size) return null
+        return makers.zip(parts)
+            .groupingBy { (maker, part) -> CORE_NAMES[maker]?.get(part) ?: "0x%02x:0x%03x".format(maker, part) }
+            .eachCount()
+            .entries.joinToString(" + ") { (name, count) -> "$count× $name" }
+    }
+
     /** Ядра GKI мають у версії позначку гілки Android: `6.12.69-android16-6-…`. */
     fun isAndroidCommonKernel(version: String): Boolean =
         Regex("\\bandroid(1[2-9]|[2-9]\\d)-").containsMatchIn(version.lowercase())
@@ -207,6 +291,28 @@ object DeviceFacts {
             else -> null
         }
     }
+
+    private const val FULL_FRAME_DIAGONAL_MM = 43.27f
+    private val RAM_SIZES_GB = listOf(1, 2, 3, 4, 6, 8, 10, 12, 16, 18, 20, 24, 32)
+
+    /** Коди ядер за util-linux (lscpu-arm.c). */
+    private val CORE_NAMES: Map<Int, Map<Int, String>> = mapOf(
+        0x41 to mapOf(
+            0xd03 to "Cortex-A53", 0xd04 to "Cortex-A35", 0xd05 to "Cortex-A55", 0xd07 to "Cortex-A57",
+            0xd08 to "Cortex-A72", 0xd09 to "Cortex-A73", 0xd0a to "Cortex-A75", 0xd0b to "Cortex-A76",
+            0xd0d to "Cortex-A77", 0xd41 to "Cortex-A78", 0xd44 to "Cortex-X1", 0xd46 to "Cortex-A510",
+            0xd47 to "Cortex-A710", 0xd48 to "Cortex-X2", 0xd4b to "Cortex-A78C", 0xd4c to "Cortex-X1C",
+            0xd4d to "Cortex-A715", 0xd4e to "Cortex-X3", 0xd80 to "Cortex-A520", 0xd81 to "Cortex-A720",
+            0xd82 to "Cortex-X4", 0xd85 to "Cortex-X925", 0xd87 to "Cortex-A725", 0xd8a to "C1-Nano",
+            0xd8b to "C1-Pro", 0xd8c to "C1-Ultra", 0xd90 to "C1-Premium"
+        ),
+        0x51 to mapOf(
+            0x001 to "Oryon", 0x002 to "Oryon 2", 0x201 to "Kryo", 0x205 to "Kryo", 0x211 to "Kryo",
+            0x800 to "Kryo 2xx Gold", 0x801 to "Kryo 2xx Silver", 0x802 to "Kryo 3xx Gold",
+            0x803 to "Kryo 3xx Silver", 0x804 to "Kryo 4xx Gold", 0x805 to "Kryo 4xx Silver"
+        ),
+        0x53 to mapOf(0x001 to "Exynos M1", 0x002 to "Exynos M3", 0x003 to "Exynos M4", 0x004 to "Exynos M5")
+    )
 
     private val SOC_ZONE = Regex("^(soc|ap|big|mid|little|tsens|exynos)|mtktsap|soc[-_]", RegexOption.IGNORE_CASE)
 }

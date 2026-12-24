@@ -1,5 +1,8 @@
 package com.craftforge.app.data
 
+import android.telephony.TelephonyDisplayInfo
+import android.telephony.TelephonyManager
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -93,11 +96,12 @@ class DeviceFactsTest {
             ThermalZone("zone0", "battery", "31000"),
             ThermalZone("zone1", "cpu-0-0", "-273000"),
             ThermalZone("zone2", "soc_max", "44000"),
-            ThermalZone("zone3", "cpu-1-0", "47500")
+            ThermalZone("zone3", "cpu-1-0", "47500"),
+            ThermalZone("zone4", "CPU-big", "52000")
         )
-        assertEquals("zone3", DeviceFacts.cpuThermalZone(zones)?.path)
-        assertEquals("zone2", DeviceFacts.cpuThermalZone(zones.take(3))?.path)
-        assertNull(DeviceFacts.cpuThermalZone(zones.take(1)))
+        assertEquals(listOf("zone3", "zone4"), DeviceFacts.cpuThermalZones(zones).map { it.path })
+        assertEquals(listOf("zone2"), DeviceFacts.cpuThermalZones(zones.take(3)).map { it.path })
+        assertTrue(DeviceFacts.cpuThermalZones(zones.take(1)).isEmpty())
     }
 
     @Test
@@ -113,4 +117,57 @@ class DeviceFactsTest {
     @Test
     fun `widevine id matches the registered one`() =
         assertEquals("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed", WIDEVINE_UUID.toString())
+
+    @Test
+    fun `cpu cores are named from their part numbers`() {
+        fun core(maker: String, part: String) = "processor\t: 0\nCPU implementer\t: $maker\nCPU variant\t: 0x1\nCPU part\t: $part\n\n"
+        val tensor = core("0x41", "0xd05").repeat(4) + core("0x41", "0xd41").repeat(2) + core("0x41", "0xd44").repeat(2)
+        assertEquals("4× Cortex-A55 + 2× Cortex-A78 + 2× Cortex-X1", DeviceFacts.cpuCores(tensor))
+        assertEquals("1× Oryon", DeviceFacts.cpuCores(core("0x51", "0x001")))
+        assertEquals("1× 0x41:0xfff", DeviceFacts.cpuCores(core("0x41", "0xfff")))
+        assertNull(DeviceFacts.cpuCores("model name: Intel"))
+    }
+
+    @Test
+    fun `installed memory is the next standard size`() {
+        fun gib(value: Double) = (value * 1_073_741_824).toLong()
+        assertEquals(8, DeviceFacts.installedRamGb(gib(7.2)))
+        assertEquals(12, DeviceFacts.installedRamGb(gib(11.1)))
+        assertEquals(6, DeviceFacts.installedRamGb(gib(5.4)))
+        assertNull(DeviceFacts.installedRamGb(0))
+    }
+
+    @Test
+    fun `battery capacity is read in either unit and estimated only from a sufficient charge`() {
+        assertEquals(5000, DeviceFacts.capacityMah("5000000\n"))
+        assertEquals(4500, DeviceFacts.capacityMah("4500"))
+        assertNull(DeviceFacts.capacityMah("0"))
+        assertNull(DeviceFacts.capacityMah(null))
+        assertEquals(4800, DeviceFacts.estimatedCapacityMah(2_400_000, 50))
+        assertNull(DeviceFacts.estimatedCapacityMah(240_000, 5))
+        assertNull(DeviceFacts.estimatedCapacityMah(Int.MIN_VALUE, 50))
+    }
+
+    @Test
+    fun `storage type comes from the boot controller`() {
+        assertEquals("UFS", DeviceFacts.storageType("1d84000.ufshc"))
+        assertEquals("UFS", DeviceFacts.storageType("soc/11270000.ufshci"))
+        assertEquals("eMMC", DeviceFacts.storageType("7c4000.sdhci"))
+        assertEquals("eMMC", DeviceFacts.storageType("bootdevice 11230000.msdc"))
+        assertNull(DeviceFacts.storageType(" "))
+    }
+
+    @Test
+    fun `nsa network is reported as 5g although the data type is lte`() {
+        assertEquals("5G (NSA)", DeviceFacts.mobileNetwork(TelephonyManager.NETWORK_TYPE_LTE, TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA))
+        assertEquals("4G (LTE)", DeviceFacts.mobileNetwork(TelephonyManager.NETWORK_TYPE_LTE, null))
+        assertEquals("5G (SA)", DeviceFacts.mobileNetwork(TelephonyManager.NETWORK_TYPE_NR, TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE))
+        assertNull(DeviceFacts.mobileNetwork(TelephonyManager.NETWORK_TYPE_UNKNOWN, null))
+    }
+
+    @Test
+    fun `focal length is converted to full frame`() {
+        assertEquals(24, DeviceFacts.equivalentFocalMm(6.9f, 9.95f, 7.48f))
+        assertNull(DeviceFacts.equivalentFocalMm(0f, 9f, 7f))
+    }
 }
