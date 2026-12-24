@@ -108,9 +108,10 @@
     <string name="service_notification_zram">Застосування налаштувань ZRAM…</string>
     <string name="service_notification_other">Застосування налаштувань сховища, пам\'яті та мережі…</string>
     <string name="service_notification_finalize">Завершення…</string>
-    <string name="service_notification_subtext">Налаштування застосовано.</string>
+    <string name="service_notification_no_root">Твіки не застосовано: немає root-доступу</string>
+    <string name="service_notification_nothing_saved">Працює • збережених твіків немає</string>
     <string name="service_notification_active_ok">Оптимізації активні • записів: %1$d</string>
-    <string name="service_notification_active_mixed">Оптимізації активні • успішно: %1$d, пропущено: %2$d</string>
+    <string name="service_notification_active_mixed">Оптимізації активні • успішно: %1$d, не вдалося: %2$d</string>
 
     <string name="common_yes">Так</string>
     <string name="common_no">Ні</string>
@@ -124,7 +125,6 @@
     <string name="common_max_frequency">Максимальна частота</string>
 
     <string name="permission_missing">Дозвіл не надано</string>
-    <string name="permission_some_denied">Без дозволів частина функцій буде обмежена</string>
     <string name="permission_phone_denied">Без дозволу «Телефон» частина даних про мережу буде недоступна.</string>
 
     <string name="nav_home">Головна</string>

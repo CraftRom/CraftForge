@@ -144,9 +144,10 @@
     <string name="service_notification_zram">Applying ZRAM configuration…</string>
     <string name="service_notification_other">Applying storage, memory, and network tweaks…</string>
     <string name="service_notification_finalize">Finalizing runtime profile…</string>
-    <string name="service_notification_subtext">Saved settings applied.</string>
+    <string name="service_notification_no_root">Saved tweaks not applied: no root access</string>
+    <string name="service_notification_nothing_saved">Running • no saved tweaks</string>
     <string name="service_notification_active_ok">Optimizations active • %1$d writes</string>
-    <string name="service_notification_active_mixed">Optimizations active • %1$d OK / %2$d skipped</string>
+    <string name="service_notification_active_mixed">Optimizations active • %1$d OK / %2$d failed</string>
     <string name="service_notification_step_format" translatable="false">%1$s (%2$d/%3$d)</string>
 
     <string name="common_yes">Yes</string>
@@ -161,7 +162,6 @@
     <string name="common_max_frequency">Max Frequency</string>
 
     <string name="permission_missing">Permission denied</string>
-    <string name="permission_some_denied">Some functions may be limited without permissions</string>
     <string name="permission_phone_denied">Phone permission denied: some telephony data will be missing.</string>
 
     <string name="nav_home">Home</string>

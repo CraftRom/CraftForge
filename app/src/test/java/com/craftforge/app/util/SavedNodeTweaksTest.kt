@@ -1,0 +1,78 @@
+package com.craftforge.app.util
+
+import androidx.core.content.edit
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SavedNodeTweaksTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val prefs by lazy { TweakPrefs.open(RuntimeEnvironment.getApplication()) }
+
+    @Before
+    fun setUp() = RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+
+    @After
+    fun tearDown() = RootManager.resetForTests(emptyList())
+
+    private fun node(path: String, value: String) = File(tmp.root, path).apply {
+        parentFile!!.mkdirs()
+        writeText(value)
+    }
+
+    private fun apply() = SavedNodeTweaks(tmp.root.path).apply(prefs)
+
+    @Test
+    fun `values reach every device and node`() {
+        val sda = node("sys/block/sda/queue/read_ahead_kb", "128")
+        val dm = node("sys/block/dm-0/queue/read_ahead_kb", "128")
+        val all = node("proc/sys/net/ipv6/conf/all/disable_ipv6", "0")
+        val default = node("proc/sys/net/ipv6/conf/default/disable_ipv6", "0")
+        prefs.edit {
+            putString("saved_readahead", "512")
+            putString("saved_disable_ipv6", "1")
+        }
+
+        val results = apply()
+
+        assertEquals(2, results.size)
+        assertTrue(results.all { it.ok })
+        assertEquals(listOf("512", "512", "1", "1"), listOf(sda, dm, all, default).map { it.readText() })
+    }
+
+    @Test
+    fun `missing nodes are reported as failures`() {
+        node("proc/sys/vm/swappiness", "60")
+        prefs.edit {
+            putString("saved_swappiness", "100")
+            putString("saved_scheduler", "none")
+            putString("saved_vfs", "50")
+        }
+
+        val results = apply()
+
+        assertEquals(1, results.count { it.ok })
+        assertEquals(setOf("scheduler", "/proc/sys/vm/vfs_cache_pressure"), results.filterNot { it.ok }.map { it.used }.toSet())
+    }
+
+    @Test
+    fun `nothing saved writes nothing`() {
+        val node = node("proc/sys/vm/swappiness", "60")
+        assertTrue(apply().isEmpty())
+        assertEquals("60", node.readText())
+    }
+}
