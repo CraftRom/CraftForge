@@ -1114,7 +1114,7 @@
     <string name="backup_title">Backup</string>
     <string name="backup_subtitle">Save settings to a file and restore them.</string>
     <string name="backup_create">Create a backup</string>
-    <string name="backup_create_text">Tweaks, profiles, automatic rules, appearance and battery alerts. Measurements and battery history are not included.</string>
+    <string name="backup_create_text">Tweaks, profiles, automatic rules, refresh rates for apps, appearance and battery alerts. The charge limit, measurements and battery history are not included.</string>
     <string name="backup_restore">Restore from a file</string>
     <string name="backup_restore_subtitle">Your profiles are kept.</string>
     <string name="backup_restore_action">Restore</string>
@@ -1188,4 +1188,22 @@
     <string name="boot_dmesg_text">Messages since the phone started.</string>
     <string name="boot_log_empty">The log is empty.</string>
     <string name="boot_share">Share</string>
+    <string name="power_title">Battery use by apps</string>
+    <string name="power_subtitle">Who drains the battery, and a ban on background work. Needs Shizuku or root.</string>
+    <string name="power_needs_shizuku">Android gives battery use by apps only through Shizuku or root.</string>
+    <string name="power_hint">As calculated by Android since the last full charge. Tap an app to restrict its background work.</string>
+    <string name="power_empty">Android has no data on battery use yet. Use the phone on battery for a while. Restricted apps are shown below, if any.</string>
+    <string name="power_android">Android system</string>
+    <string name="power_mah">%1$s mAh</string>
+    <string name="power_mah_share">%1$s mAh · %2$s%% of the drain</string>
+    <string name="power_restricted">Restricted</string>
+    <string name="power_restrict">Restrict in the background</string>
+    <string name="power_allow">Allow in the background</string>
+    <string name="power_restrict_text">The app will hardly work while closed: notifications may be late, and music or navigation may stop. This can be undone here.</string>
+    <string name="power_allow_text">The app is not allowed to work in the background.</string>
+    <string name="power_protected_text">The phone needs this app, so it cannot be restricted.</string>
+    <string name="power_refused">The system gave no data</string>
+    <string name="power_refused_text">Check that Shizuku is running, then open this screen again.</string>
+    <string name="charge_limit_rejected">The kernel did not accept the limit. Charging is not limited.</string>
+    <string name="backup_restored_rates">Refresh rates for apps are switched off. Check them and switch them on.</string>
 </resources>

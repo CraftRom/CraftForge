@@ -91,6 +91,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     val alertPrefs = remember { BatteryHistoryService.prefs(app) }
     val limits by rememberFromPrefs(alertPrefs) { BatteryHistoryService.limits(alertPrefs) }
     val chargeLimit by rememberFromPrefs(alertPrefs) { BatteryHistoryService.chargeLimit(alertPrefs) }
+    val isLimitRejected by BatteryHistoryService.limitRejected.collectAsStateWithLifecycle()
     var canLimit by remember { mutableStateOf(false) }
     LaunchedEffect(isRooted) { if (isRooted == true) canLimit = withContext(Dispatchers.IO) { ChargeLimiter.get(app).isSupported() } }
     var period by remember { mutableStateOf<BatteryPeriod?>(null) }
@@ -141,7 +142,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
             }
             if (canLimit) {
                 StyledBlockCard(title = "", styles = styles) {
-                    AlertRow(R.string.charge_limit, R.string.charge_limit_text, chargeLimit, LIMIT_LEVELS, "%", styles) {
+                    AlertRow(R.string.charge_limit, if (isLimitRejected) R.string.charge_limit_rejected else R.string.charge_limit_text, chargeLimit, LIMIT_LEVELS, "%", styles) {
                         if (!BatteryHistoryService.setChargeLimit(app, it)) Toast.makeText(app, R.string.start_failed_title, Toast.LENGTH_LONG).show()
                     }
                 }

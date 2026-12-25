@@ -28,13 +28,15 @@ class SettingsBackupTest {
         val profiles = TweakProfiles(file("profiles"), device)
         val auto = AutoProfiles(file("auto")) { 1 }
         val look = AppearanceStore(file("look")) {}
-        val backup = SettingsBackup(app, { tweaks }, profiles, auto, look)
+        val rates = RefreshRates(file("rates"), { true }) { RootManager.CmdResult(-1, "", "") }
+        val backup = SettingsBackup(app, { tweaks }, profiles, auto, look, rates)
     }
 
     private val game = TweakProfile("Гра", mapOf("saved_swappiness" to "10", "cluster_0_max_khz" to "2000000"))
     private val old = Phone("old", tweaks = mapOf("saved_swappiness" to "60")).apply {
         profiles.save(game)
         auto.setRules(AutoRules(true, screenOff = TweakProfiles.ECONOMY, charging = TweakProfiles.refOf("Гра"), lowLevel = 30, apps = mapOf("x.game" to TweakProfiles.refOf("Гра"))))
+        rates.setRules(RateRules(true, mapOf("x.reader" to 60)))
         look.set(Appearance(ThemeMode.DARK, wallpaperColors = true, blackBackground = true))
     }
 
@@ -49,7 +51,8 @@ class SettingsBackupTest {
 
         val new = Phone("new")
         val restored = new.backup.restore(copy, "З копії")!!
-        assertEquals(SettingsBackup.Restored(1, "З копії", hasRules = true, foreign = false, isServiceRefused = false), restored)
+        assertEquals(SettingsBackup.Restored(1, "З копії", hasRules = true, foreign = false, isServiceRefused = false, hasRates = true), restored)
+        assertEquals(RateRules(false, mapOf("x.reader" to 60)), new.rates.rules.value)
         assertEquals(listOf(game, TweakProfile("З копії", old.tweaks)), new.profiles.list())
         assertEquals(old.auto.rules.value.copy(enabled = false), new.auto.rules.value)
         assertEquals(old.look.state.value, new.look.state.value)
@@ -94,11 +97,12 @@ class SettingsBackupTest {
         val new = Phone("unsafe")
         val raw = """{"format":"craftforge-backup","version":1,"device":"alpha","tweaks":{"saved_swappiness":"1; reboot","run_on_boot":"true"},
             "profiles":[{"name":"x","tweaks":{"saved_a":"${'$'}(id)"}},5],"battery":{"charge":5,"heat":900},
-            "rules":{"enabled":true,"charging":"profile:none","apps":{"a b;c":"stock"}}}"""
+            "rates":{"enabled":true,"apps":{"a;b":60,"x.y":0}},"rules":{"enabled":true,"charging":"profile:none","apps":{"a b;c":"stock"}}}"""
         val restored = new.backup.restore(raw, "З копії")!!
         assertNull(restored.tweaksProfile)
         assertTrue(new.profiles.list().isEmpty())
         assertEquals(AlertLimits(), BatteryHistoryService.limits(BatteryHistoryService.prefs(app)))
+        assertEquals(RateRules(), new.rates.rules.value)
         assertFalse(new.auto.rules.value.isAny)
         assertFalse(new.auto.rules.value.enabled)
     }

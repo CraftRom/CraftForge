@@ -40,7 +40,7 @@ enum class TweaksRoute(val needsRoot: Boolean = true, val isSystem: Boolean = fa
     MEASURE(needsRoot = false), BATTERY(needsRoot = false),
     SYSTEM(needsRoot = false, isSystem = true), ACCESS(isSystem = true), HIDDEN(needsRoot = false, isSystem = true),
     HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true),
-    REFRESH_RATE(needsRoot = false, isSystem = true), BOOT_LOG(needsRoot = false, isSystem = true)
+    APP_POWER(needsRoot = false, isSystem = true), REFRESH_RATE(needsRoot = false, isSystem = true), BOOT_LOG(needsRoot = false, isSystem = true)
 }
 
 private val NO_REVERTS = MutableStateFlow(0)
@@ -80,6 +80,7 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.MEASURE -> MeasureScreen(onBack)
             TweaksRoute.BATTERY -> BatteryHistoryScreen(onBack)
             TweaksRoute.ACCESS -> AccessScreen(isRooted, onBack)
+            TweaksRoute.APP_POWER -> AppPowerScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.REFRESH_RATE -> RefreshRateScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.BOOT_LOG -> BootLogScreen(onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.APPS -> SystemAppsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)

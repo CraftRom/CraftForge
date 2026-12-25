@@ -81,6 +81,11 @@ class BatteryHistoryService : Service() {
         val running: StateFlow<Boolean> = _running.asStateFlow()
         val isRunning: Boolean get() = _running.value
 
+        private val _limitRejected = MutableStateFlow(false)
+
+        /** Ядро не прийняло обмеження заряду. */
+        val limitRejected: StateFlow<Boolean> = _limitRejected.asStateFlow()
+
         internal fun prefs(context: Context): SharedPreferences = context.getSharedPreferences("BatteryHistory", Context.MODE_PRIVATE)
 
         /**
@@ -237,7 +242,7 @@ class BatteryHistoryService : Service() {
                 askedAt = now
                 if (!RootManager.hasRoot()) return@collect
                 val ok = if (percent > 0) limiter.update(level, percent) else limiter.release()
-                if (!ok) Log.w(TAG, "The kernel rejected the charge limit")
+                _limitRejected.value = percent > 0 && !ok
             }
     }
 
@@ -326,6 +331,7 @@ class BatteryHistoryService : Service() {
         synchronized(this) { isDestroyed = true }
         isAlive = false
         _running.value = false
+        _limitRejected.value = false
         scope.cancel()
         notifications.cancel(NOTIFICATION_ID)
         val app = applicationContext

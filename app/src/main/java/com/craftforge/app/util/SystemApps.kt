@@ -103,6 +103,12 @@ class SystemApps(context: Context) {
         return result.out.lineSequence().firstOrNull { it.isNotBlank() }?.take(200) ?: result.err.ifBlank { "code ${result.code}" }
     }
 
+    /** Ті з [names], без яких телефон не працює як слід. */
+    internal fun protectedAmong(names: List<String>): Set<String> {
+        val required = requiredNow()
+        return names.filterTo(mutableSetOf()) { name -> info(name)?.let { isProtected(it, required) } == true }
+    }
+
     private fun installed(): List<ApplicationInfo> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packages.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(FLAGS.toLong()))

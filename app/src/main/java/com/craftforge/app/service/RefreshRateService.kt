@@ -55,9 +55,14 @@ class RefreshRateService : Service() {
             val rates = RefreshRates.get(context)
             rates.setRules(rules)
             if (rules.isActive) return isAlive || send(context) { context.startForegroundService(it) }
+            refresh(context)
+            return true
+        }
+
+        /** Правила вимкнено деінде: служба побачить це й зупиниться. */
+        fun refresh(context: Context) {
             // Команда, а не stopService: інакше система завершить застосунок, якщо сповіщення ще не показано.
             if (isAlive) send(context) { context.startService(it) }
-            return true
         }
 
         /** Повертає службу після завантаження, оновлення чи зупинки системою. @return false, якщо система відмовила. */
