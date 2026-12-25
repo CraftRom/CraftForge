@@ -6,10 +6,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.craftforge.app.util.Advice
+import com.craftforge.app.util.Recommendation
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +29,40 @@ class TweakWriterTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `recommendations write off main and report success on main`() {
+        checkRecommendations(listOf(Advice.WATERMARK), null)
+    }
+
+    @Test
+    fun `recommendations finish the batch and report the first error on main`() {
+        checkRecommendations(listOf(Advice.WATERMARK, Advice.DIRTY_RATIO, Advice.DIRTY_BACKGROUND), Advice.DIRTY_RATIO)
+    }
+
+    private fun checkRecommendations(advice: List<Advice>, rejected: Advice?) {
+        val writes = mutableListOf<Pair<Advice, Boolean>>()
+        val result = CompletableDeferred<Pair<Advice, String>?>()
+        val onMain = CompletableDeferred<Boolean>()
+        compose.runOnUiThread {
+            applyRecommendations(advice.map { Recommendation(it, "1", "10") }, { item ->
+                writes += item.advice to (Looper.myLooper() == Looper.getMainLooper())
+                if (item.advice == rejected) RootManager.CmdResult(1, "", "denied")
+                else if (item.advice == Advice.DIRTY_BACKGROUND) RootManager.CmdResult(1, "", "another error")
+                else RootManager.CmdResult(0, "", "")
+            }) { failure ->
+                onMain.complete(Looper.myLooper() == Looper.getMainLooper())
+                result.complete(failure)
+            }
+        }
+        compose.waitUntil(5_000) { compose.waitForIdle(); result.isCompleted }
+        assertEquals(advice, writes.map { it.first })
+        assertFalse(writes.any { it.second })
+        runBlocking {
+            assertEquals(rejected?.let { it to "denied" }, result.await())
+            assertTrue("Toast must be created on the main looper", onMain.await())
+        }
+    }
 
     @Test
     fun `value is saved even when the screen is closed during the write`() {
