@@ -284,7 +284,8 @@ class TweakTrial internal constructor(
         /** Те, від чого телефон може зависнути. Пам'ять, черги диска й мережа такого не спричиняють. */
         private val RISKY = listOf(
             "/sys/devices/system/cpu/", "/proc/sys/kernel/", "/proc/sys/walt/", "/sys/module/",
-            "/sys/class/kgsl/", "/sys/class/devfreq/", "/sys/class/misc/mali0/", "/sys/kernel/gpu/", "/sys/kernel/ged/"
+            "/sys/class/kgsl/", "/sys/class/devfreq/", "/sys/class/misc/mali0/", "/sys/kernel/gpu/", "/sys/kernel/ged/",
+            "/dev/cpuset/", "/dev/cpuctl/"
         )
 
         @Volatile

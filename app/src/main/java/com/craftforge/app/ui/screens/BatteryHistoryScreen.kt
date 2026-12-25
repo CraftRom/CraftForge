@@ -52,6 +52,7 @@ import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
+import com.craftforge.app.util.ChargeLimiter
 import com.craftforge.app.util.Drain
 import com.craftforge.app.util.ProfileDrain
 import com.craftforge.app.util.RootManager
@@ -62,6 +63,7 @@ import kotlinx.coroutines.withContext
 
 private const val REFRESH_MS = 60_000L
 private val CHARGE_LEVELS = listOf(70, 80, 85, 90, 95, 100)
+private val LIMIT_LEVELS = listOf(60, 70, 75, 80, 85, 90)
 private val HEAT_LEVELS = listOf(38, 40, 42, 45, 48)
 
 /** Прочитане разом: інакше графік на мить показав би старі дані в новому проміжку. */
@@ -88,6 +90,9 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     val isRooted by produceState(RootManager.rootState) { value = withContext(Dispatchers.IO) { RootManager.hasRoot() } }
     val alertPrefs = remember { BatteryHistoryService.prefs(app) }
     val limits by rememberFromPrefs(alertPrefs) { BatteryHistoryService.limits(alertPrefs) }
+    val chargeLimit by rememberFromPrefs(alertPrefs) { BatteryHistoryService.chargeLimit(alertPrefs) }
+    var canLimit by remember { mutableStateOf(false) }
+    LaunchedEffect(isRooted) { if (isRooted == true) canLimit = withContext(Dispatchers.IO) { ChargeLimiter.get(app).isSupported() } }
     var period by remember { mutableStateOf<BatteryPeriod?>(null) }
     val periodMs = if (isWeek) BatteryHistory.KEEP_MS else BatteryHistory.DAY_MS
 
@@ -132,7 +137,14 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                         }
                     }
                 )
-                if (isRecording || limits.isAny) BackgroundLimitRow(isRooted == true, styles)
+                if (isRecording || limits.isAny || chargeLimit > 0) BackgroundLimitRow(isRooted == true, styles)
+            }
+            if (canLimit) {
+                StyledBlockCard(title = "", styles = styles) {
+                    AlertRow(R.string.charge_limit, R.string.charge_limit_text, chargeLimit, LIMIT_LEVELS, "%", styles) {
+                        if (!BatteryHistoryService.setChargeLimit(app, it)) Toast.makeText(app, R.string.start_failed_title, Toast.LENGTH_LONG).show()
+                    }
+                }
             }
             StyledBlockCard(title = stringResource(R.string.battery_alerts), styles = styles) {
                 fun set(new: AlertLimits) {

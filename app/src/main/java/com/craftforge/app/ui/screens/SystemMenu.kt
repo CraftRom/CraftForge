@@ -40,6 +40,15 @@ internal fun SystemMenu(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
                 SettingsNavigationRow(stringResource(R.string.apps_title), stringResource(R.string.apps_subtitle), styles, AppIcons.Apps) {
                     onNavigate(TweaksRoute.APPS)
                 }
+                SettingsDivider(styles)
+                SettingsNavigationRow(stringResource(R.string.rate_title), stringResource(R.string.rate_subtitle), styles, AppIcons.RefreshRate) {
+                    onNavigate(TweaksRoute.REFRESH_RATE)
+                }
+            }
+            StyledBlockCard(title = stringResource(R.string.boot_section), styles = styles) {
+                SettingsNavigationRow(stringResource(R.string.boot_title), stringResource(R.string.boot_subtitle), styles, AppIcons.Crash) {
+                    onNavigate(TweaksRoute.BOOT_LOG)
+                }
             }
         }
     }

@@ -136,4 +136,15 @@ class NavigationTest {
         assertEquals(SEARCH_ROUTE, route)
         compose.onNodeWithText("Алгоритм ZRAM").assertExists()
     }
+
+    @Test
+    fun `refresh rate and kernel log open without root`() {
+        open("Приховані налаштування, застосунки, root і Shizuku")
+        open("Частота екрана для застосунків")
+        assertEquals(TweaksRoute.REFRESH_RATE.path, route)
+        tapBack()
+        open("Перезавантаження та журнал ядра")
+        assertEquals(TweaksRoute.BOOT_LOG.path, route)
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Останній запуск")).fetchSemanticsNodes().isNotEmpty() }
+    }
 }

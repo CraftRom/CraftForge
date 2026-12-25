@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.BatteryManager
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
@@ -21,10 +22,12 @@ import com.craftforge.app.util.BatteryAlerts
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatteryNow
 import com.craftforge.app.util.BatterySample
+import com.craftforge.app.util.ChargeLimiter
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.DeviceState
 import com.craftforge.app.util.DeviceStateWatcher
 import com.craftforge.app.util.KernelOperationNotifier
+import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
 import com.craftforge.app.widget.StatusWidget
@@ -35,12 +38,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -61,6 +67,8 @@ class BatteryHistoryService : Service() {
         private const val KEY_ENABLED = "enabled"
         private const val KEY_CHARGE = "alert_charge"
         private const val KEY_HEAT = "alert_heat"
+        private const val KEY_LIMIT = "charge_limit"
+        private const val ROOT_RETRY_MS = 300_000L
         internal const val ACTION_STOP = "com.craftforge.app.STOP_BATTERY_HISTORY"
 
         /** Служба працює, хоча б лише заради сповіщень. */
@@ -87,12 +95,22 @@ class BatteryHistoryService : Service() {
 
         fun limits(prefs: SharedPreferences) = AlertLimits(prefs.getInt(KEY_CHARGE, 0), prefs.getInt(KEY_HEAT, 0))
 
-        private fun isNeeded(context: Context) = isEnabled(context) || limits(prefs(context)).isAny
+        private fun isNeeded(context: Context) = isEnabled(context) || limits(prefs(context)).isAny || chargeLimit(prefs(context)) > 0
 
         /** @return false, якщо система не дала запустити службу. */
         fun setLimits(context: Context, limits: AlertLimits): Boolean {
             prefs(context).edit { putInt(KEY_CHARGE, limits.chargePercent).putInt(KEY_HEAT, limits.temperatureC) }
             if (limits.isAny) return send(context) { context.startForegroundService(it) }
+            refresh(context)
+            return true
+        }
+
+        /** 0 — без обмеження. */
+        fun chargeLimit(prefs: SharedPreferences): Int = prefs.getInt(KEY_LIMIT, 0)
+
+        fun setChargeLimit(context: Context, percent: Int): Boolean {
+            prefs(context).edit { putInt(KEY_LIMIT, percent) }
+            if (percent > 0) return send(context) { context.startForegroundService(it) }
             refresh(context)
             return true
         }
@@ -117,6 +135,12 @@ class BatteryHistoryService : Service() {
 
         /** Повертає службу після завантаження, оновлення чи зупинки системою. @return false, якщо система відмовила. */
         fun restore(context: Context): Boolean = isAlive || !isNeeded(context) || send(context) { context.startForegroundService(it) }
+
+        /** Без служби нікому ввімкнути заряджання знову. */
+        private fun releaseCharge(context: Context) {
+            val limiter = ChargeLimiter.get(context)
+            if (limiter.isActive && !isAlive) limiter.release()
+        }
 
         private fun send(context: Context, action: (Intent) -> Unit): Boolean =
             runCatching { action(Intent(context, BatteryHistoryService::class.java)) }
@@ -153,7 +177,7 @@ class BatteryHistoryService : Service() {
             return START_NOT_STICKY
         }
         // Кнопка в сповіщенні приходить сюди напряму.
-        if (intent?.action == ACTION_STOP) prefs(this).edit { putBoolean(KEY_ENABLED, false).remove(KEY_CHARGE).remove(KEY_HEAT) }
+        if (intent?.action == ACTION_STOP) prefs(this).edit { putBoolean(KEY_ENABLED, false).remove(KEY_CHARGE).remove(KEY_HEAT).remove(KEY_LIMIT) }
         // Вимкнути могли й раніше, ніж служба встигла запуститися.
         if (!isNeeded(this)) {
             stopSelf()
@@ -171,6 +195,7 @@ class BatteryHistoryService : Service() {
             try {
                 coroutineScope {
                     launch { record() }
+                    launch { limitCharge() }
                     watchBattery()
                 }
             } catch (e: CancellationException) {
@@ -189,6 +214,31 @@ class BatteryHistoryService : Service() {
             alerts.check(now, limits(prefs)).forEach { KernelOperationNotifier.showBatteryAlert(this, it, now) }
             StatusWidget.update(this, now)
         }
+    }
+
+    private suspend fun limitCharge() {
+        val prefs = prefs(this)
+        val limiter = ChargeLimiter.get(this)
+        var askedAt = 0L
+        val limit = callbackFlow {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(chargeLimit(prefs)) }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            send(chargeLimit(prefs))
+            awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }.conflate()
+        combine(BatteryNow.watch(this).map { it.percent to it.isPlugged }, limit) { battery, percent -> battery to percent }
+            .distinctUntilChanged()
+            .collect { (battery, percent) ->
+                val level = battery.first ?: return@collect
+                if (percent == 0 && !limiter.isActive) return@collect
+                // Без root питаємо зрідка: менеджер може щоразу показувати запит.
+                val now = SystemClock.elapsedRealtime()
+                if (RootManager.rootState != true && askedAt != 0L && now - askedAt < ROOT_RETRY_MS) return@collect
+                askedAt = now
+                if (!RootManager.hasRoot()) return@collect
+                val ok = if (percent > 0) limiter.update(level, percent) else limiter.release()
+                if (!ok) Log.w(TAG, "The kernel rejected the charge limit")
+            }
     }
 
     /** Пишемо лише зміни, про які система повідомляє сама, тож зайвої витрати це не додає. */
@@ -278,5 +328,7 @@ class BatteryHistoryService : Service() {
         _running.value = false
         scope.cancel()
         notifications.cancel(NOTIFICATION_ID)
+        val app = applicationContext
+        if (RootManager.rootState == true) CoroutineScope(Dispatchers.IO).launch { releaseCharge(app) }
     }
 }

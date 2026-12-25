@@ -25,6 +25,8 @@ object AppIcons {
     val Profiles = icon("Profiles", "M6 10h12a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-6a2 2 0 0 1 2 -2zM7 7h10 M9 4h6")
     val AutoProfiles = icon("AutoProfiles", "M4 12a8 8 0 0 1 14-5.3 M18 3v4h-4 M20 12a8 8 0 0 1-14 5.3 M6 21v-4h4 M12.5 9l-2 3h3l-2 3")
     val Cpu = icon("Cpu", "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM11 10h2a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1zM9 3v3 M15 3v3 M9 18v3 M15 18v3 M3 9h3 M3 15h3 M18 9h3 M18 15h3")
+    val Tasks = icon("Tasks", "M4 6h16 M4 12h11 M4 18h6")
+    val RefreshRate = icon("RefreshRate", "M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1 -1.5 1.5h-16a1.5 1.5 0 0 1 -1.5 -1.5v-9a1.5 1.5 0 0 1 1.5 -1.5z M9 20.5h6 M6.5 11h2.5l1.5-3 3 6 1.5-3h2.5")
     val Gpu = icon("Gpu", "M5 6h14a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2zM12.5 11.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0zM7 10v3 M7 17v3 M11 17v3")
     val Storage = icon("Storage", "M5 6a7 3 0 1 0 14 0a7 3 0 1 0-14 0z M5 6v12a7 3 0 0 0 14 0v-12 M5 12a7 3 0 0 0 14 0")
     val Network = icon("Network", "M8 19v-14 M4.5 8.5l3.5-3.5 3.5 3.5 M16 5v14 M12.5 15.5l3.5 3.5 3.5-3.5")

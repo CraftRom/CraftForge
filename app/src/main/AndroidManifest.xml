@@ -258,6 +258,15 @@
         </service>
 
         <service
+            android:name=".service.RefreshRateService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Changes the screen refresh rate for the apps the user chose while they are on the screen." />
+        </service>
+
+        <service
             android:name=".service.ProfileTileService"
             android:exported="true"
             android:icon="@drawable/ic_tile"

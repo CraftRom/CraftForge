@@ -9,6 +9,8 @@
         <exclude domain="sharedpref" path="AutoProfiles.xml" />
         <exclude domain="file" path="tweak-trial" />
         <exclude domain="sharedpref" path="SystemApps.xml" />
+        <exclude domain="sharedpref" path="RefreshRates.xml" />
+        <exclude domain="file" path="charge-limit" />
         <exclude domain="sharedpref" path="CrashLog.xml" />
         <exclude domain="file" path="crashes" />
         <exclude domain="file" path="measurements.json" />
@@ -22,6 +24,8 @@
         <exclude domain="sharedpref" path="AutoProfiles.xml" />
         <exclude domain="file" path="tweak-trial" />
         <exclude domain="sharedpref" path="SystemApps.xml" />
+        <exclude domain="sharedpref" path="RefreshRates.xml" />
+        <exclude domain="file" path="charge-limit" />
         <exclude domain="sharedpref" path="CrashLog.xml" />
         <exclude domain="file" path="crashes" />
         <exclude domain="file" path="measurements.json" />

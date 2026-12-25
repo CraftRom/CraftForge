@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.craftforge.app.service.BatteryHistoryService
+import com.craftforge.app.service.RefreshRateService
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.navigation.CraftForgeApp
 import com.craftforge.app.ui.theme.AppearanceStore
@@ -81,6 +82,8 @@ class MainActivity : ComponentActivity() {
         val isNeeded = TweaksService.isWanted(this) || AutoProfiles.get(this).active.value != null
         if (isNeeded && !TweaksService.isRunning) TweaksService.start(this)
         BatteryHistoryService.restore(this)
+        RefreshRateService.restore(this)
+        lifecycleScope.launch(Dispatchers.IO) { RefreshRateService.cleanUp(applicationContext) }
         lifecycleScope.launch(Dispatchers.Default) { StatusWidget.update(applicationContext) }
     }
 
