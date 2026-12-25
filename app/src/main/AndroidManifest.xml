@@ -296,7 +296,7 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <!-- Лише звіт діагностики, і лише тому застосунку, який обрав користувач. -->
+        <!-- Лише звіт діагностики для обраного користувачем застосунку й файл оновлення для системного вікна встановлення. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

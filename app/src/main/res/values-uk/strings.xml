@@ -629,6 +629,7 @@
     <string name="update_page">Відкрити на GitHub</string>
     <string name="update_downloading">Завантаження: %1$d%%</string>
     <string name="update_installing">Встановлення. Якщо система запитає, підтвердьте оновлення.</string>
+    <string name="update_open_installer">Відкрити вікно встановлення</string>
     <string name="update_unsupported">Це збірка для розробки. Оновити її з випусків не можна.</string>
     <string name="update_allow_install">Дозвольте CraftForge встановлювати застосунки й натисніть кнопку ще раз.</string>
     <string name="update_more">Додатково</string>

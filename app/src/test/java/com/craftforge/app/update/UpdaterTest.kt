@@ -1,6 +1,8 @@
 package com.craftforge.app.update
 
+import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import com.sun.net.httpserver.HttpServer
@@ -13,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -48,6 +51,13 @@ class UpdaterTest {
     }
     private val base = "http://127.0.0.1:${server.address.port}"
     private val updater = Updater(RuntimeEnvironment.getApplication(), "$base/api", "$base/files/")
+
+    /** FileProvider пам'ятає теки застосунку, а в кожного тесту вони свої. */
+    @Before
+    fun forgetFolders() {
+        val cache = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        (cache.get(null) as MutableMap<*, *>).clear()
+    }
 
     @After
     fun tearDown() = server.stop(0)
@@ -182,5 +192,65 @@ class UpdaterTest {
         assertEquals(UpdateProblem.NETWORK, state.problem)
         val folder = java.io.File(RuntimeEnvironment.getApplication().cacheDir, "updates")
         assertTrue(folder.listFiles().orEmpty().none { it.extension == "part" })
+    }
+
+    private val app = RuntimeEnvironment.getApplication()
+    private fun file() = java.io.File(app.cacheDir, "updates/test.apk").apply { parentFile!!.mkdirs(); writeBytes(apk) }
+    private fun opened() = shadowOf(app).nextStartedActivity
+    private fun started(isXiaomi: Boolean, isVisible: Boolean = true) = Updater(app, "$base/api", "$base/files/", needsInstaller = { isXiaomi }).also {
+        it.setVisible(isVisible)
+        runBlocking { it.startInstall(file()) }
+    }
+    private fun sessionId() = app.packageManager.packageInstaller.mySessions.single().sessionId
+
+    @Test
+    fun `hyperos gets the system installer window`() {
+        val updater = started(isXiaomi = true)
+        val window = opened()
+        assertEquals(Intent.ACTION_VIEW, window.action)
+        assertEquals("application/vnd.android.package-archive", window.type)
+        assertTrue(window.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertArrayEquals(apk, app.contentResolver.openInputStream(window.data!!)!!.use { it.readBytes() })
+        assertEquals(UpdateStep.INSTALLING, updater.state.value.step)
+        // Вікно закрили без відповіді: його можна відкрити ще раз.
+        updater.openInstaller()
+        assertEquals(Intent.ACTION_VIEW, opened().action)
+    }
+
+    @Test
+    fun `window waits until the app is on screen`() {
+        val updater = started(isXiaomi = true, isVisible = false)
+        assertNull(opened())
+        updater.setVisible(true)
+        assertEquals(Intent.ACTION_VIEW, opened().action)
+        updater.setVisible(false)
+        updater.setVisible(true)
+        assertNull(opened())
+
+        val cancelled = started(isXiaomi = true, isVisible = false)
+        cancelled.cancel()
+        cancelled.setVisible(true)
+        assertNull(opened())
+    }
+
+    @Test
+    fun `failed session falls back to the installer, a refusal does not`() {
+        val confirm = Intent("confirm")
+        val refused = started(isXiaomi = false)
+        val first = sessionId()
+        refused.onSessionResult(first, PackageInstaller.STATUS_PENDING_USER_ACTION, null, confirm)
+        assertEquals("confirm", opened().action)
+        refused.onSessionResult(first, PackageInstaller.STATUS_FAILURE_ABORTED, "User rejected", null)
+        assertNull(opened())
+        assertEquals(UpdateStep.NONE, refused.state.value.step)
+
+        // Система відмовила, нічого не спитавши.
+        val blocked = started(isXiaomi = false)
+        val second = sessionId()
+        blocked.onSessionResult(second, PackageInstaller.STATUS_FAILURE_ABORTED, "User rejected permissions", null)
+        assertEquals(Intent.ACTION_VIEW, opened().action)
+        assertEquals(UpdateStep.INSTALLING, blocked.state.value.step)
+        blocked.onSessionResult(second, PackageInstaller.STATUS_FAILURE, null, null)
+        assertNull(opened())
     }
 }

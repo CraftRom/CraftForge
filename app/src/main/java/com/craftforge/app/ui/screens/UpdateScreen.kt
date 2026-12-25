@@ -95,6 +95,7 @@ fun UpdateScreen(onBack: () -> Unit) {
                 state, styles,
                 onCheck = { updater.check() },
                 onCancel = updater::cancel,
+                onOpenInstaller = { updater.openInstaller() },
                 onInstall = { release ->
                     if (updater.canInstall()) updater.downloadAndInstall(release) else askToInstall(context)
                 }
@@ -137,6 +138,7 @@ internal fun UpdateCards(
     isSupported: Boolean = Updater.isSupported,
     onCheck: () -> Unit = {},
     onCancel: () -> Unit = {},
+    onOpenInstaller: () -> Unit = {},
     onInstall: (Release) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -194,7 +196,7 @@ internal fun UpdateCards(
                 "${release.publishedAt} · ${Formatter.formatShortFileSize(context, release.size)}",
                 release.versionCode.toString(), true, styles
             )
-            InstallControls(state, release, isSupported, styles, onCancel, onInstall)
+            InstallControls(state, release, isSupported, styles, onCancel, onOpenInstaller, onInstall)
         }
         newer.forEach { Notes(stringResource(R.string.update_whats_new, it.tag), it, styles) }
     }
@@ -205,7 +207,8 @@ internal fun UpdateCards(
 
 @Composable
 private fun InstallControls(
-    state: UpdateState, release: Release, isSupported: Boolean, styles: InfoCardStyles, onCancel: () -> Unit, onInstall: (Release) -> Unit
+    state: UpdateState, release: Release, isSupported: Boolean, styles: InfoCardStyles,
+    onCancel: () -> Unit, onOpenInstaller: () -> Unit, onInstall: (Release) -> Unit
 ) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -225,7 +228,10 @@ private fun InstallControls(
             UpdateStep.INSTALLING -> {
                 Text(stringResource(R.string.update_installing), style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                OutlinedButton(onCancel) { Text(stringResource(R.string.common_cancel)) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onOpenInstaller) { Text(stringResource(R.string.update_open_installer)) }
+                    OutlinedButton(onCancel) { Text(stringResource(R.string.common_cancel)) }
+                }
             }
         }
     }
