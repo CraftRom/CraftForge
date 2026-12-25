@@ -239,8 +239,15 @@ class AutoProfilesTest {
         val battery = Intent(Intent.ACTION_BATTERY_CHANGED)
             .putExtra(BatteryManager.EXTRA_LEVEL, 30).putExtra(BatteryManager.EXTRA_SCALE, 200).putExtra(BatteryManager.EXTRA_PLUGGED, 1)
         // Останній стан батареї система віддає одразу під час реєстрації приймача.
+        var registrations = 0
+        var releases = 0
         val context = object : ContextWrapper(app) {
+            override fun unregisterReceiver(receiver: BroadcastReceiver) {
+                releases++
+                super.unregisterReceiver(receiver)
+            }
             override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter, permission: String?, scheduler: Handler?, flags: Int): Intent {
+                registrations++
                 super.registerReceiver(receiver, filter, permission, scheduler, flags)
                 return battery
             }
@@ -248,6 +255,8 @@ class AutoProfilesTest {
         shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
         val state = withTimeout(10_000) { DeviceStateWatcher(context, auto.rules).states().first() }
         assertEquals(DeviceState(isScreenOn = false, isCharging = true, batteryPercent = 15), state)
+        assertEquals(1, registrations)
+        assertEquals(1, releases)
     }
 
     @Test

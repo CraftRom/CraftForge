@@ -15,7 +15,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,27 +37,27 @@ class DeviceStateWatcher(
 ) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun states(): Flow<DeviceState> {
-        val power = powerStates()
+    fun states(): Flow<DeviceState> = channelFlow {
+        // Обидві гілки мають отримувати події з одного приймача, особливо ACTION_SCREEN_OFF.
+        val power = powerStates().shareIn(this, SharingStarted.Eagerly, replay = 1)
         val needsApp = combine(rules, power) { rules, state -> rules.enabled && rules.apps.isNotEmpty() && state.isScreenOn }
         val app = needsApp.distinctUntilChanged()
             // Порожній потік лишає останнє значення: після вмикання екрана профіль не блимає.
             .flatMapLatest { if (it) ForegroundApp(context).watch() else emptyFlow() }
             .onStart { emit(null) }
-        return combine(power, app.distinctUntilChanged()) { state, name -> state.copy(app = name) }.distinctUntilChanged()
+        combine(power, app.distinctUntilChanged()) { state, name -> state.copy(app = name) }
+            .distinctUntilChanged().collect { send(it) }
     }
 
     fun powerStates(): Flow<DeviceState> = callbackFlow {
         val power = context.getSystemService(PowerManager::class.java)
         var battery: Intent? = null
         fun send() {
-            val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
             trySend(
                 DeviceState(
                     isScreenOn = power.isInteractive,
                     isCharging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
-                    batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null
+                    batteryPercent = battery?.levelPercent()
                 )
             )
         }

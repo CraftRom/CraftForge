@@ -2,6 +2,7 @@ package com.craftforge.app.service
 
 import android.content.Intent
 import android.provider.Settings
+import com.craftforge.app.R
 import com.craftforge.app.receiver.BootReceiver
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -17,6 +18,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class TweaksServiceTest {
+
+    @Test
+    @Config(qualifiers = "uk")
+    fun `notifications distinguish failed writes and use Ukrainian quantities`() {
+        val app = RuntimeEnvironment.getApplication()
+        val result = app.getString(R.string.service_notification_active_mixed, 0, 2)
+        assertFalse(result.contains("активні"))
+        assertTrue(result.contains("Невдалих: 2"))
+        fun rollback(count: Int) = app.resources.getQuantityString(R.plurals.trial_reverted_partly, count, count)
+        assertTrue(rollback(1).contains("відновиться 1 значення"))
+        assertTrue(rollback(3).contains("відновляться 3 значення"))
+        assertTrue(rollback(11).contains("відновиться 11 значень"))
+    }
 
     @Test
     fun `running flag follows the service`() {

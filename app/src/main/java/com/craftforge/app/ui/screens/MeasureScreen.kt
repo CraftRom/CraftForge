@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.screens
 
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -62,6 +63,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,7 +94,7 @@ private fun Metric.format(value: Double): String {
 @Composable
 fun MeasureScreen(onBack: () -> Unit) {
     val styles = infoCardStyles()
-    val app = LocalContext.current.applicationContext
+    val app = LocalContext.current.applicationContext as Application
     val model = viewModel { MeasureModel(app) }
     val all = model.all
     val isRunning = model.isRunning
@@ -150,7 +152,7 @@ fun MeasureScreen(onBack: () -> Unit) {
 
 /** Живе, доки екран відкрито: поворот вимірювання не перериває, а вихід припиняє навантаження. */
 internal class MeasureModel(
-    private val app: Context,
+    private val app: Application,
     private val store: Measurements = Measurements.open(app),
     private val measure: suspend (Context, (Float) -> Unit) -> Measurement? = ::measure
 ) : ViewModel() {
@@ -168,7 +170,7 @@ internal class MeasureModel(
     fun start() {
         if (isRunning) return
         progress = 0f
-        job = viewModelScope.launch {
+        val measurement = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val done = measure(app) { progress = it }
                 if (done == null) toast(app, R.string.measure_changed) else all = withContext(Dispatchers.IO) { store.add(done) }
@@ -182,6 +184,8 @@ internal class MeasureModel(
                 job = null
             }
         }
+        job = measurement
+        measurement.start()
     }
 
     fun stop() { job?.cancel() }
@@ -205,7 +209,7 @@ private suspend fun measure(context: Context, onProgress: (Float) -> Unit): Meas
         timeMs = System.currentTimeMillis(),
         profile = TweakProfiles.open(context).activeRef(prefs, AutoProfiles.get(context)),
         tweakCount = before.size,
-        temperatureC = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)?.takeIf { it != 0 }?.let { it / 10f },
+        temperatureC = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }?.let { it / 10f },
         isCharging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
         readings = readings
     )

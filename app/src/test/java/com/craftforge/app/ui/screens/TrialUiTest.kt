@@ -2,12 +2,19 @@ package com.craftforge.app.ui.screens
 
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.ui.components.TrialBanner
 import com.craftforge.app.ui.theme.DeviceTheme
@@ -18,6 +25,7 @@ import com.craftforge.app.util.FeatureGroup
 import com.craftforge.app.util.Support
 import com.craftforge.app.util.TweakTrial
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +38,23 @@ class TrialUiTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `narrow window keeps both actions below the question at large font size`() {
+        val pending = TweakTrial.Pending("compact", SystemClock.elapsedRealtime(), 15_000)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                DeviceTheme {
+                    Box(Modifier.width(320.dp)) { TrialBanner(pending, {}, {}) }
+                }
+            }
+        }
+        val question = compose.onNodeWithText("Залишити зміни?").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (action in listOf("Залишити", "Скасувати")) {
+            val bounds = compose.onNodeWithText(action).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(bounds.top >= question.bottom)
+        }
+    }
 
     @Test
     fun `banner passes the answer`() {

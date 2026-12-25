@@ -34,7 +34,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
     private val networkMonitor = NetworkMonitor(appContext)
     private var provider = DeviceInfoProvider(appContext, networkMonitor)
-    private var loadedLanguages: String? = null
+    private var loadedLanguages = appContext.resources.configuration.locales.toLanguageTags()
     private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 2_200L else 1_200L
 
     val live = mutableStateOf(LiveStats())
@@ -65,11 +65,16 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             while (isActive) {
                 val loopStartedAt = SystemClock.elapsedRealtime()
                 runCatching {
-                    val dynamic = provider.getDynamicDeviceInfo()
+                    refreshProviderIfNeeded()
+                    if (!detailed) {
+                        live.value = provider.homeStats(live.value)
+                        return@runCatching
+                    }
+                    val storage = provider.getStorageBytes()
+                    val dynamic = provider.getDynamicDeviceInfo(storage)
                     // Графіки не чекають на незмінні дані: перше їх збирання триває помітно довше.
-                    live.value = live.value.next(dynamic, provider.getStorageBytes(), staticInfoCache?.cpuMaxFrequencies.orEmpty())
-                    if (!detailed) return@runCatching
-                    refreshStaticInfoIfNeeded()
+                    live.value = live.value.next(dynamic, storage, staticInfoCache?.cpuMaxFrequencies.orEmpty())
+                    refreshStaticInfoIfNeeded(storage)
                     staticInfoCache?.let { updateDynamicData(it, dynamic) }
                 }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
                 val spent = SystemClock.elapsedRealtime() - loopStartedAt
@@ -80,18 +85,20 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         }
     }
 
-    /** Незмінні дані збираємо один раз, а наново — після зміни мови або коли стало відомо про root. */
-    private fun refreshStaticInfoIfNeeded() {
+    private fun refreshProviderIfNeeded() {
         val languages = appContext.resources.configuration.locales.toLanguageTags()
-        if (staticInfoCache == null || languages != loadedLanguages || provider.rootState != RootManager.rootState) {
-            runCatching {
-                provider = DeviceInfoProvider(appContext, networkMonitor)
-                val staticInfo = provider.getStaticDeviceInfo()
-                initializeStaticData(staticInfo)
-                staticInfoCache = staticInfo
-                loadedLanguages = languages
-            }.onFailure { Log.e(TAG, "Unable to read device info", it) }
+        if (languages != loadedLanguages || provider.rootState != RootManager.rootState) {
+            provider = DeviceInfoProvider(appContext, networkMonitor)
+            loadedLanguages = languages
+            staticInfoCache = null
         }
+    }
+
+    private fun refreshStaticInfoIfNeeded(storage: Pair<Long, Long>) {
+        if (staticInfoCache != null) return
+        val info = provider.getStaticDeviceInfo(storage)
+        initializeStaticData(info)
+        staticInfoCache = info
     }
 
     private fun initializeStaticData(info: StaticDeviceInfo) {
@@ -170,7 +177,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             dynamic.batteryPowerWatts > 0.0 -> "${"%.1f".format(dynamic.batteryPowerWatts)} W"
             else -> str(R.string.common_unknown)
         }
-        val cycleText = dynamic.batteryCycleCount.takeIf { it > 0 }?.toString() ?: str(R.string.common_unknown_or_unsupported)
+        val cycleText = dynamic.batteryCycleCount.takeIf { it >= 0 }?.toString() ?: str(R.string.common_unknown_or_unsupported)
         val timeRemainingText = formatChargeTime(dynamic.chargeTimeRemainingMs)
         val uptimeFormat = formatDuration(dynamic.systemUptimeMs)
 
@@ -186,7 +193,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_cpu_arch, static.cpuArchitecture),
                 item(R.string.info_cpu_cores, static.cpuCoreCount.toString()),
                 item(R.string.info_core_models, static.cpuCores),
-                item(R.string.info_max_freqs, static.cpuMaxFrequencies.joinToString(", ") { "$it MHz" }.ifEmpty { str(R.string.common_unknown) })
+                item(R.string.info_max_freqs, static.cpuMaxFrequencies.joinToString(", ") { if (it > 0) "$it MHz" else "—" }.ifEmpty { str(R.string.common_unknown) })
             ),
             section(
                 R.string.info_sec_live_cpu,
@@ -231,7 +238,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_display,
                 item(R.string.info_resolution, static.displayResolution),
-                item(R.string.info_refresh_rate, "${dynamic.displayRefreshRate} Hz"),
+                item(R.string.info_refresh_rate, dynamic.displayRefreshRate.takeIf { it > 0 }?.let { "$it Hz" } ?: str(R.string.common_unknown)),
                 item(R.string.info_density, "${static.displayDensityDpi} DPI"),
                 item(R.string.info_hdr, yesNo(static.isHdrSupported)),
                 item(R.string.info_wcg, yesNo(static.isWideColorGamutSupported, R.string.common_supported, R.string.value_wcg_standard)),
@@ -251,7 +258,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_telephony,
                 item(R.string.info_sim, yesNo(static.simSupported)),
-                item(R.string.info_sim_slots, static.activeSimCount.toString()),
+                item(R.string.info_sim_slots, static.activeSimCount?.toString() ?: str(R.string.common_unknown)),
                 item(R.string.info_esim, yesNo(static.isEsimSupported)),
                 item(R.string.info_operator, dynamic.networkOperator ?: str(R.string.common_none)),
                 item(R.string.info_data_network, dynamic.networkType ?: str(R.string.common_unknown))

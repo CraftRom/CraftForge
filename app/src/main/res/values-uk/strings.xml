@@ -107,8 +107,8 @@
     <string name="service_notification_finalize">Завершення…</string>
     <string name="service_notification_no_root">Твіки не застосовано: немає root-доступу</string>
     <string name="service_notification_nothing_saved">Працює • збережених твіків немає</string>
-    <string name="service_notification_active_ok">Оптимізації активні • записів: %1$d</string>
-    <string name="service_notification_active_mixed">Оптимізації активні • успішно: %1$d, не вдалося: %2$d</string>
+    <string name="service_notification_active_ok">Оптимізації активні • Успішних записів: %1$d</string>
+    <string name="service_notification_active_mixed">Успішних записів: %1$d • Невдалих: %2$d</string>
     <string name="service_notification_watching">Під наглядом: %1$d • відновлено: %2$d • система не дає тримати: %3$d</string>
 
     <string name="common_yes">Так</string>
@@ -489,7 +489,12 @@
     <string name="trial_keep">Залишити</string>
     <string name="trial_revert">Скасувати</string>
     <string name="trial_reverted">Зміну скасовано.</string>
-    <string name="trial_reverted_partly">Зміну скасовано, але деякі значення (%1$d) повернуться лише після перезавантаження.</string>
+    <plurals name="trial_reverted_partly">
+        <item quantity="one">Після перезавантаження відновиться %1$d значення.</item>
+        <item quantity="few">Після перезавантаження відновляться %1$d значення.</item>
+        <item quantity="many">Після перезавантаження відновиться %1$d значень.</item>
+        <item quantity="other">Після перезавантаження відновиться %1$d значення.</item>
+    </plurals>
     <string name="trial_notification_title">Твік скасовано</string>
     <string name="trial_notification_text">Телефон перезавантажився, перш ніж ви підтвердили останню зміну, тому її не збережено.</string>
     <string name="support_title">Що підтримує цей телефон</string>

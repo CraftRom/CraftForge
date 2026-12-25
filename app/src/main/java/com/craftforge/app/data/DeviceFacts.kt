@@ -189,17 +189,19 @@ object DeviceFacts {
 
     /**
      * Номер зони нічого не означає: thermal_zone0 часто є батареєю чи контролером живлення.
-     * Тому обираємо датчики за типом: спершу CPU, а якщо їх немає — перший загальний датчик кристала.
+     * Тому обираємо датчики за типом: спершу CPU, далі кластери, потім загальний датчик кристала.
      */
     fun cpuThermalZones(zones: List<ThermalZone>): List<ThermalZone> {
         val readable = zones.filter { celsius(it.rawTemp) != null }
         return readable.filter { "cpu" in it.type.lowercase() }
+            .ifEmpty { readable.filter { CLUSTER_ZONE.containsMatchIn(it.type) } }
             .ifEmpty { readable.filter { SOC_ZONE.containsMatchIn(it.type) }.take(1) }
     }
 
     /** Драйвери віддають градуси, десяті або тисячні; вимкнені датчики — нуль чи -273. */
     fun celsius(raw: String?): Float? {
         val value = raw?.trim()?.toFloatOrNull() ?: return null
+        if (value == -273f) return null
         val degrees = when {
             kotlin.math.abs(value) > 1_000f -> value / 1_000f
             kotlin.math.abs(value) > 150f -> value / 10f
@@ -339,5 +341,6 @@ object DeviceFacts {
         0x53 to mapOf(0x001 to "Exynos M1", 0x002 to "Exynos M3", 0x003 to "Exynos M4", 0x004 to "Exynos M5")
     )
 
-    private val SOC_ZONE = Regex("^(soc|ap|big|mid|little|tsens|exynos)|mtktsap|soc[-_]", RegexOption.IGNORE_CASE)
+    private val CLUSTER_ZONE = Regex("^(big|mid|little|prime|cluster)([-_0-9]|$)", RegexOption.IGNORE_CASE)
+    private val SOC_ZONE = Regex("^(soc|ap|tsens|exynos)|mtktsap|soc[-_]", RegexOption.IGNORE_CASE)
 }

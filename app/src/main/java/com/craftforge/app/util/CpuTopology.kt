@@ -207,7 +207,9 @@ object CpuTopology {
         val policyIds = listPolicyIds()
         val coresByPolicy = policyIds.associateWith { clusterCoreIdsForPolicy("/sys/devices/system/cpu/cpufreq/policy$it") }
         val known = coresByPolicy.values.flatten().toSet()
-        val cpuIds = discoverCpuIds(limit = max(Runtime.getRuntime().availableProcessors() * 3, 16))
+        val cpuIds = CpuInventory.present(::read).ifEmpty {
+            discoverCpuIds(limit = max(Runtime.getRuntime().availableProcessors() * 3, 16))
+        }
         val offline = cpuIds.filter { it !in known && RootManager.readNode("/sys/devices/system/cpu/cpu$it/online", forceRefresh = true) == "0" }
         val policies = coresByPolicy.filterValues { it.isNotEmpty() }.map { (id, cores) -> policyCluster(id, cores) } +
             if (known.isEmpty()) emptyList() else missingClusters(offline, known, policyIds).map { policyCluster(it.first(), it) }

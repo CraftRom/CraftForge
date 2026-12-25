@@ -12,6 +12,14 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+internal fun batteryPercent(level: Int, scale: Int): Int? =
+    if (scale > 0 && level in 0..scale) (level * 100L / scale).toInt() else null
+
+internal fun Intent.levelPercent(): Int? = batteryPercent(
+    getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+    getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+)
+
 data class BatteryNow(val percent: Int?, val isPlugged: Boolean, val temperatureC: Float?) {
     companion object {
         /** null — система ще нічого не повідомила. */
@@ -19,10 +27,8 @@ data class BatteryNow(val percent: Int?, val isPlugged: Boolean, val temperature
             context.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let(::from)
 
         fun from(intent: Intent): BatteryNow {
-            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
             return BatteryNow(
-                percent = if (level >= 0 && scale > 0) level * 100 / scale else null,
+                percent = intent.levelPercent(),
                 isPlugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0,
                 temperatureC = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }?.let { it / 10f }
             )

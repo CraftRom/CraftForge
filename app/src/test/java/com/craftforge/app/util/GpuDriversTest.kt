@@ -101,6 +101,21 @@ class GpuDriversTest {
     }
 
     @Test
+    fun `mediatek reads and writes explicit indices when the table has gaps`() = runBlocking {
+        val base = "sys/kernel/ged/hal"
+        val limit = node("$base/custom_upbound_gpu_freq", "3")
+        node("$base/current_frequency", "500000")
+        node("proc/gpufreqv2/gpu_working_opp_table", "[01] freq: 900000\n[03] freq: 500000")
+        val state = gpu.read()!!
+        assertEquals(500_000L, state.maxFreq)
+        assertEquals(GpuLoad(500, null), gpu.readLoad(state.device))
+        assertTrue(gpu.setFrequencies(state.device, newMax = 900_000).single().ok)
+        assertEquals("1", limit.readText())
+        assertFalse(gpu.setFrequencies(state.device, newMax = 700_000).single().ok)
+        assertEquals("1", limit.readText())
+    }
+
+    @Test
     fun `mediatek limit is a row of the opp table`() = runBlocking {
         val base = "sys/kernel/ged/hal"
         val limit = node("$base/custom_upbound_gpu_freq", "0")

@@ -48,13 +48,14 @@ class NetworkReader(context: Context, private val monitor: NetworkMonitor?) : In
         cachedConnectivitySnapshot?.let { if (now - cachedConnectivitySnapshotAtMs <= maxAgeMs) return it }
 
         val (ipv4Address, ipv6Address) = getNetworkIpAddresses()
+        val wifi = getActiveWifiInfo()
         return ConnectivitySnapshot(
             networkOperator = getNetworkOperatorName(),
             networkType = getReadableNetworkType(),
             ipv4Address = ipv4Address,
             ipv6Address = ipv6Address,
-            wifiLinkSpeedMbps = getWifiSpeed(),
-            wifiStandard = getWifiStandard()
+            wifiLinkSpeedMbps = runCatching { wifi?.linkSpeed }.getOrNull()?.takeIf { it > 0 },
+            wifiStandard = wifi?.let(::getWifiStandard)
         ).also {
             cachedConnectivitySnapshot = it
             cachedConnectivitySnapshotAtMs = now
@@ -108,24 +109,16 @@ class NetworkReader(context: Context, private val monitor: NetworkMonitor?) : In
     }.getOrNull()
 
     private fun getActiveWifiInfo(): WifiInfo? {
-        val connectivityManager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-        // За увімкненого VPN активна мережа про Wi-Fi не знає, тоді питаємо монітор.
-        return capabilities?.transportInfo as? WifiInfo ?: monitor?.wifi
-    }
-
-    private fun getWifiSpeed(): Int? {
         if (appContext.checkSelfPermission(Manifest.permission.ACCESS_WIFI_STATE) != PackageManager.PERMISSION_GRANTED) return null
+        // VPN може приховати Wi-Fi, а прошивка — заборонити читання активної мережі.
         return runCatching {
-            getActiveWifiInfo()?.linkSpeed?.takeIf { it > 0 }
-        }.getOrNull()
+            val manager = appContext.getSystemService(ConnectivityManager::class.java)
+            manager.getNetworkCapabilities(manager.activeNetwork)?.transportInfo as? WifiInfo
+        }.getOrNull() ?: monitor?.wifi
     }
 
     @SuppressLint("SwitchIntDef")
-    private fun getWifiStandard(): String? {
-        if (appContext.checkSelfPermission(Manifest.permission.ACCESS_WIFI_STATE) != PackageManager.PERMISSION_GRANTED) return null
-        val info = getActiveWifiInfo() ?: return null
-
+    private fun getWifiStandard(info: WifiInfo): String? {
         return runCatching {
             when (info.wifiStandard) {
                 1 -> str(R.string.value_wifi_legacy)
@@ -150,26 +143,23 @@ class NetworkMonitor(context: Context) {
      * Тип мережі, який показує сама система. У 5G NSA телефон тримає з'єднання через LTE, тому
      * `dataNetworkType` повертає LTE, а про 5G відомо лише звідси.
      */
-    @Volatile
-    var displayType: Int? = null
-        private set
+    val displayType: Int? get() = displayCallback?.type
 
     /** З'єднання Wi-Fi, навіть коли активна мережа — VPN поверх нього. */
-    @Volatile
-    var wifi: WifiInfo? = null
-        private set
+    val wifi: WifiInfo? get() = wifiCallback?.info
 
-    private var displayCallback: DisplayCallback? = null
-    private var wifiCallback: WifiCallback? = null
+    // Запізніла подія після stop() змінить тільки старий об'єкт слухача.
+    @Volatile private var displayCallback: DisplayCallback? = null
+    @Volatile private var wifiCallback: WifiCallback? = null
 
     fun start() {
         if (wifiCallback == null) {
-            val listener = WifiCallback { wifi = it }
+            val listener = WifiCallback()
             val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
             runCatching { connectivity.registerNetworkCallback(request, listener) }.onSuccess { wifiCallback = listener }
         }
         if (displayCallback == null && appContext.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
-            val listener = DisplayCallback { displayType = it }
+            val listener = DisplayCallback()
             runCatching { telephony.registerTelephonyCallback(appContext.mainExecutor, listener) }.onSuccess { displayCallback = listener }
         }
     }
@@ -179,25 +169,28 @@ class NetworkMonitor(context: Context) {
         displayCallback?.let { listener -> runCatching { telephony.unregisterTelephonyCallback(listener) } }
         wifiCallback = null
         displayCallback = null
-        wifi = null
-        displayType = null
     }
 
-    private class DisplayCallback(val onChange: (Int) -> Unit) : TelephonyCallback(), TelephonyCallback.DisplayInfoListener {
-        override fun onDisplayInfoChanged(info: TelephonyDisplayInfo) = onChange(info.overrideNetworkType)
+    private class DisplayCallback : TelephonyCallback(), TelephonyCallback.DisplayInfoListener {
+        @Volatile var type: Int? = null
+        override fun onDisplayInfoChanged(info: TelephonyDisplayInfo) {
+            type = info.overrideNetworkType
+        }
     }
 
-    private class WifiCallback(val onChange: (WifiInfo?) -> Unit) : ConnectivityManager.NetworkCallback() {
-        private var current: Network? = null
+    private class WifiCallback : ConnectivityManager.NetworkCallback() {
+        private val connections = linkedMapOf<Network, WifiInfo>()
+        @Volatile var info: WifiInfo? = null
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            current = network
-            onChange(capabilities.transportInfo as? WifiInfo)
+            val wifi = capabilities.transportInfo as? WifiInfo
+            if (wifi == null) connections.remove(network) else connections[network] = wifi
+            info = connections.values.lastOrNull()
         }
 
         override fun onLost(network: Network) {
-            // Під час переходу між точками нова мережа з'являється раніше, ніж зникає стара.
-            if (network == current) onChange(null)
+            connections.remove(network)
+            info = connections.values.lastOrNull()
         }
     }
 }

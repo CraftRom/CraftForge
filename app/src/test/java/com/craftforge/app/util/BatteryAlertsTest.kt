@@ -2,9 +2,20 @@ package com.craftforge.app.util
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BatteryAlertsTest {
+
+    @Test
+    fun `battery level respects custom scales without overflow or false alerts`() {
+        assertEquals(0, batteryPercent(0, 255))
+        assertEquals(50, batteryPercent(128, 255))
+        assertEquals(100, batteryPercent(Int.MAX_VALUE, Int.MAX_VALUE))
+        assertNull(batteryPercent(101, 100))
+        assertNull(batteryPercent(-1, 100))
+        assertNull(batteryPercent(0, 0))
+    }
 
     private val alerts = BatteryAlerts()
     private val limits = AlertLimits(chargePercent = 80, temperatureC = 42)

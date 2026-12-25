@@ -5,11 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import android.os.SystemClock
 import com.craftforge.app.R
+import com.craftforge.app.util.levelPercent
 import kotlin.math.roundToInt
 
 class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReader(context) {
+
+    private val manager by lazy {
+        runCatching { appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager }.getOrNull()
+    }
 
     private var sysfsBatteryCyclesDenied = false
     private var sysfsBatteryCurrentDenied = false
@@ -41,9 +47,9 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
     }.getOrNull()?.takeIf { it > PLACEHOLDER_CAPACITY_MAH }
 
     /** Без даних драйвера оцінюємо за лічильником заряду; на малому заряді похибка завелика. */
-    private fun fullCapacityMah(batteryManager: BatteryManager, percent: Int?): Int? =
+    private fun fullCapacityMah(percent: Int?): Int? =
         measuredCapacityMah ?: DeviceFacts.estimatedCapacityMah(
-            batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),
+            runCatching { manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) }.getOrNull() ?: -1,
             percent
         )
 
@@ -60,24 +66,31 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         return fresh
     }
 
+    internal data class Summary(val percent: Int?, val temperatureC: Float?, val status: Int) {
+        val isCharging: Boolean
+            get() = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    }
+
+    /** Головному екрану не потрібні лічильники, струм і прогноз часу заряджання. */
+    internal fun summary(intent: Intent? = getBatteryIntentCached()): Summary {
+        val percent = runCatching { manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }
+            .getOrNull()?.takeIf { it in 0..100 } ?: intent?.levelPercent()
+        val temperature = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            ?.takeIf { it != Int.MIN_VALUE }?.let { it / 10f }
+        return Summary(percent, temperature, intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1)
+    }
+
     fun snapshot(maxAgeMs: Long = 1_500L): BatteryRealtimeSnapshot {
         val now = SystemClock.elapsedRealtime()
         cachedBatterySnapshot?.let { if (now - cachedBatterySnapshotAtMs <= maxAgeMs) return it }
 
-        val batteryManager = appContext.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val batteryIntent = getBatteryIntentCached(maxAgeMs = maxAgeMs)
-        val batteryPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            .takeIf { it in 0..100 } ?: batteryIntent?.levelPercent()
+        val summary = summary(batteryIntent)
         val batteryVoltageMv = batteryIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
-        // Від'ємна температура — справжнє значення на морозі, а не ознака помилки.
-        val batteryTemperatureC = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-            ?.takeIf { it != Int.MIN_VALUE }
-            ?.let { it / 10f }
         val batteryTechnology = batteryIntent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY).orUnknown()
-        val batteryStatusRaw = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val batteryCurrentMa = getBatteryCurrentMa(batteryManager, batteryStatusRaw == BatteryManager.BATTERY_STATUS_FULL)
-        val isCharging = batteryStatusRaw == BatteryManager.BATTERY_STATUS_CHARGING ||
-            batteryStatusRaw == BatteryManager.BATTERY_STATUS_FULL
+        val batteryStatusRaw = summary.status
+        val batteryCurrentMa = getBatteryCurrentMa(batteryStatusRaw == BatteryManager.BATTERY_STATUS_FULL)
+        val isCharging = summary.isCharging
 
         val batteryStatus = when (batteryStatusRaw) {
             BatteryManager.BATTERY_STATUS_CHARGING -> str(R.string.value_battery_charging)
@@ -112,37 +125,29 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         }
 
         return BatteryRealtimeSnapshot(
-            percent = batteryPercent,
+            percent = summary.percent,
             status = batteryStatus,
             health = batteryHealth,
             technology = batteryTechnology,
-            temperatureC = batteryTemperatureC,
+            temperatureC = summary.temperatureC,
             voltageMv = batteryVoltageMv,
             currentMa = batteryCurrentMa,
             powerWatts = batteryPowerWatts,
             chargingSource = chargingSource,
             isCharging = isCharging,
             isFastCharging = batteryPowerWatts >= 10.0,
-            cycleCount = getBatteryCycleCount(batteryManager, batteryIntent) ?: -1,
-            fullMah = fullCapacityMah(batteryManager, batteryPercent),
-            chargeTimeRemainingMs = getChargeTimeRemainingCompat(batteryManager)
+            cycleCount = getBatteryCycleCount(batteryIntent) ?: -1,
+            fullMah = fullCapacityMah(summary.percent),
+            chargeTimeRemainingMs = runCatching { manager?.computeChargeTimeRemaining() }.getOrNull() ?: -1L
         ).also {
             cachedBatterySnapshot = it
             cachedBatterySnapshotAtMs = now
         }
     }
 
-    private fun Intent.levelPercent(): Int? {
-        val level = getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        return if (level >= 0 && scale > 0) level * 100 / scale else null
-    }
-
-    private fun getChargeTimeRemainingCompat(batteryManager: BatteryManager): Long =
-        batteryManager.computeChargeTimeRemaining()
-
-    private fun getBatteryCurrentMa(batteryManager: BatteryManager, isFull: Boolean): Int {
-        val microAmps = batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+    private fun getBatteryCurrentMa(isFull: Boolean): Int {
+        val microAmps = runCatching { manager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }
+            .getOrNull() ?: Long.MIN_VALUE
         if (microAmps != Long.MIN_VALUE && microAmps != 0L) {
             return DeviceFacts.currentMa(microAmps, isFull)
         }
@@ -164,22 +169,14 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         return 0
     }
 
-    private fun getBatteryCycleCount(bm: BatteryManager, batteryIntent: Intent? = null): Int? {
-        val fromApi = runCatching {
-            val field = BatteryManager::class.java.getField("BATTERY_PROPERTY_CYCLE_COUNT")
-            val propId = field.getInt(null)
-            bm.getIntProperty(propId)
-        }.getOrNull()?.takeIf { it > 0 && it != Int.MIN_VALUE }
+    private fun getBatteryCycleCount(batteryIntent: Intent?): Int? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            batteryIntent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }?.let { return it }
+        }
 
-        if (fromApi != null) return fromApi
-
-        val fromIntent = runCatching {
-            val extraField = BatteryManager::class.java.getField("EXTRA_CYCLE_COUNT")
-            val extraKey = extraField.get(null) as? String
-            extraKey?.let { key -> batteryIntent?.getIntExtra(key, -1) }
-        }.getOrNull()?.takeIf { it > 0 }
-
-        if (fromIntent != null) return fromIntent
+        vendorCycleProperty?.let { id ->
+            runCatching { manager?.getIntProperty(id) }.getOrNull()?.takeIf { it > 0 }?.let { return it }
+        }
 
         val sysfsCandidates = listOf(
             "/sys/class/power_supply/battery/cycle_count",
@@ -190,7 +187,7 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
 
         val fromSysfs = readCachedNode("battery_cycle_count", sysfsCandidates, sysfsBatteryCyclesDenied)
             ?.toIntOrNull()
-            ?.takeIf { it > 0 }
+            ?.takeIf { it >= 0 }
         if (fromSysfs != null) return fromSysfs
 
         sysfsBatteryCyclesDenied = true
@@ -219,6 +216,11 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
     }
 
     private companion object {
+        // Деякі прошивки надають додаткову властивість. Перевіряємо її наявність лише раз.
+        val vendorCycleProperty by lazy {
+            runCatching { BatteryManager::class.java.getField("BATTERY_PROPERTY_CYCLE_COUNT").getInt(null) }.getOrNull()
+        }
+
         val SUPPLIES = listOf("battery", "bms", "maxfg")
 
         /** Стільки вказує типовий профіль, у який виробник не вписав справжнє значення. */

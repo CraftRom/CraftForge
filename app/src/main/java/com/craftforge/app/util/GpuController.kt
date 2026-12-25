@@ -109,7 +109,7 @@ class GpuController internal constructor(private val root: String) {
             unitsPerMhz = 1_000L,
             limitIsIndex = true,
             loadPath = "$base/gpu_utilization",
-            clockPath = "$base/current_freqency"
+            clockPath = if (RootManager.nodeExists("$base/current_freqency")) "$base/current_freqency" else "$base/current_frequency"
         )
     }
 
@@ -134,19 +134,31 @@ class GpuController internal constructor(private val root: String) {
         clockPath = "$base/cur_freq"
     )
 
-    /** Частоти в порядку таблиці ядра: для MediaTek номер рядка і є значенням межі. */
+    private fun oppTable(device: GpuDevice): Map<Int, Long> {
+        for (path in device.frequenciesPaths) {
+            val raw = RootManager.readNode(path)?.takeIf { it.isNotBlank() } ?: continue
+            // Непридатну таблицю STACK не можна заміняти індексами іншої шини.
+            return MediaTekOpp.parse(raw)
+        }
+        return emptyMap()
+    }
+
+    private fun oppIndex(device: GpuDevice, frequency: Long): Int? =
+        oppTable(device).entries.firstOrNull { it.value == frequency }?.key
+
     private fun frequencyTable(device: GpuDevice): List<Long> = device.frequenciesPaths.firstNotNullOfOrNull { path ->
-        parseFrequencies(RootManager.readNode(path).orEmpty(), device.limitIsIndex).takeIf { it.isNotEmpty() }
+        parseFrequencies(RootManager.readNode(path).orEmpty(), false).takeIf { it.isNotEmpty() }
     }.orEmpty()
 
     private fun optional(path: String?): String? = path?.let { RootManager.readNode(it) }
 
     suspend fun read(): GpuState? = withContext(Dispatchers.IO) {
         val device = detect() ?: return@withContext null
-        val table = frequencyTable(device)
+        val opp = if (device.limitIsIndex) oppTable(device) else null
+        val table = opp?.values?.toList() ?: frequencyTable(device)
         val governor = optional(device.governorPath)
         if (governor == null && table.isEmpty()) return@withContext null
-        val limit = readLong(device.maxPath)
+        val limit = RootManager.readNode(device.maxPath)
 
         GpuState(
             device = device,
@@ -155,7 +167,7 @@ class GpuController internal constructor(private val root: String) {
             frequencies = table.distinct().sorted(),
             unitsPerMhz = device.unitsPerMhz ?: FrequencyLimits.devfreqUnitsPerMhz(table),
             minFreq = device.minPath?.let(::readLong) ?: 0L,
-            maxFreq = if (device.limitIsIndex) table.getOrNull(limit.toInt()) ?: 0L else limit,
+            maxFreq = if (opp != null) limit?.toIntOrNull()?.let(opp::get) ?: 0L else limit?.toLongOrNull() ?: 0L,
             adrenoBoost = optional(device.adrenoBoostPath),
             adrenoIdler = NodeValues.toBooleanOrNull(optional(device.adrenoIdlerPath)),
             idleTimerMs = optional(device.idleTimerPath)
@@ -166,8 +178,13 @@ class GpuController internal constructor(private val root: String) {
     fun readLoad(device: GpuDevice): GpuLoad {
         val values = RootManager.readNodes(listOfNotNull(device.loadPath, device.clockPath))
         fun numbers(path: String?) = NUMBER.findAll(values[path].orEmpty()).mapNotNull { it.value.toLongOrNull() }.toList()
-        // `current_freqency` у MediaTek — це «номер частота».
-        val clock = numbers(device.clockPath).let { if (device.limitIsIndex) it.getOrNull(1) else it.firstOrNull() }
+        // MediaTek повертає «номер частота» або лише частоту в кГц.
+        val clocks = numbers(device.clockPath)
+        val clock = if (device.limitIsIndex) {
+            clocks.getOrNull(1) ?: clocks.singleOrNull()?.takeIf { it >= 1000 }
+        } else {
+            clocks.firstOrNull()
+        }
         val units = device.unitsPerMhz ?: FrequencyLimits.devfreqUnitsPerMhz(listOfNotNull(clock))
         return GpuLoad(
             mhz = clock?.takeIf { it > 0 }?.let { (it / units).toInt() },
@@ -197,8 +214,8 @@ class GpuController internal constructor(private val root: String) {
         }
 
     private fun setMaxByIndex(device: GpuDevice, frequency: Long): RootManager.CmdResult {
-        val index = frequencyTable(device).indexOf(frequency)
-        if (index < 0) return RootManager.CmdResult(-1, "", "unknown_frequency", used = device.maxPath)
+        val index = oppIndex(device, frequency)
+            ?: return RootManager.CmdResult(-1, "", "unknown_frequency", used = device.maxPath)
         return RootManager.writeNode(device.maxPath, index.toString())
     }
 
@@ -243,7 +260,7 @@ class GpuController internal constructor(private val root: String) {
         val state = read() ?: return@withContext emptyList()
         val saved = saved(prefs, state)
         val max = if (state.device.limitIsIndex) {
-            saved.max?.let { frequencyTable(state.device).indexOf(it) }?.takeIf { it >= 0 }
+            saved.max?.let { oppIndex(state.device, it) }
         } else {
             saved.max
         }
@@ -270,7 +287,6 @@ class GpuController internal constructor(private val root: String) {
         private val KEYS = listOf(KEY_GOVERNOR, KEY_MIN, KEY_MAX, KEY_BOOST, KEY_IDLER, KEY_IDLE_TIMER)
 
         private val NUMBER = Regex("\\d+")
-        private val OPP_ROW = Regex("\\[\\d+]\\s*freq\\s*[:=]\\s*(\\d+)")
         private val GPU_NAME = Regex("gpu|mali|kgsl|pvr", RegexOption.IGNORE_CASE)
         private val NOT_GPU_CORE = Regex("bw|bus|ddr|llcc|l3|memlat|cci", RegexOption.IGNORE_CASE)
 
@@ -284,7 +300,7 @@ class GpuController internal constructor(private val root: String) {
         /** Рядок таблиці MediaTek: `[00] freq: 950000, volt: ...` або `[00] freq = 836000, vgpu = ...`. */
         fun parseFrequencies(raw: String, isOppTable: Boolean): List<Long> =
             if (isOppTable) {
-                OPP_ROW.findAll(raw).mapNotNull { it.groupValues[1].toLongOrNull() }.toList()
+                MediaTekOpp.parse(raw).values.toList()
             } else {
                 NodeValues.options(raw).mapNotNull { it.toLongOrNull() }
             }
