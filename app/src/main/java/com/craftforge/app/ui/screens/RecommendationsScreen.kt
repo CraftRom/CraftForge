@@ -39,7 +39,27 @@ import com.craftforge.app.util.Advice
 import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.Recommendation
 import com.craftforge.app.util.Recommendations
+import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
+import kotlinx.coroutines.launch
+
+internal fun applyRecommendations(
+    chosen: List<Recommendation>,
+    write: suspend (Recommendation) -> RootManager.CmdResult,
+    onFinished: (Pair<Advice, String>?) -> Unit
+) {
+    tweakScope.launch {
+        val failure = runGuardedTweak {
+            var firstError: Pair<Advice, String>? = null
+            for (item in chosen) {
+                val result = write(item)
+                if (!result.ok && firstError == null) firstError = item.advice to result.err
+            }
+            firstError
+        }
+        onFinished(failure)
+    }
+}
 
 /** Поради саме для цього телефона: що змінити, чому і якою кнопкою. */
 @Composable
@@ -59,14 +79,13 @@ fun RecommendationsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () ->
     fun apply(chosen: List<Recommendation>) {
         val app = context.applicationContext
         isBusy = true
-        launchTweak {
-            val failed = chosen.mapNotNull { item ->
-                Recommendations.default.apply(prefs, item).takeIf { !it.ok }?.let { item.advice to it.err.ifBlank { resources.getString(R.string.common_unknown) } }
-            }
+        applyRecommendations(chosen, { Recommendations.default.apply(prefs, it) }) { failure ->
             isBusy = false
             changes++
-            val text = failed.firstOrNull()?.let { (advice, reason) -> resources.getString(R.string.tweak_apply_failed, resources.getString(advice.title), reason) }
-                ?: resources.getString(R.string.advice_done)
+            val text = failure?.let { (advice, error) ->
+                val reason = error.ifBlank { resources.getString(R.string.common_unknown) }
+                resources.getString(R.string.tweak_apply_failed, resources.getString(advice.title), reason)
+            } ?: resources.getString(R.string.advice_done)
             Toast.makeText(app, text, Toast.LENGTH_LONG).show()
         }
     }

@@ -45,9 +45,13 @@ internal fun <T> rememberFromPrefs(prefs: SharedPreferences, read: () -> T): Mut
     return state
 }
 
+/** У черзі працює лише запис. Після виходу з неї результат обробляє потік виклику. */
+internal suspend fun <T> runGuardedTweak(action: suspend () -> T): T =
+    TweakQueue.run { TweakTrial.guarded(action) }
+
 /** Викликати з головного потоку: саме тоді місце в черзі займається в порядку натискань. */
 internal fun launchTweak(action: suspend () -> Unit) {
-    tweakScope.launch { TweakQueue.run { TweakTrial.guarded(action) } }
+    tweakScope.launch { runGuardedTweak(action) }
 }
 
 /**
@@ -86,8 +90,8 @@ class TweakWriter(
         action: suspend () -> List<RootManager.CmdResult>
     ) {
         scope.launch {
-            val results = TweakQueue.run {
-                TweakTrial.guarded { action().also { results -> if (results.isNotEmpty() && results.all { it.ok }) save() } }
+            val results = runGuardedTweak {
+                action().also { results -> if (results.isNotEmpty() && results.all { it.ok }) save() }
             }
             val failed = results.firstOrNull { !it.ok }
             if (failed == null && results.isNotEmpty()) {
