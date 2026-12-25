@@ -2,9 +2,10 @@ package com.craftforge.app.data
 
 import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceFactsTest {
@@ -172,5 +173,13 @@ class DeviceFactsTest {
     fun `focal length is converted to full frame`() {
         assertEquals(24, DeviceFacts.equivalentFocalMm(6.9f, 9.95f, 7.48f))
         assertNull(DeviceFacts.equivalentFocalMm(0f, 9f, 7f))
+    }
+
+    @Test
+    fun `nameless rom on an unlocked old phone is not the factory one`() {
+        assertTrue(DeviceFacts.isUnofficialAndroid("orange", 28, 37))
+        assertFalse(DeviceFacts.isUnofficialAndroid("green", 28, 37))
+        assertFalse(DeviceFacts.isUnofficialAndroid("orange", 34, 37))
+        assertFalse(DeviceFacts.isUnofficialAndroid("orange", null, 37))
     }
 }

@@ -167,7 +167,7 @@
     <string name="cpu_eas">Енергоощадне планування (EAS)</string>
     <string name="cpu_eas_subtitle">Розподіляє навантаження по ядрах з урахуванням енергоспоживання. Зазвичай добре для батареї.</string>
     <string name="cpu_sched_boost">Прискорення планувальника</string>
-    <string name="cpu_sched_boost_subtitle">Пришвидшує реакцію системи. Вищі рівні споживають більше.</string>
+    <string name="cpu_sched_boost_subtitle">Пришвидшує реакцію системи. Рівень 1 найсильніший і найбільше витрачає батарею; сам він не вимикається.</string>
     <string name="cpu_migrate">Пороги міграції (Up/Down)</string>
     <string name="cpu_migrate_subtitle">Навантаження, за якого задачі переходять на потужні ядра й назад. Нижчі пороги — вища продуктивність.</string>
     <string name="cpu_init_util">Початкова вага задачі</string>
@@ -185,9 +185,9 @@
     <string name="cpu_thermal">Захист від перегріву</string>
     <string name="cpu_thermal_subtitle">Знижує частоти, коли чип гарячий. Вимикати небезпечно: пристрій може перегрітися або вимкнутися.</string>
     <string name="cpu_boost_0">0 (Вимкнено)</string>
-    <string name="cpu_boost_1">1 (Продуктивність)</string>
-    <string name="cpu_boost_2">2 (Агресивно)</string>
-    <string name="cpu_boost_3">3 (Максимум)</string>
+    <string name="cpu_boost_1">1 (Найсильніше: усе на швидких ядрах)</string>
+    <string name="cpu_boost_2">2 (Помірне)</string>
+    <string name="cpu_boost_3">3 (Слабке)</string>
     <string name="cpu_migrate_battery">95 85 (Батарея)</string>
     <string name="cpu_migrate_default">85 75 (Типово)</string>
     <string name="cpu_migrate_performance">75 65 (Продуктивність)</string>
@@ -1102,7 +1102,7 @@
     <string name="tasks_fg_cpus">Ядра для активних задач</string>
     <string name="tasks_fg_cpus_subtitle">Менше ядер — економніше, але можливі ривки.</string>
     <string name="tasks_bg_cpus">Ядра для фону</string>
-    <string name="tasks_bg_cpus_subtitle">Перші ядра зазвичай найощадніші.</string>
+    <string name="tasks_bg_cpus_subtitle">Перші варіанти в переліку — найощадніші ядра.</string>
     <string name="tasks_sysbg_cpus">Ядра для системного фону</string>
     <string name="tasks_sysbg_cpus_subtitle">Служби системи, які працюють непомітно.</string>
     <string name="boot_section">Діагностика</string>

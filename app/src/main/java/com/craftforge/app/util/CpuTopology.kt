@@ -232,6 +232,14 @@ object CpuTopology {
         return if (byPath.size > policies.size) byPath else policies
     }
 
+    /** Потужність кластера для порівняння: на частині чипів Snapdragon швидкі ядра мають менші номери. */
+    suspend fun clusterSpeeds(clusters: List<CpuCluster>): List<Long> = withContext(Dispatchers.IO) {
+        val capacities = clusters.map { read("/sys/devices/system/cpu/cpu${it.cores.first().id}/cpu_capacity")?.trim()?.toLongOrNull() }
+        // Однакові значення означають, що ядро потужності не знає.
+        if (capacities.filterNotNull().size == clusters.size && capacities.distinct().size > 1) capacities.filterNotNull()
+        else clusters.map { readClusterAvailableFreqsKHz(it).maxOrNull() ?: 0L }
+    }
+
     suspend fun readClusterGovernor(cluster: CpuCluster): String = withContext(Dispatchers.IO) {
         cluster.govPath?.let { read(it) } ?: "Unknown"
     }

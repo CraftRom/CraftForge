@@ -42,6 +42,7 @@ object DeviceFacts {
         RomRule("LineageOS", "LineageOS", "ro.lineage.version")
     )
 
+    private const val MAX_OFFICIAL_UPGRADES = 7
     private val XIAOMI_ROMS = setOf("MIUI", "HyperOS")
 
     /** Оболонки, для яких досить однієї властивості з версією. */
@@ -67,6 +68,13 @@ object DeviceFacts {
                 }
             }
     }
+
+    /**
+     * Прошивка, що нічим себе не називає, на розблокованому телефоні: стільки оновлень Android жоден
+     * виробник не випускає, отже її встановив користувач.
+     */
+    fun isUnofficialAndroid(bootState: String, firstApi: Int?, api: Int): Boolean =
+        bootState == "orange" && firstApi != null && firstApi > 0 && api - firstApi > MAX_OFFICIAL_UPGRADES
 
     /**
      * Чи це MIUI або HyperOS. Властивості вирішують першими; системні пакети Xiaomi перевіряємо лише тоді,

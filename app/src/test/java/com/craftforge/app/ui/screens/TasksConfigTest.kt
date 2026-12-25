@@ -9,10 +9,12 @@ import org.junit.Test
 class TasksConfigTest {
 
     @Test
-    fun `core sets grow from the first cluster`() {
-        assertEquals(listOf("0-3", "0-6", "0-7"), coreSets(listOf(listOf(4, 5, 6), listOf(0, 1, 2, 3), listOf(7))))
+    fun `core sets grow from the most efficient cluster`() {
+        assertEquals(listOf("0-3", "0-6", "0-7"), coreSets(listOf(listOf(4, 5, 6), listOf(0, 1, 2, 3), listOf(7)), listOf(700, 300, 1024)))
+        // Snapdragon 439: швидкі ядра — 0-3.
+        assertEquals(listOf("4-7", "0-7"), coreSets(listOf(listOf(0, 1, 2, 3), listOf(4, 5, 6, 7)), listOf(1024, 673)))
         assertEquals("0-1,3", NodeValues.formatCpuList(listOf(3, 0, 1)))
-        assertEquals(emptyList<String>(), coreSets(emptyList()))
+        assertEquals(emptyList<String>(), coreSets(emptyList(), emptyList()))
     }
 
     @Test
