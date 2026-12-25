@@ -48,10 +48,12 @@ import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
+import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.AppAction
+import com.craftforge.app.util.AppSet
 import com.craftforge.app.util.AppState
 import com.craftforge.app.util.SystemApp
 import com.craftforge.app.util.SystemApps
@@ -111,16 +113,30 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
         }
     }
 
+    fun changeMany(targets: List<SystemApp>, turnOff: Boolean) {
+        if (busy != null || targets.isEmpty()) return
+        busy = ""
+        tweakScope.launch {
+            val failed = withContext(Dispatchers.IO) { if (turnOff) store.turnOff(targets) else store.restore(targets) }
+            val text = if (failed.isEmpty()) resources.getString(R.string.apps_set_done, targets.size)
+            else resources.getString(R.string.apps_failed, failed.keys.joinToString(), failed.values.first())
+            Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+            busy = null
+            scope.launch { apps = withContext(Dispatchers.IO) { store.list() } }
+        }
+    }
+
     ConfigScreenLayout(title = stringResource(R.string.apps_title), styles = styles, onBack = onBack) {
         val loaded = apps
         if (loaded == null) LoadingCards(styles)
-        else SystemAppsList(loaded, canChange = isRooted || shizuku == ShizukuState.READY, busy, styles, onAccess, ::change)
+        else SystemAppsList(loaded, canChange = isRooted || shizuku == ShizukuState.READY, busy, styles, onAccess, remember(loaded) { store.changedHere() }, ::changeMany, ::change)
     }
 }
 
 @Composable
 internal fun SystemAppsList(
-    apps: List<SystemApp>, canChange: Boolean, busy: String?, styles: InfoCardStyles, onAccess: () -> Unit, onAction: (SystemApp, AppAction) -> Unit
+    apps: List<SystemApp>, canChange: Boolean, busy: String?, styles: InfoCardStyles, onAccess: () -> Unit,
+    changedHere: Set<String> = emptySet(), onMany: (List<SystemApp>, Boolean) -> Unit = { _, _ -> }, onAction: (SystemApp, AppAction) -> Unit
 ) {
     var filter by rememberSaveable { mutableStateOf(AppFilter.HIDDEN) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -137,6 +153,7 @@ internal fun SystemAppsList(
                     )
                 }
             }
+            if (canChange) AppSetsCard(apps, changedHere, isBusy = busy != null, styles, onMany)
             OutlinedTextField(
                 query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 label = { Text(stringResource(R.string.auto_app_search)) }, singleLine = true
@@ -175,6 +192,44 @@ internal fun SystemAppsList(
         AppDialog(item, canChange, onDismiss = { selected = null }) {
             selected = null
             onAction(item, it)
+        }
+    }
+}
+
+@get:StringRes
+private val AppSet.title: Int
+    get() = when (this) {
+        AppSet.ADS -> R.string.apps_set_ads
+        AppSet.FACEBOOK -> R.string.apps_set_facebook
+    }
+
+/** Готові набори показуємо, лише якщо в них лишилося що вимикати. */
+@Composable
+private fun AppSetsCard(apps: List<SystemApp>, changedHere: Set<String>, isBusy: Boolean, styles: InfoCardStyles, onMany: (List<SystemApp>, Boolean) -> Unit) {
+    var chosen by rememberSaveable { mutableStateOf<AppSet?>(null) }
+    val sets = AppSet.entries.associateWith { it.activeIn(apps) }.filterValues { it.isNotEmpty() }
+    val toRestore = apps.filter { it.packageName in changedHere && it.state != AppState.ENABLED }
+    if (sets.isNotEmpty() || toRestore.isNotEmpty()) {
+        StyledBlockCard(title = stringResource(R.string.apps_sets), styles = styles) {
+            sets.entries.forEachIndexed { index, (set, members) ->
+                if (index > 0) SettingsDivider(styles)
+                SettingsNavigationRow(
+                    stringResource(set.title), members.joinToString { it.name }, styles, AppIcons.Delete, enabled = !isBusy
+                ) { chosen = set }
+            }
+            if (toRestore.isNotEmpty()) {
+                if (sets.isNotEmpty()) SettingsDivider(styles)
+                SettingsNavigationRow(
+                    stringResource(R.string.apps_restore_all), toRestore.joinToString { it.name }, styles, AppIcons.Reset, enabled = !isBusy
+                ) { onMany(toRestore, false) }
+            }
+        }
+    }
+    chosen?.let { set ->
+        val members = sets[set].orEmpty()
+        ConfirmDialog(set.title, members.joinToString("\n") { it.name } + "\n\n" + stringResource(R.string.apps_set_text), R.string.apps_disable, { chosen = null }) {
+            chosen = null
+            onMany(members, true)
         }
     }
 }

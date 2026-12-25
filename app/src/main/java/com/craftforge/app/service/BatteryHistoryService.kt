@@ -15,14 +15,19 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import com.craftforge.app.MainActivity
 import com.craftforge.app.R
+import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.AutoProfiles
+import com.craftforge.app.util.BatteryAlerts
 import com.craftforge.app.util.BatteryHistory
+import com.craftforge.app.util.BatteryNow
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.DeviceState
 import com.craftforge.app.util.DeviceStateWatcher
+import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
+import com.craftforge.app.widget.StatusWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +46,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Записує історію батареї. Окрема від [TweaksService]: root їй не потрібен, а захист від небезпечних
+ * Записує історію батареї та сповіщає про заряд і перегрів. Окрема від [TweaksService]: root їй не потрібен, а захист від небезпечних
  * твіків не повинен її вимикати. Процес спільний: окремий займав би ще десятки мегабайтів пам'яті й не
  * бачив би, який профіль діє.
  */
@@ -53,13 +59,21 @@ class BatteryHistoryService : Service() {
         private const val STOP_REQUEST = 1
         private const val RETRY_MS = 60_000L
         private const val KEY_ENABLED = "enabled"
+        private const val KEY_CHARGE = "alert_charge"
+        private const val KEY_HEAT = "alert_heat"
         internal const val ACTION_STOP = "com.craftforge.app.STOP_BATTERY_HISTORY"
 
+        /** Служба працює, хоча б лише заради сповіщень. */
+        @Volatile
+        private var isAlive = false
+
         private val _running = MutableStateFlow(false)
+
+        /** Триває запис історії. */
         val running: StateFlow<Boolean> = _running.asStateFlow()
         val isRunning: Boolean get() = _running.value
 
-        private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences("BatteryHistory", Context.MODE_PRIVATE)
+        internal fun prefs(context: Context): SharedPreferences = context.getSharedPreferences("BatteryHistory", Context.MODE_PRIVATE)
 
         /**
          * Вибір користувача; діє й після перезавантаження. Раніше історію писала служба твіків, тож у кого
@@ -71,6 +85,18 @@ class BatteryHistoryService : Service() {
             return prefs.getBoolean(KEY_ENABLED, false)
         }
 
+        fun limits(prefs: SharedPreferences) = AlertLimits(prefs.getInt(KEY_CHARGE, 0), prefs.getInt(KEY_HEAT, 0))
+
+        private fun isNeeded(context: Context) = isEnabled(context) || limits(prefs(context)).isAny
+
+        /** @return false, якщо система не дала запустити службу. */
+        fun setLimits(context: Context, limits: AlertLimits): Boolean {
+            prefs(context).edit { putInt(KEY_CHARGE, limits.chargePercent).putInt(KEY_HEAT, limits.temperatureC) }
+            if (limits.isAny) return send(context) { context.startForegroundService(it) }
+            refresh(context)
+            return true
+        }
+
         fun enable(context: Context): Boolean {
             prefs(context).edit { putBoolean(KEY_ENABLED, true) }
             return send(context) { context.startForegroundService(it) }
@@ -78,12 +104,19 @@ class BatteryHistoryService : Service() {
 
         fun disable(context: Context) {
             prefs(context).edit { putBoolean(KEY_ENABLED, false) }
-            // Команда, а не stopService: інакше система завершить застосунок, якщо сповіщення ще не показано.
-            if (isRunning) send(context) { context.startService(it.setAction(ACTION_STOP)) }
+            refresh(context)
+        }
+
+        /**
+         * Служба сама вирішить, чи вона ще потрібна. Команда, а не stopService: інакше система завершить
+         * застосунок, якщо сповіщення ще не показано.
+         */
+        private fun refresh(context: Context) {
+            if (isAlive) send(context) { context.startService(it) }
         }
 
         /** Повертає службу після завантаження, оновлення чи зупинки системою. @return false, якщо система відмовила. */
-        fun restore(context: Context): Boolean = isRunning || !isEnabled(context) || send(context) { context.startForegroundService(it) }
+        fun restore(context: Context): Boolean = isAlive || !isNeeded(context) || send(context) { context.startForegroundService(it) }
 
         private fun send(context: Context, action: (Intent) -> Unit): Boolean =
             runCatching { action(Intent(context, BatteryHistoryService::class.java)) }
@@ -120,13 +153,14 @@ class BatteryHistoryService : Service() {
             return START_NOT_STICKY
         }
         // Кнопка в сповіщенні приходить сюди напряму.
-        if (intent?.action == ACTION_STOP) prefs(this).edit { putBoolean(KEY_ENABLED, false) }
+        if (intent?.action == ACTION_STOP) prefs(this).edit { putBoolean(KEY_ENABLED, false).remove(KEY_CHARGE).remove(KEY_HEAT) }
         // Вимкнути могли й раніше, ніж служба встигла запуститися.
-        if (!isEnabled(this)) {
+        if (!isNeeded(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
-        _running.value = true
+        isAlive = true
+        _running.value = isEnabled(this)
         if (job == null) job = scope.launch { keepRecording() }
         return START_STICKY
     }
@@ -135,13 +169,25 @@ class BatteryHistoryService : Service() {
     private suspend fun keepRecording() {
         while (true) {
             try {
-                record()
+                coroutineScope {
+                    launch { record() }
+                    watchBattery()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 report(e)
             }
             delay(RETRY_MS)
+        }
+    }
+
+    private suspend fun watchBattery() {
+        val prefs = prefs(this)
+        val alerts = BatteryAlerts()
+        BatteryNow.watch(this).collect { now ->
+            alerts.check(now, limits(prefs)).forEach { KernelOperationNotifier.showBatteryAlert(this, it, now) }
+            StatusWidget.update(this, now)
         }
     }
 
@@ -153,11 +199,17 @@ class BatteryHistoryService : Service() {
         val profiles = TweakProfiles.open(this)
         val battery = getSystemService(BatteryManager::class.java)
         var isStart = true
-        combine(DeviceStateWatcher(this, auto.rules).powerStates(), auto.active) { state, _ -> state }
-            .map { state -> state to profiles.activeRef(prefs, auto) }
+        combine(DeviceStateWatcher(this, auto.rules).powerStates(), auto.active, running) { state, _, isRecording -> state to isRecording }
+            .map { (state, isRecording) -> Triple(state, profiles.activeRef(prefs, auto), isRecording) }
             .distinctUntilChanged()
-            .collect { (state, profile) ->
+            .collect { (state, profile, isRecording) ->
                 val percent = state.batteryPercent ?: return@collect
+                if (!isRecording) {
+                    // Коли запис увімкнуть знову, попередній проміжок лишиться невідомим.
+                    isStart = true
+                    show(textFor(state, percent))
+                    return@collect
+                }
                 val charge = battery.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
                 runCatching {
                     history.add(
@@ -195,7 +247,7 @@ class BatteryHistoryService : Service() {
             this, STOP_REQUEST, Intent(this, BatteryHistoryService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.battery_history))
+            .setContentTitle(getString(if (isEnabled(this)) R.string.battery_history else R.string.battery_watch))
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_battery_history)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -222,6 +274,7 @@ class BatteryHistoryService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         synchronized(this) { isDestroyed = true }
+        isAlive = false
         _running.value = false
         scope.cancel()
         notifications.cancel(NOTIFICATION_ID)

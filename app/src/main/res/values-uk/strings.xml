@@ -1023,4 +1023,29 @@
     <string name="hidden_demo_mode">Демо-режим рядка стану</string>
     <string name="hidden_demo_mode_desc">Чистий рядок стану для знімків. Потрібні параметри розробника.</string>
     <!-- hidden:end -->
+    <string name="apps_sets">Швидке прибирання</string>
+    <string name="apps_set_ads">Реклама та збір даних</string>
+    <string name="apps_set_facebook">Служби Facebook</string>
+    <string name="apps_restore_all">Повернути все</string>
+    <string name="apps_set_text">Застосунки буде вимкнено. Якщо система це забороняє, їх буде прибрано лише для вас. Усе можна повернути тут одним дотиком.</string>
+    <string name="apps_set_done">Готово: %1$d</string>
+    <string name="battery_alerts">Сповіщення</string>
+    <string name="battery_alert_charged">Заряджено до</string>
+    <string name="battery_alert_charged_text">Повідомить, коли час від\'єднати зарядку.</string>
+    <string name="battery_alert_hot">Перегрів батареї</string>
+    <string name="battery_alert_hot_text">Повідомить, коли батарея нагріється до цієї температури.</string>
+    <string name="battery_alert_off">Вимкнено</string>
+    <string name="battery_alert_charged_title">Батарею заряджено до %1$s</string>
+    <string name="battery_alert_charged_note">Можна від\'єднати зарядку.</string>
+    <string name="battery_alert_hot_title">Батарея нагрілася до %1$s</string>
+    <string name="battery_alert_hot_note">Від\'єднайте зарядку, закрийте вимогливі застосунки й дайте телефону охолонути.</string>
+    <string name="battery_alert_channel">Сповіщення про батарею</string>
+    <string name="battery_watch">Стеження за батареєю</string>
+    <string name="widget_name">Стан телефона</string>
+    <string name="widget_description">Батарея, її температура та пам\'ять</string>
+    <string name="widget_battery">Батарея</string>
+    <string name="widget_temperature">Температура</string>
+    <string name="widget_memory">Пам\'ять</string>
+    <string name="widget_updated">Оновлено о %1$s</string>
+    <string name="widget_refresh">Оновити</string>
 </resources>

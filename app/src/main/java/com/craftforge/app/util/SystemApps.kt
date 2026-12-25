@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.webkit.WebView
+import androidx.core.content.edit
 import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShizukuAccess
 import java.util.Locale
@@ -34,10 +35,40 @@ enum class AppAction(internal val result: AppState, private val command: String)
     internal fun commandFor(user: Int, packageName: String) = command.format(Locale.ROOT, user, RootManager.shellQuote(packageName))
 }
 
+/**
+ * Те, що радять вимикати всі знайдені переліки й без чого телефон працює як раніше. Спірного (GetApps, Joyose,
+ * MIUI Daemon) тут навмисно немає: його можна вимкнути окремо.
+ */
+enum class AppSet(val packages: Set<String>) {
+    ADS(setOf("com.miui.msa.global", "com.miui.systemAdSolution", "com.miui.analytics", "com.miui.analytics.go", "com.miui.bugreport")),
+    FACEBOOK(setOf("com.facebook.appmanager", "com.facebook.services", "com.facebook.system"));
+
+    fun activeIn(apps: List<SystemApp>) = apps.filter { it.packageName in packages && it.state == AppState.ENABLED && !it.isProtected }
+}
+
 /** Передвстановлені застосунки, зокрема ті, яких HyperOS не показує. Викликати поза головним потоком. */
 class SystemApps(context: Context) {
     private val app = context.applicationContext
     private val packages = app.packageManager
+    private val prefs = app.getSharedPreferences("SystemApps", Context.MODE_PRIVATE)
+
+    /** Вимкнені чи прибрані через CraftForge: лише їх повертає «Повернути все». */
+    fun changedHere(): Set<String> = prefs.getStringSet(KEY_CHANGED, null).orEmpty().toSet()
+
+    /** @return назви застосунків, які змінити не вдалося, з причинами. */
+    fun turnOff(targets: List<SystemApp>): Map<String, String> = targets.mapNotNull { target ->
+        // Новіші HyperOS забороняють вимикати частину застосунків, але дозволяють прибрати для користувача.
+        if (change(target.packageName, AppAction.DISABLE) == null) null
+        else change(target.packageName, AppAction.REMOVE)?.let { target.name to it }
+    }.toMap()
+
+    fun restore(targets: List<SystemApp>): Map<String, String> = targets.mapNotNull { target ->
+        when (target.state) {
+            AppState.ENABLED -> null
+            AppState.DISABLED -> change(target.packageName, AppAction.ENABLE)
+            AppState.REMOVED -> change(target.packageName, AppAction.RESTORE)
+        }?.let { target.name to it }
+    }.toMap()
 
     fun list(): List<SystemApp> {
         val withIcon = launchable()
@@ -62,7 +93,13 @@ class SystemApps(context: Context) {
         if (isTakenAway && isProtected(before, requiredNow())) return "protected"
         val result = Privileged.exec(action.commandFor(Process.myUid() / USER_RANGE, packageName) + " 2>&1")
         // pm часто завершується з кодом 0, навіть коли прошивка відмовила.
-        if (info(packageName)?.let(::stateOf) == action.result) return null
+        if (info(packageName)?.let(::stateOf) == action.result) {
+            synchronized(Companion) {
+                val changed = changedHere().let { if (isTakenAway) it + packageName else it - packageName }
+                prefs.edit(commit = true) { putStringSet(KEY_CHANGED, changed) }
+            }
+            return null
+        }
         return result.out.lineSequence().firstOrNull { it.isNotBlank() }?.take(200) ?: result.err.ifBlank { "code ${result.code}" }
     }
 
@@ -117,6 +154,7 @@ class SystemApps(context: Context) {
             PROTECTED_PREFIXES.any(info.packageName::startsWith)
 
     internal companion object {
+        private const val KEY_CHANGED = "changed"
         const val USER_RANGE = 100_000
         const val FLAGS = PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS
 

@@ -1079,4 +1079,30 @@
     <string name="hidden_demo_mode">Status bar demo mode</string>
     <string name="hidden_demo_mode_desc">Clean status bar for screenshots. Needs developer options.</string>
     <!-- hidden:end -->
+    <string name="apps_sets">Quick clean-up</string>
+    <string name="apps_set_ads">Ads and data collection</string>
+    <string name="apps_set_facebook">Facebook services</string>
+    <string name="apps_restore_all">Bring everything back</string>
+    <string name="apps_set_text">The apps will be turned off. If the system forbids that, they will be removed for you only. Everything can be brought back here with one tap.</string>
+    <string name="apps_set_done">Done: %1$d</string>
+    <string name="battery_alerts">Alerts</string>
+    <string name="battery_alert_charged">Charged to</string>
+    <string name="battery_alert_charged_text">Notifies you when it is time to unplug the charger.</string>
+    <string name="battery_alert_hot">Battery overheating</string>
+    <string name="battery_alert_hot_text">Notifies you when the battery gets this hot.</string>
+    <string name="battery_alert_off">Off</string>
+    <string name="battery_alert_charged_title">Battery is at %1$s</string>
+    <string name="battery_alert_charged_note">You can unplug the charger.</string>
+    <string name="battery_alert_hot_title">Battery is at %1$s</string>
+    <string name="battery_alert_hot_note">Unplug the charger, close demanding apps and let the phone cool down.</string>
+    <string name="battery_alert_channel">Battery alerts</string>
+    <string name="battery_watch">Battery watch</string>
+    <string name="widget_name">Phone status</string>
+    <string name="widget_description">Battery, its temperature and memory</string>
+    <string name="widget_battery">Battery</string>
+    <string name="widget_temperature">Temperature</string>
+    <string name="widget_memory">Memory</string>
+    <string name="widget_updated">Updated at %1$s</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_empty" translatable="false">—</string>
 </resources>

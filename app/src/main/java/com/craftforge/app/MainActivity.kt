@@ -23,6 +23,7 @@ import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.PermissionManager
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.widget.StatusWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
         val isNeeded = TweaksService.isWanted(this) || AutoProfiles.get(this).active.value != null
         if (isNeeded && !TweaksService.isRunning) TweaksService.start(this)
         BatteryHistoryService.restore(this)
+        lifecycleScope.launch(Dispatchers.Default) { StatusWidget.update(applicationContext) }
     }
 
     override fun onResume() {
