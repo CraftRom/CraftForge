@@ -41,7 +41,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
@@ -49,6 +51,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 
 /**
@@ -199,9 +202,21 @@ class BatteryHistoryService : Service() {
         while (true) {
             try {
                 coroutineScope {
+                    val battery = BatteryNow.watch(this@BatteryHistoryService)
+                        .shareIn(this, SharingStarted.Eagerly, replay = 1)
                     launch { record() }
-                    launch { limitCharge() }
-                    watchBattery()
+                    launch { limitCharge(battery) }
+                    launch {
+                        battery.collect { now ->
+                            try {
+                                StatusWidget.update(this@BatteryHistoryService, now)
+                            } catch (e: RuntimeException) {
+                                if (e is CancellationException) throw e
+                                Log.w(TAG, "Unable to refresh battery widget", e)
+                            }
+                        }
+                    }
+                    watchAlerts(battery)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -212,36 +227,38 @@ class BatteryHistoryService : Service() {
         }
     }
 
-    private suspend fun watchBattery() {
-        val prefs = prefs(this)
+    private fun <T> settings(read: (SharedPreferences) -> T): Flow<T> = callbackFlow {
+        val prefs = prefs(this@BatteryHistoryService)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(read(prefs)) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(read(prefs))
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate().distinctUntilChanged()
+
+    private suspend fun watchAlerts(battery: Flow<BatteryNow>) {
         val alerts = BatteryAlerts()
-        BatteryNow.watch(this).collect { now ->
-            alerts.check(now, limits(prefs)).forEach { KernelOperationNotifier.showBatteryAlert(this, it, now) }
-            StatusWidget.update(this, now)
-        }
+        combine(battery, settings(::limits)) { now, thresholds -> now to thresholds }
+            .collect { (now, thresholds) ->
+                alerts.check(now, thresholds).forEach { KernelOperationNotifier.showBatteryAlert(this, it, now) }
+            }
     }
 
-    private suspend fun limitCharge() {
-        val prefs = prefs(this)
+    private suspend fun limitCharge(battery: Flow<BatteryNow>) {
         val limiter = ChargeLimiter.get(this)
         var askedAt = 0L
-        val limit = callbackFlow {
-            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(chargeLimit(prefs)) }
-            prefs.registerOnSharedPreferenceChangeListener(listener)
-            send(chargeLimit(prefs))
-            awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-        }.conflate()
-        combine(BatteryNow.watch(this).map { it.percent to it.isPlugged }, limit) { battery, percent -> battery to percent }
+        combine(battery, settings(::chargeLimit)) { now, limit -> Triple(now.percent, now.isPlugged, limit) }
             .distinctUntilChanged()
-            .collect { (battery, percent) ->
-                val level = battery.first ?: return@collect
-                if (percent == 0 && !limiter.isActive) return@collect
+            .collect { (level, _, percent) ->
+                if (percent == 0) {
+                    _limitRejected.value = false
+                    if (!limiter.isActive) return@collect
+                } else if (level == null) return@collect
                 // Без root питаємо зрідка: менеджер може щоразу показувати запит.
                 val now = SystemClock.elapsedRealtime()
                 if (RootManager.rootState != true && askedAt != 0L && now - askedAt < ROOT_RETRY_MS) return@collect
                 askedAt = now
                 if (!RootManager.hasRoot()) return@collect
-                val ok = if (percent > 0) limiter.update(level, percent) else limiter.release()
+                val ok = if (percent > 0 && level != null) limiter.update(level, percent) else limiter.release()
                 _limitRejected.value = percent > 0 && !ok
             }
     }
@@ -252,31 +269,33 @@ class BatteryHistoryService : Service() {
         val prefs = TweakPrefs.open(this)
         val auto = AutoProfiles.get(this)
         val profiles = TweakProfiles.open(this)
-        val battery = getSystemService(BatteryManager::class.java)
+        val battery = runCatching { getSystemService(BatteryManager::class.java) }.getOrNull()
         var isStart = true
         combine(DeviceStateWatcher(this, auto.rules).powerStates(), auto.active, running) { state, _, isRecording -> state to isRecording }
             .map { (state, isRecording) -> Triple(state, profiles.activeRef(prefs, auto), isRecording) }
             .distinctUntilChanged()
             .collect { (state, profile, isRecording) ->
-                val percent = state.batteryPercent ?: return@collect
-                if (!isRecording) {
+                val percent = state.batteryPercent
+                if (!isRecording || percent == null) {
                     // Коли запис увімкнуть знову, попередній проміжок лишиться невідомим.
                     isStart = true
-                    show(textFor(state, percent))
+                    if (percent != null) show(textFor(state, percent))
                     return@collect
                 }
-                val charge = battery.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+                val charge = runCatching { battery?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) }
+                    .getOrNull()?.let { BatteryHistory.chargeMah(it, percent) }
                 runCatching {
                     history.add(
                         BatterySample(
                             System.currentTimeMillis(), percent, state.isCharging, state.isScreenOn, profile,
-                            chargeMah = BatteryHistory.chargeMah(charge, percent), isStart = isStart
+                            chargeMah = charge, isStart = isStart
                         )
                     )
                 }.onSuccess {
                     isStart = false
                     show(textFor(state, percent))
                 }.onFailure {
+                    isStart = true
                     Log.w(TAG, "Unable to save battery history", it)
                     show(getString(R.string.battery_not_saved))
                 }

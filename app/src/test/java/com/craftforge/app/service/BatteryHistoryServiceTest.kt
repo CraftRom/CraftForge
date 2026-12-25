@@ -150,4 +150,27 @@ class BatteryHistoryServiceTest {
         service!!.startCommand(0, 2)
         assertTrue(shadowOf(service!!.get()).isStoppedBySelf)
     }
+
+    @Test
+    fun `lowering an alert threshold uses the current level without a new broadcast`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        BatteryHistoryService.setLimits(app, AlertLimits(chargePercent = 90))
+        run()
+        val manager = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        fun shown(field: String) = manager.allNotifications.any { "82%" in it.extras.getString(field).orEmpty() }
+        fun await(field: String, send: Boolean) {
+            val deadline = System.nanoTime() + 5_000_000_000
+            while (!shown(field) && System.nanoTime() < deadline) {
+                if (send) app.sendBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED)
+                    .putExtra(BatteryManager.EXTRA_LEVEL, 82).putExtra(BatteryManager.EXTRA_PLUGGED, 1))
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(20)
+            }
+            assertTrue(shown(field))
+        }
+        await(Notification.EXTRA_TEXT, true)
+        assertFalse(shown(Notification.EXTRA_TITLE))
+        BatteryHistoryService.setLimits(app, AlertLimits(chargePercent = 80))
+        await(Notification.EXTRA_TITLE, false)
+    }
 }

@@ -97,4 +97,42 @@ class ChargeLimiterTest {
         assertTrue(limiter().update(80, 80))
         assertEquals("0", node.readText())
     }
+
+    @Test
+    fun `a firmware pause is never claimed or released by the app`() {
+        val switch = node("charging_enabled", "0")
+        val limiter = limiter()
+        assertTrue(limiter.update(90, 80))
+        assertFalse(token.exists())
+        assertTrue(limiter.update(70, 80))
+        assertTrue(limiter.release())
+        assertEquals("0", switch.readText())
+        assertFalse(limiter.isActive)
+    }
+
+    @Test
+    fun `observing a switch below the limit does not authorize a later resume`() {
+        val switch = node("input_suspend", "0")
+        val limiter = limiter()
+        assertTrue(limiter.update(60, 80))
+        switch.writeText("1")
+        assertTrue(limiter.release())
+        assertEquals("1", switch.readText())
+    }
+
+    @Test
+    fun `a released watchdog leaves later firmware pauses alone`() {
+        val switch = node("charging_enabled", "1")
+        node("capacity", "83")
+        val limiter = limiter(watchSec = 1)
+        assertTrue(limiter.update(83, 80))
+        assertEquals("0", switch.readText())
+        assertTrue(limiter.release())
+        assertFalse(limiter.isActive)
+        assertEquals("1", switch.readText())
+        switch.writeText("0")
+        Thread.sleep(1500)
+        assertEquals("0", switch.readText())
+        assertFalse(limiter().isActive)
+    }
 }
