@@ -658,6 +658,7 @@
     <string name="battery_record_text">Works separately from tweaks, without root, and continues after a reboot.</string>
     <string name="battery_start_failed">The system did not let the service start, so the battery history is not being recorded. Open the app to start it.</string>
     <string name="battery_clear">Delete the history</string>
+    <string name="clear_text">This cannot be undone.</string>
     <string name="battery_clear_text">It is stored only on this phone.</string>
     <string name="auto_disabled_title">Automatic profiles were turned off</string>
     <string name="auto_disabled_text">The phone restarted twice soon after a profile was switched automatically. Check the profiles you chose, then turn switching on again.</string>

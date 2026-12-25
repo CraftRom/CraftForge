@@ -48,7 +48,7 @@ class Measurements internal constructor(private val file: File) {
     }.getOrDefault(emptyList())
 
     fun add(measurement: Measurement): List<Measurement> =
-        (listOf(measurement) + list()).take(MAX_COUNT).also { all -> file.writeText(JSONArray(all.map(::toJson)).toString()) }
+        (listOf(measurement) + list()).take(MAX_COUNT).also { all -> file.replaceText(JSONArray(all.map(::toJson)).toString()) }
 
     fun clear() { file.delete() }
 

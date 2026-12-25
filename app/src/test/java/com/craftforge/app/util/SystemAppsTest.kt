@@ -2,6 +2,7 @@ package com.craftforge.app.util
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.telecom.TelecomManager
 import com.craftforge.app.shell.ShizukuAccess
 import java.util.Locale
 import org.junit.After
@@ -15,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowTelephony
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31, 35])
@@ -87,5 +89,16 @@ class SystemAppsTest {
         } finally {
             Locale.setDefault(before)
         }
+    }
+
+    @Test
+    fun `chosen phone and message apps are protected`() {
+        install("com.vendor.dialer")
+        install("com.vendor.sms")
+        shadowOf(app.getSystemService(TelecomManager::class.java)).setDefaultDialerPackage("com.vendor.dialer")
+        ShadowTelephony.ShadowSms.setDefaultSmsPackage("com.vendor.sms")
+        val byName = apps.list().associateBy { it.packageName }
+        assertTrue(byName.getValue("com.vendor.dialer").isProtected)
+        assertTrue(byName.getValue("com.vendor.sms").isProtected)
     }
 }

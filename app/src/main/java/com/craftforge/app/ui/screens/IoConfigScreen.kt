@@ -27,10 +27,11 @@ import com.craftforge.app.ui.theme.SettingsDropdownRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
-import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.DataDisk
+import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.ZramManager
@@ -382,7 +383,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 }
                                 KernelOperationNotifier.showProgress(context, resources.getString(R.string.zram_progress_preparing), 0)
 
-                                val result = ZramManager.default.applyCompressionAlgorithm(selected) { stage, progressValue ->
+                                val result = TweakApplier.setZram(prefs, selected) { stage, progressValue ->
                                     val stageText = zramStageText(stage)
                                     withContext(Dispatchers.Main) {
                                         zramProgress = progressValue / 100f
@@ -395,7 +396,6 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 var refreshedCurrent = selected
                                 var refreshedAvailable = availableZramComps
                                 if (success) {
-                                    prefs.edit { putString("saved_zram_comp", selected) }
                                     zramCompPath?.let { path ->
                                         RootManager.readNode(path, forceRefresh = true)?.let { raw ->
                                             refreshedAvailable = NodeValues.options(raw)

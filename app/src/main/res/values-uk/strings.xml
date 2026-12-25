@@ -604,6 +604,7 @@
     <string name="battery_record_text">Працює окремо від твіків, без root, і триває після перезавантаження.</string>
     <string name="battery_start_failed">Система не дозволила запустити службу, тому історія батареї не записується. Відкрийте застосунок, щоб запустити її.</string>
     <string name="battery_clear">Видалити історію</string>
+    <string name="clear_text">Повернути дані буде неможливо.</string>
     <string name="battery_clear_text">Вона зберігається лише на цьому телефоні.</string>
     <string name="auto_disabled_title">Автоматичні профілі вимкнено</string>
     <string name="auto_disabled_text">Телефон двічі перезавантажився невдовзі після автоматичного перемикання профілю. Перевірте вибрані профілі й увімкніть перемикання знову.</string>

@@ -253,4 +253,15 @@ class UpdaterTest {
         blocked.onSessionResult(second, PackageInstaller.STATUS_FAILURE, null, null)
         assertNull(opened())
     }
+
+    @Test
+    fun `installed version leaves no file behind`() {
+        val folder = java.io.File(app.cacheDir, "updates").apply { mkdirs() }
+        val old = java.io.File(folder, "CraftForge-${com.craftforge.app.BuildConfig.VERSION_CODE}.apk").apply { writeBytes(apk) }
+        val next = java.io.File(folder, "CraftForge-${com.craftforge.app.BuildConfig.VERSION_CODE + 1}.apk").apply { writeBytes(apk) }
+        Updater(app, "$base/api", "$base/files/")
+        repeat(100) { if (old.exists()) Thread.sleep(20) }
+        assertFalse(old.exists())
+        assertTrue(next.exists())
+    }
 }

@@ -30,8 +30,14 @@ class BatteryHistory internal constructor(private val file: File) {
     @Synchronized
     fun add(sample: BatterySample) {
         if (file.length() > MAX_BYTES) {
-            val recent = list(sample.timeMs - KEEP_MS).takeLast(MAX_LINES)
-            file.writeText(recent.joinToString("") { format(it) })
+            // Довгі назви профілів роблять рядки довшими, тож міряємо байтами: інакше файл лишався б завеликим
+            // і переписувався з кожним записом.
+            var left = MAX_BYTES / 2
+            val recent = list(sample.timeMs - KEEP_MS).map(::format).takeLastWhile { line ->
+                left -= line.toByteArray().size
+                left >= 0
+            }
+            file.replaceText(recent.joinToString(""))
         }
         file.appendText(format(sample))
     }
@@ -70,8 +76,7 @@ class BatteryHistory internal constructor(private val file: File) {
     companion object {
         const val DAY_MS = 86_400_000L
         const val KEEP_MS = 7 * DAY_MS
-        private const val MAX_BYTES = 1_000_000L
-        private const val MAX_LINES = 15_000
+        internal const val MAX_BYTES = 1_000_000L
         private const val MIN_TIME_MS = 30 * 60_000L
 
         @Volatile

@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.*
+import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,7 +65,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                 val tfoRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_fastopen")
                 tcpFastOpenPath = tfoRaw?.let { "/proc/sys/net/ipv4/tcp_fastopen" }
-                isTcpFastOpenEnabled = tfoRaw == "3"
+                isTcpFastOpenEnabled = NodeValues.isFastOpen(tfoRaw)
 
                 val ecnRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_ecn")
                 tcpEcnPath = ecnRaw?.let { "/proc/sys/net/ipv4/tcp_ecn" }
@@ -131,7 +132,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             onCheckedChange = { isChecked ->
                                 isTcpFastOpenEnabled = isChecked
                                 val value = if (isChecked) "3" else "1"
-                                writer.write(resources.getString(R.string.net_tfo), listOfNotNull(tcpFastOpenPath), value, "saved_tcp_fastopen") { isTcpFastOpenEnabled = it == "3" }
+                                writer.write(resources.getString(R.string.net_tfo), listOfNotNull(tcpFastOpenPath), value, "saved_tcp_fastopen") { isTcpFastOpenEnabled = NodeValues.isFastOpen(it) }
                             }
                         )
                         rowShown = true

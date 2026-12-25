@@ -76,4 +76,10 @@ class NodeValuesTest {
         assertEquals("90", NodeValues.collapse("90\t90"))
         assertEquals("95 85", NodeValues.collapse("95\t85"))
     }
+
+    @Test
+    fun `fast open is read by its first bits`() {
+        listOf("3", "1027", " 3\n").forEach { assertTrue(it, NodeValues.isFastOpen(it)) }
+        listOf("0", "1", "2", "1025", "", null).forEach { assertFalse(it, NodeValues.isFastOpen(it)) }
+    }
 }
