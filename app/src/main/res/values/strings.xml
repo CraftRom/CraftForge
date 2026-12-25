@@ -683,6 +683,7 @@
     <string name="update_page">Open on GitHub</string>
     <string name="update_downloading">Downloading: %1$d%%</string>
     <string name="update_installing">Installing. If the system asks, confirm the update.</string>
+    <string name="update_open_installer">Open the installer</string>
     <string name="update_unsupported">This is a development build. It cannot be updated from releases.</string>
     <string name="update_allow_install">Allow CraftForge to install apps, then tap the button again.</string>
     <string name="update_more">More</string>

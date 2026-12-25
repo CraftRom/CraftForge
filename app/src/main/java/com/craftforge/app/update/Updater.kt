@@ -2,14 +2,17 @@ package com.craftforge.app.update
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.util.Log
+import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import com.craftforge.app.BuildConfig
+import com.craftforge.app.data.HiddenSettingsResolver
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -59,7 +62,9 @@ private class UpdateException(val problem: UpdateProblem, message: String? = nul
 class Updater internal constructor(
     context: Context,
     private val api: String = "https://api.github.com/repos/$REPOSITORY/releases?per_page=20",
-    private val downloads: String = "https://github.com/$REPOSITORY/releases/download/"
+    private val downloads: String = "https://github.com/$REPOSITORY/releases/download/",
+    /** MIUI та HyperOS обмежують встановлення через сеанс, тож там одразу відкриваємо системне вікно. */
+    private val needsInstaller: () -> Boolean = { HiddenSettingsResolver(context).isXiaomi }
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("Updates", Context.MODE_PRIVATE)
@@ -74,6 +79,14 @@ class Updater internal constructor(
     /** Сеанс, чиєї відповіді чекаємо; null — невідомо (процес щойно почався), [NO_SESSION] — жодного. */
     @Volatile
     private var session: Int? = null
+
+    /** Перевірений файл, який зараз встановлюємо. */
+    @Volatile
+    private var apk: File? = null
+    @Volatile
+    private var isConfirmShown = false
+    private var isVisible = false
+    private var waiting: Intent? = null
 
     private val _state = MutableStateFlow(UpdateState(checkedAt = prefs.getLong(KEY_CHECKED, 0L)))
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -149,8 +162,7 @@ class Updater internal constructor(
             try {
                 val apk = download(release)
                 verify(apk, release)
-                report { it.copy(step = UpdateStep.INSTALLING) }
-                install(apk)
+                startInstall(apk)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -158,6 +170,20 @@ class Updater internal constructor(
                 report { it.withProblem(e, UpdateProblem.INSTALL).copy(step = UpdateStep.NONE) }
                 Log.w(TAG, "Unable to update", e)
             }
+        }
+    }
+
+    internal suspend fun startInstall(file: File) {
+        report { it.copy(step = UpdateStep.INSTALLING) }
+        apk = file
+        isConfirmShown = false
+        if (needsInstaller()) return openInstaller()
+        try {
+            install(file)
+        } catch (e: IOException) {
+            Log.w(TAG, "Unable to use a session", e)
+            currentCoroutineContext().ensureActive()
+            openInstaller(e.message)
         }
     }
 
@@ -177,6 +203,7 @@ class Updater internal constructor(
         val step = synchronized(this) {
             cancelled?.cancel()
             session = NO_SESSION
+            waiting = null
             _state.getAndUpdate { it.copy(step = UpdateStep.NONE, problem = null, details = null) }.step
         }
         if (step == UpdateStep.NONE) return
@@ -294,9 +321,62 @@ class Updater internal constructor(
     /** Система може відповісти про скасований сеанс, коли вже триває нова спроба. */
     internal fun isExpected(id: Int): Boolean = session.let { it == null || it == id }
 
-    /** @param reason null, якщо користувач сам скасував встановлення. */
-    internal fun onInstallEnded(reason: String?, isCancelled: Boolean) = _state.update {
-        it.copy(step = UpdateStep.NONE, problem = if (isCancelled) null else UpdateProblem.INSTALL, details = reason)
+    /** @param confirm вікно, у якому користувач має підтвердити оновлення. */
+    internal fun onSessionResult(id: Int, status: Int, message: String?, confirm: Intent?) {
+        if (!isExpected(id)) return
+        when {
+            status == PackageInstaller.STATUS_PENDING_USER_ACTION && confirm != null -> {
+                isConfirmShown = true
+                show(confirm)
+            }
+            status == PackageInstaller.STATUS_SUCCESS -> finish(null)
+            // Відмовив сам користувач, а не система без жодного вікна.
+            status == PackageInstaller.STATUS_FAILURE_ABORTED && isConfirmShown -> finish(null)
+            else -> {
+                Log.w(TAG, "Session failed: $status $message")
+                openInstaller(message)
+            }
+        }
+    }
+
+    /**
+     * Звичайне системне вікно встановлення. Працює й там, де прошивка обмежує сеанси, але про результат
+     * не повідомляє: після успіху процес просто завершиться.
+     */
+    fun openInstaller(reason: String? = null) {
+        val file = apk?.takeIf { it.exists() } ?: return finish(UpdateProblem.INSTALL, reason)
+        session = NO_SESSION
+        val uri = runCatching { FileProvider.getUriForFile(app, "${app.packageName}.files", file) }
+            .getOrElse { return finish(UpdateProblem.INSTALL, it.message) }
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, APK_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = ClipData.newRawUri("", uri)
+        show(intent)
+    }
+
+    /** Згорнутому застосунку Android мовчки не дає відкрити вікно, тож показуємо його після повернення. */
+    private fun show(window: Intent) {
+        synchronized(this) {
+            waiting = window
+            if (!isVisible) return
+            waiting = null
+        }
+        runCatching { app.startActivity(window.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
+            Log.w(TAG, "Unable to open the installer", it)
+            if (window.action == Intent.ACTION_VIEW) finish(UpdateProblem.INSTALL, it.message) else openInstaller(it.message)
+        }
+    }
+
+    /** Повідомляє екран застосунку: коли його видно, а коли ні. */
+    fun setVisible(visible: Boolean) {
+        val window = synchronized(this) {
+            isVisible = visible
+            waiting.takeIf { visible }
+        }
+        window?.let(::show)
+    }
+
+    private fun finish(problem: UpdateProblem?, reason: String? = null) = _state.update {
+        it.copy(step = UpdateStep.NONE, problem = problem, details = reason)
     }
 
     companion object {
@@ -310,6 +390,7 @@ class Updater internal constructor(
         private const val TIMEOUT_MS = 15_000
         private const val BUFFER = 64 * 1024
         private const val NO_SESSION = -1
+        private const val APK_TYPE = "application/vnd.android.package-archive"
 
         /** Випуски мають власну назву пакета, тож збірка для розробки оновитися з них не може. */
         val isSupported: Boolean = BuildConfig.APPLICATION_ID.endsWith(".release")

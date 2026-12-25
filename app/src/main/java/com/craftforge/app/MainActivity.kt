@@ -82,6 +82,16 @@ class MainActivity : ComponentActivity() {
         BatteryHistoryService.restore(this)
     }
 
+    override fun onResume() {
+        super.onResume()
+        Updater.get(this).setVisible(true)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Updater.get(this).setVisible(false)
+    }
+
     private fun requestNotifications() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val permission = Manifest.permission.POST_NOTIFICATIONS
