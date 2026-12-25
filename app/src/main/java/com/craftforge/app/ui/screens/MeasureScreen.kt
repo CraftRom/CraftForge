@@ -34,6 +34,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.craftforge.app.R
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -90,23 +93,82 @@ private fun Metric.format(value: Double): String {
 fun MeasureScreen(onBack: () -> Unit) {
     val styles = infoCardStyles()
     val app = LocalContext.current.applicationContext
-    val store = remember { Measurements.open(app) }
-    val scope = rememberCoroutineScope()
-    var all by remember { mutableStateOf<List<Measurement>>(emptyList()) }
-    // Робота належить екрану: якщо з нього вийти, навантаження припиниться.
-    var job by remember { mutableStateOf<Job?>(null) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { store.list() } }
+    val model = viewModel { MeasureModel(app) }
+    val all = model.all
+    val isRunning = model.isRunning
 
     val view = LocalView.current
-    DisposableEffect(job != null) {
-        view.keepScreenOn = job != null
+    DisposableEffect(isRunning) {
+        view.keepScreenOn = isRunning
         onDispose { view.keepScreenOn = false }
     }
 
+    var isClearing by rememberSaveable { mutableStateOf(false) }
+    if (isClearing) {
+        ConfirmDialog(R.string.measure_clear, stringResource(R.string.clear_text), R.string.profile_delete, { isClearing = false }) {
+            isClearing = false
+            model.clear()
+        }
+    }
+
+    ConfigScreenLayout(title = stringResource(R.string.measure_title), styles = styles, onBack = onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            StyledBlockCard(title = "", styles = styles) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        stringResource(if (isRunning) R.string.measure_running else R.string.measure_how),
+                        color = styles.mutedTextColor,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (isRunning) {
+                        LinearProgressIndicator({ model.progress }, Modifier.fillMaxWidth().padding(top = 16.dp), drawStopIndicator = {})
+                        OutlinedButton(onClick = model::stop, Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.measure_stop)) }
+                    } else {
+                        Button(onClick = model::start, Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                            Text(stringResource(if (all.isEmpty()) R.string.measure_start else R.string.measure_again))
+                        }
+                    }
+                }
+            }
+            when {
+                all.size == 1 -> LastResult(all.single(), styles)
+                all.size > 1 -> ComparisonCards(all, styles)
+            }
+            if (all.isNotEmpty() && !isRunning) {
+                StyledBlockCard(title = "", styles = styles) {
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.measure_clear),
+                        subtitle = stringResource(R.string.battery_clear_text),
+                        icon = AppIcons.Delete,
+                        styles = styles
+                    ) { isClearing = true }
+                }
+            }
+        }
+    }
+}
+
+/** Живе, доки екран відкрито: поворот вимірювання не перериває, а вихід припиняє навантаження. */
+internal class MeasureModel(
+    private val app: Context,
+    private val store: Measurements = Measurements.open(app),
+    private val measure: suspend (Context, (Float) -> Unit) -> Measurement? = ::measure
+) : ViewModel() {
+    var all by mutableStateOf<List<Measurement>>(emptyList())
+        private set
+    var progress by mutableFloatStateOf(0f)
+        private set
+    private var job by mutableStateOf<Job?>(null)
+    val isRunning: Boolean get() = job != null
+
+    init {
+        viewModelScope.launch { all = withContext(Dispatchers.IO) { store.list() } }
+    }
+
     fun start() {
+        if (isRunning) return
         progress = 0f
-        job = scope.launch {
+        job = viewModelScope.launch {
             try {
                 val done = measure(app) { progress = it }
                 if (done == null) toast(app, R.string.measure_changed) else all = withContext(Dispatchers.IO) { store.add(done) }
@@ -122,49 +184,11 @@ fun MeasureScreen(onBack: () -> Unit) {
         }
     }
 
-    var isClearing by rememberSaveable { mutableStateOf(false) }
-    if (isClearing) {
-        ConfirmDialog(R.string.measure_clear, stringResource(R.string.clear_text), R.string.profile_delete, { isClearing = false }) {
-            isClearing = false
-            all = emptyList()
-            tweakScope.launch(Dispatchers.IO) { store.clear() }
-        }
-    }
+    fun stop() { job?.cancel() }
 
-    ConfigScreenLayout(title = stringResource(R.string.measure_title), styles = styles, onBack = onBack) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            StyledBlockCard(title = "", styles = styles) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        stringResource(if (job != null) R.string.measure_running else R.string.measure_how),
-                        color = styles.mutedTextColor,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    if (job != null) {
-                        LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(top = 16.dp), drawStopIndicator = {})
-                        OutlinedButton(onClick = { job?.cancel() }, Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.measure_stop)) }
-                    } else {
-                        Button(onClick = ::start, Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                            Text(stringResource(if (all.isEmpty()) R.string.measure_start else R.string.measure_again))
-                        }
-                    }
-                }
-            }
-            when {
-                all.size == 1 -> LastResult(all.single(), styles)
-                all.size > 1 -> ComparisonCards(all, styles)
-            }
-            if (all.isNotEmpty() && job == null) {
-                StyledBlockCard(title = "", styles = styles) {
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.measure_clear),
-                        subtitle = stringResource(R.string.battery_clear_text),
-                        icon = AppIcons.Delete,
-                        styles = styles
-                    ) { isClearing = true }
-                }
-            }
-        }
+    fun clear() {
+        all = emptyList()
+        tweakScope.launch(Dispatchers.IO) { store.clear() }
     }
 }
 

@@ -3,6 +3,9 @@ package com.craftforge.app.util
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -16,8 +19,31 @@ object TweakApplier {
     data class Summary(val applied: Int, val failed: Int, val rebootNeeded: Boolean = false)
 
     private const val TAG = "TweakApplier"
-    private const val ZRAM_KEY = "saved_zram_comp"
+    internal const val ZRAM_KEY = "saved_zram_comp"
     private const val GROUP_TIMEOUT_MS = 30_000L
+
+    data class ZramProgress(val stage: ZramApplyStage, val percent: Int)
+
+    private val _zram = MutableStateFlow<ZramProgress?>(null)
+
+    /** Перебудова ZRAM, яка триває зараз, хоч би хто її почав; null — жодної. */
+    val zram: StateFlow<ZramProgress?> = _zram.asStateFlow()
+
+    private suspend fun rebuildZram(
+        algorithm: String,
+        onZram: suspend (ZramApplyStage, Int) -> Unit,
+        change: suspend (String, suspend (ZramApplyStage, Int) -> Unit) -> RootManager.CmdResult = ZramManager.default::applyCompressionAlgorithm
+    ): RootManager.CmdResult {
+        _zram.value = ZramProgress(ZramApplyStage.PREPARING, 0)
+        try {
+            return change(algorithm) { stage, percent ->
+                _zram.value = ZramProgress(stage, percent)
+                onZram(stage, percent)
+            }
+        } finally {
+            _zram.value = null
+        }
+    }
 
     /** Два набори, застосовані водночас, перемішалися б. */
     private val switching = Mutex()
@@ -46,7 +72,7 @@ object TweakApplier {
         if (compression.isNotEmpty()) {
             onStep(Step.ZRAM)
             // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
-            count(ZramManager.default.applyCompressionAlgorithm(compression, onZram).ok)
+            count(rebuildZram(compression, onZram).ok)
         }
 
         onStep(Step.NODES)
@@ -71,7 +97,7 @@ object TweakApplier {
         change: suspend (String, suspend (ZramApplyStage, Int) -> Unit) -> RootManager.CmdResult = ZramManager.default::applyCompressionAlgorithm,
         onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = switching.withLock {
-        change(algorithm, onZram).also { if (it.ok) prefs.edit { putString(ZRAM_KEY, algorithm) } }
+        rebuildZram(algorithm, onZram, change).also { if (it.ok) prefs.edit { putString(ZRAM_KEY, algorithm) } }
     }
 
     /** Користувач вибрав набір. Те, чого в ньому немає, повертається до початкового. */

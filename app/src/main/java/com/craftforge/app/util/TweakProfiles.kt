@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import org.json.JSONObject
 
 data class TweakProfile(val name: String, val tweaks: Map<String, String>)
@@ -18,6 +22,14 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, p
         .filterKeys { it.startsWith(NAME_PREFIX) }
         .mapNotNull { (key, raw) -> parseTweaks(raw.toString())?.let { TweakProfile(key.removePrefix(NAME_PREFIX), it) } }
         .sortedBy { it.name.lowercase() }
+
+    /** Подія одразу й після кожної зміни профілів. */
+    val changes: Flow<Unit> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(Unit) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        send(Unit)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate()
 
     fun save(profile: TweakProfile) = prefs.edit { putString(NAME_PREFIX + profile.name, JSONObject(profile.tweaks).toString()) }
 
