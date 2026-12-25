@@ -87,6 +87,19 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
         }
     }
 
+    var isClearing by rememberSaveable { mutableStateOf(false) }
+    if (isClearing) {
+        ConfirmDialog(R.string.battery_clear, stringResource(R.string.clear_text), R.string.profile_delete, { isClearing = false }) {
+            isClearing = false
+            scope.launch {
+                period = withContext(Dispatchers.IO) {
+                    history.clear()
+                    load(history, periodMs)
+                }
+            }
+        }
+    }
+
     ConfigScreenLayout(title = stringResource(R.string.battery_history), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -116,14 +129,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                         subtitle = stringResource(R.string.battery_clear_text),
                         icon = AppIcons.Delete,
                         styles = styles
-                    ) {
-                        scope.launch {
-                            period = withContext(Dispatchers.IO) {
-                                history.clear()
-                                load(history, periodMs)
-                            }
-                        }
-                    }
+                    ) { isClearing = true }
                 }
             }
         }

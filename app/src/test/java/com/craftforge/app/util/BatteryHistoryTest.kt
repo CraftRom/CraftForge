@@ -6,7 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class BatteryHistoryTest {
 
     @get:Rule
@@ -65,5 +70,20 @@ class BatteryHistoryTest {
         val fresh = BatterySample(BatteryHistory.KEEP_MS * 2, 40, false, true, "stock")
         BatteryHistory(file).add(fresh)
         assertEquals(listOf(fresh), BatteryHistory(file).list(0))
+    }
+
+    @Test
+    fun `an oversized file keeps the latest half`() {
+        val file = tmp.newFile("big.csv")
+        val history = BatteryHistory(file)
+        val name = "profile:" + "ї".repeat(TweakProfiles.MAX_NAME)
+        val line = tmp.newFile("line.csv").also { BatteryHistory(it).add(sample(1.0, 50, profile = name)) }.readText().substringAfter(',')
+        file.writeText((1..12_000).joinToString("") { "$it,$line" })
+        assertTrue(file.length() > BatteryHistory.MAX_BYTES)
+        history.add(sample(1.0, 49, profile = name))
+        assertTrue(file.length() < BatteryHistory.MAX_BYTES * 2 / 3)
+        val left = history.list(0)
+        assertEquals(49, left.last().percent)
+        assertEquals(12_000L, left[left.size - 2].timeMs)
     }
 }

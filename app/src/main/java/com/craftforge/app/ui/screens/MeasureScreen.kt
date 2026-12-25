@@ -122,6 +122,15 @@ fun MeasureScreen(onBack: () -> Unit) {
         }
     }
 
+    var isClearing by rememberSaveable { mutableStateOf(false) }
+    if (isClearing) {
+        ConfirmDialog(R.string.measure_clear, stringResource(R.string.clear_text), R.string.profile_delete, { isClearing = false }) {
+            isClearing = false
+            all = emptyList()
+            tweakScope.launch(Dispatchers.IO) { store.clear() }
+        }
+    }
+
     ConfigScreenLayout(title = stringResource(R.string.measure_title), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             StyledBlockCard(title = "", styles = styles) {
@@ -152,10 +161,7 @@ fun MeasureScreen(onBack: () -> Unit) {
                         subtitle = stringResource(R.string.battery_clear_text),
                         icon = AppIcons.Delete,
                         styles = styles
-                    ) {
-                        all = emptyList()
-                        scope.launch(Dispatchers.IO) { store.clear() }
-                    }
+                    ) { isClearing = true }
                 }
             }
         }

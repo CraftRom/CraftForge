@@ -248,7 +248,7 @@ private fun ProfileRow(
 }
 
 @Composable
-private fun ConfirmDialog(@StringRes title: Int, text: String, @StringRes action: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun ConfirmDialog(@StringRes title: Int, text: String, @StringRes action: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },

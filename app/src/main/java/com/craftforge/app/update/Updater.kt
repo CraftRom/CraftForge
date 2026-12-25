@@ -97,6 +97,8 @@ class Updater internal constructor(
 
     init {
         scope.launch {
+            // Файл уже встановленої версії більше не потрібен.
+            folder.listFiles { file -> file.apkCode()?.let { it <= BuildConfig.VERSION_CODE } == true }?.forEach(File::delete)
             val releases = runCatching { Release.parse(saved.readText(), downloads) }.getOrNull() ?: return@launch
             _state.update { if (it.releases.isEmpty()) it.copy(releases = releases) else it }
         }
@@ -148,6 +150,8 @@ class Updater internal constructor(
             connection.disconnect()
         }
     }
+
+    private fun File.apkCode(): Int? = name.takeIf { extension == "apk" }?.removeSurrounding("CraftForge-", ".apk")?.toIntOrNull()
 
     fun canInstall(): Boolean = app.packageManager.canRequestPackageInstalls()
 
@@ -346,6 +350,8 @@ class Updater internal constructor(
     fun openInstaller(reason: String? = null) {
         val file = apk?.takeIf { it.exists() } ?: return finish(UpdateProblem.INSTALL, reason)
         session = NO_SESSION
+        // Незавершений сеанс тримав би копію файлу й міг би згодом показати друге вікно.
+        runCatching { abandonSessions() }
         val uri = runCatching { FileProvider.getUriForFile(app, "${app.packageName}.files", file) }
             .getOrElse { return finish(UpdateProblem.INSTALL, it.message) }
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, APK_TYPE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

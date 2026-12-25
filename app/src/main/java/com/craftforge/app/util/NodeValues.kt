@@ -8,6 +8,9 @@ package com.craftforge.app.util
  */
 object NodeValues {
 
+    /** `tcp_fastopen` — набір бітів: перші два вмикають клієнта й сервер, решту система може додати сама. */
+    fun isFastOpen(raw: String?): Boolean = raw?.trim()?.toIntOrNull()?.and(3) == 3
+
     private val WHITESPACE = Regex("\\s+")
     private val BRACKETED = Regex("\\[([^\\]]+)]")
     private val TRUE_VALUES = setOf("1", "y", "yes", "on", "true", "enabled")

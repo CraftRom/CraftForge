@@ -226,7 +226,9 @@ class GpuController internal constructor(private val root: String) {
 
     /** Повертає результати лише тих записів, для яких є збережене значення. */
     suspend fun applySaved(prefs: SharedPreferences): List<RootManager.CmdResult> = withContext(Dispatchers.IO) {
-        val state = read() ?: return@withContext emptyList()
+        if (KEYS.none(prefs::contains)) return@withContext emptyList()
+        // Вибір є, а GPU не знайдено: мовчати не можна, інакше служба звітувала б про повний успіх.
+        val state = read() ?: return@withContext listOf(RootManager.CmdResult(-1, "", "node_missing", used = "gpu"))
         val saved = saved(prefs, state)
         buildList {
             saved.governor?.let { add(RootManager.writeNode(state.device.governorPath!!, it)) }

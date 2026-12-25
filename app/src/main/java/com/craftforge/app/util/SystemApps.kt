@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import android.webkit.WebView
 import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShizukuAccess
@@ -95,6 +97,11 @@ class SystemApps(context: Context) {
         add(ShizukuAccess.PACKAGE)
         fun secure(name: String) = Settings.Secure.getString(app.contentResolver, name)?.substringBefore('/')?.let(::add)
         secure(Settings.Secure.DEFAULT_INPUT_METHOD)
+        // Коли дзвонилок кілька, намір веде до вікна вибору, а не до жодної з них.
+        val telecom = app.getSystemService(TelecomManager::class.java)
+        listOf(
+            { telecom?.defaultDialerPackage }, { telecom?.systemDialerPackage }, { Telephony.Sms.getDefaultSmsPackage(app) }
+        ).forEach { find -> runCatching(find).getOrNull()?.let(::add) }
         runCatching { WebView.getCurrentWebViewPackage()?.packageName }.getOrNull()?.let(::add)
         packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).forEach { add(it.activityInfo.packageName) }
         listOf(Intent(Intent.ACTION_DIAL), Intent(Settings.ACTION_SETTINGS))

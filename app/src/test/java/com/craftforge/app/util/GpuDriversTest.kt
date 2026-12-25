@@ -1,9 +1,11 @@
 package com.craftforge.app.util
 
 import androidx.core.content.edit
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -14,7 +16,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -130,5 +131,13 @@ class GpuDriversTest {
     fun `older mediatek table`() {
         val raw = "[00] freq = 836000, vgpu = 65000\n[01] freq = 700000, vgpu = 60000\n"
         assertEquals(listOf(836_000L, 700_000L), GpuController.parseFrequencies(raw, isOppTable = true))
+    }
+
+    @Test
+    fun `saved choice without a gpu is a failure`() = runBlocking {
+        prefs.edit().clear().commit()
+        assertTrue(GpuController(tmp.root.path).applySaved(prefs).isEmpty())
+        prefs.edit().putString(GpuController.KEY_GOVERNOR, "performance").commit()
+        assertFalse(GpuController(tmp.root.path).applySaved(prefs).single().ok)
     }
 }

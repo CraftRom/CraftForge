@@ -2,6 +2,7 @@ package com.craftforge.app.util
 
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -58,6 +59,19 @@ object TweakApplier {
 
         onStep(Step.DONE)
         return Summary(applied, failed)
+    }
+
+    /**
+     * Користувач змінив алгоритм ZRAM. Перебудова триває довго; якби за цей час перемкнувся профіль, вибір
+     * зберігся б уже поверх нового набору.
+     */
+    suspend fun setZram(
+        prefs: SharedPreferences,
+        algorithm: String,
+        change: suspend (String, suspend (ZramApplyStage, Int) -> Unit) -> RootManager.CmdResult = ZramManager.default::applyCompressionAlgorithm,
+        onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
+    ): RootManager.CmdResult = switching.withLock {
+        change(algorithm, onZram).also { if (it.ok) prefs.edit { putString(ZRAM_KEY, algorithm) } }
     }
 
     /** Користувач вибрав набір. Те, чого в ньому немає, повертається до початкового. */
