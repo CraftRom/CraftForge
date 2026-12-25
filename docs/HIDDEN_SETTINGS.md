@@ -238,6 +238,10 @@ Android 12 до 17. Пункти «параметрів розробника» �
 поточні робочий стіл, клавіатура, WebView і телефон, а також перелік `SystemApps.PROTECTED`. Його складено за
 позначками Unsafe та Expert із [Universal Android Debloater](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation).
 
+Готові набори (`AppSet`) містять лише службу реклами, аналітику, звіти про помилки та фонові служби Facebook. Якщо
+HyperOS забороняє `pm disable-user`, застосунок прибирається через `pm uninstall -k`. «Повернути все» повертає те, що
+вимкнено саме через CraftForge.
+
 Якщо щось пішло не так, застосунок можна повернути з комп'ютера:
 `adb shell cmd package install-existing --user 0 <пакет>` або `adb shell pm enable <пакет>`.
 

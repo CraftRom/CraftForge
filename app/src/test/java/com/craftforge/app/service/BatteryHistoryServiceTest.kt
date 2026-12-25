@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.BatteryManager
 import androidx.core.content.edit
 import com.craftforge.app.receiver.BootReceiver
+import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.BootGuard
@@ -38,7 +39,10 @@ class BatteryHistoryServiceTest {
     private fun run(intent: Intent = Intent()) = Robolectric.buildService(BatteryHistoryService::class.java, intent).create().startCommand(0, 1).also { service = it }
 
     @Before
-    fun setUp() = history.clear()
+    fun setUp() {
+        history.clear()
+        BatteryHistoryService.prefs(app).edit(commit = true) { clear() }
+    }
 
     @After
     fun tearDown() {
@@ -116,5 +120,34 @@ class BatteryHistoryServiceTest {
         started()
         boot()
         assertNull(started().firstOrNull())
+    }
+
+    @Test
+    fun `alerts keep the service without recording`() {
+        BatteryHistoryService.disable(app)
+        assertTrue(BatteryHistoryService.setLimits(app, AlertLimits(chargePercent = 80)))
+        run()
+        assertFalse(BatteryHistoryService.isRunning)
+        val manager = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        fun isAnnounced() = manager.allNotifications.any { "80%" in it.extras.getString(Notification.EXTRA_TITLE).orEmpty() }
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (!isAnnounced() && System.nanoTime() < deadline) {
+            app.sendBroadcast(
+                Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, 80).putExtra(BatteryManager.EXTRA_SCALE, 100)
+                    .putExtra(BatteryManager.EXTRA_PLUGGED, 1)
+            )
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        assertTrue(isAnnounced())
+        assertTrue(history.list(0).isEmpty())
+
+        // Вимкнено останнє, заради чого служба працювала.
+        started()
+        BatteryHistoryService.setLimits(app, AlertLimits())
+        assertEquals(listOf("BatteryHistoryService"), started())
+        service!!.startCommand(0, 2)
+        assertTrue(shadowOf(service!!.get()).isStoppedBySelf)
     }
 }

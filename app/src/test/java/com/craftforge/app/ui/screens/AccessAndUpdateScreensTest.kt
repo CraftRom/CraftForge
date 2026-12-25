@@ -66,7 +66,7 @@ class AccessAndUpdateScreensTest {
     @Test
     fun `protected app has no actions and others can be turned off`() {
         val apps = listOf(
-            SystemApp("com.miui.analytics", "Analytics", AppState.ENABLED, isHidden = true, isProtected = false),
+            SystemApp("com.miui.compass", "Compass", AppState.ENABLED, isHidden = true, isProtected = false),
             SystemApp("com.miui.securitycenter", "Безпека", AppState.ENABLED, isHidden = true, isProtected = true)
         )
         val actions = mutableListOf<Pair<String, AppAction>>()
@@ -75,8 +75,23 @@ class AccessAndUpdateScreensTest {
         rule.onNodeWithText("Вимкнути").assertDoesNotExist()
         rule.onNodeWithText("Закрити").performClick()
         assertTrue(actions.isEmpty())
-        rule.onNodeWithText("Analytics").performClick()
+        rule.onNodeWithText("Compass").performClick()
         rule.onNodeWithText("Вимкнути").performClick()
-        assertEquals(listOf("com.miui.analytics" to AppAction.DISABLE), actions)
+        assertEquals(listOf("com.miui.compass" to AppAction.DISABLE), actions)
+    }
+
+    @Test
+    fun `set asks first and everything can be brought back`() {
+        val ads = SystemApp("com.miui.analytics", "Analytics", AppState.ENABLED, isHidden = true, isProtected = false)
+        val off = SystemApp("com.miui.msa.global", "MSA", AppState.REMOVED, isHidden = true, isProtected = false)
+        val calls = mutableListOf<Pair<List<SystemApp>, Boolean>>()
+        rule.setContent {
+            SystemAppsList(listOf(ads, off), canChange = true, null, infoCardStyles(), {}, setOf(off.packageName), { apps, turnOff -> calls += apps to turnOff }) { _, _ -> }
+        }
+        rule.onNodeWithText("Реклама та збір даних").performClick()
+        assertTrue(calls.isEmpty())
+        rule.onNodeWithText("Вимкнути").performClick()
+        rule.onNodeWithText("Повернути все").performClick()
+        assertEquals(listOf(listOf(ads) to true, listOf(off) to false), calls)
     }
 }

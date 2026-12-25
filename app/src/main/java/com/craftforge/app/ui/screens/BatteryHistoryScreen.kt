@@ -1,6 +1,7 @@
 package com.craftforge.app.ui.screens
 
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,11 +37,13 @@ import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsDivider
+import com.craftforge.app.ui.theme.SettingsDropdownRow
 import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.Drain
@@ -52,6 +55,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val REFRESH_MS = 60_000L
+private val CHARGE_LEVELS = listOf(70, 80, 85, 90, 95, 100)
+private val HEAT_LEVELS = listOf(38, 40, 42, 45, 48)
 
 /** Прочитане разом: інакше графік на мить показав би старі дані в новому проміжку. */
 internal data class BatteryPeriod(val samples: List<BatterySample>, val drain: List<ProfileDrain>, val from: Long, val to: Long)
@@ -75,6 +80,8 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     var isWeek by rememberSaveable { mutableStateOf(false) }
     val isRecording by BatteryHistoryService.running.collectAsStateWithLifecycle()
     val isRooted by produceState(RootManager.rootState) { value = withContext(Dispatchers.IO) { RootManager.hasRoot() } }
+    val alertPrefs = remember { BatteryHistoryService.prefs(app) }
+    val limits by rememberFromPrefs(alertPrefs) { BatteryHistoryService.limits(alertPrefs) }
     var period by remember { mutableStateOf<BatteryPeriod?>(null) }
     val periodMs = if (isWeek) BatteryHistory.KEEP_MS else BatteryHistory.DAY_MS
 
@@ -119,7 +126,15 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                         }
                     }
                 )
-                if (isRecording) BackgroundLimitRow(isRooted == true, styles)
+                if (isRecording || limits.isAny) BackgroundLimitRow(isRooted == true, styles)
+            }
+            StyledBlockCard(title = stringResource(R.string.battery_alerts), styles = styles) {
+                fun set(new: AlertLimits) {
+                    if (!BatteryHistoryService.setLimits(app, new)) Toast.makeText(app, R.string.start_failed_title, Toast.LENGTH_LONG).show()
+                }
+                AlertRow(R.string.battery_alert_charged, R.string.battery_alert_charged_text, limits.chargePercent, CHARGE_LEVELS, "%", styles) { set(limits.copy(chargePercent = it)) }
+                SettingsDivider(styles)
+                AlertRow(R.string.battery_alert_hot, R.string.battery_alert_hot_text, limits.temperatureC, HEAT_LEVELS, "°C", styles) { set(limits.copy(temperatureC = it)) }
             }
             period?.let { BatteryPeriodCards(it, styles) } ?: LoadingCards(styles)
             if (period?.samples?.isNotEmpty() == true) {
@@ -134,6 +149,19 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun AlertRow(
+    @StringRes title: Int, @StringRes subtitle: Int, value: Int, levels: List<Int>, unit: String, styles: InfoCardStyles, onChange: (Int) -> Unit
+) {
+    val off = stringResource(R.string.battery_alert_off)
+    SettingsDropdownRow(
+        title = stringResource(title), subtitle = stringResource(subtitle),
+        currentValue = if (value > 0) "$value$unit" else off,
+        availableValues = listOf(off) + levels.map { "$it$unit" },
+        isRooted = true, styles = styles
+    ) { onChange(it.removeSuffix(unit).toIntOrNull() ?: 0) }
 }
 
 @Composable

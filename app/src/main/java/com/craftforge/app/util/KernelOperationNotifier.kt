@@ -22,6 +22,8 @@ object KernelOperationNotifier {
     private const val AUTO_NOTIFICATION_ID = 2005
     private const val START_NOTIFICATION_ID = 2006
     private const val HISTORY_NOTIFICATION_ID = 2007
+    private const val ALERT_NOTIFICATION_ID = 2010
+    private const val ALERT_CHANNEL_ID = "craftforge_battery_alerts"
 
     private fun manager(context: Context): NotificationManager {
         return context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -88,6 +90,32 @@ object KernelOperationNotifier {
 
     fun showHistoryStopped(context: Context) =
         showWarning(context, HISTORY_NOTIFICATION_ID, R.string.start_failed_title, R.string.battery_start_failed)
+
+    /** На відміну від решти, зі звуком: користувач сам просив його покликати. */
+    fun showBatteryAlert(context: Context, alert: BatteryAlert, now: BatteryNow) {
+        if (!canNotify(context)) return
+        manager(context).createNotificationChannel(
+            NotificationChannel(ALERT_CHANNEL_ID, context.getString(R.string.battery_alert_channel), NotificationManager.IMPORTANCE_HIGH)
+        )
+        val (title, note) = when (alert) {
+            BatteryAlert.CHARGED -> context.getString(R.string.battery_alert_charged_title, "${now.percent}%") to R.string.battery_alert_charged_note
+            BatteryAlert.HOT -> context.getString(R.string.battery_alert_hot_title, "%.1f°C".format(now.temperatureC)) to R.string.battery_alert_hot_note
+        }
+        val id = ALERT_NOTIFICATION_ID + alert.ordinal
+        val open = PendingIntent.getActivity(
+            context, id, MainActivity.batteryHistoryIntent(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_battery_history)
+            .setContentTitle(title)
+            .setContentText(context.getString(note))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(note)))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager(context).notify(id, notification)
+    }
 
     private fun showWarning(context: Context, id: Int, @StringRes title: Int, @StringRes message: Int) {
         if (!canNotify(context)) return

@@ -101,4 +101,42 @@ class SystemAppsTest {
         assertTrue(byName.getValue("com.vendor.dialer").isProtected)
         assertTrue(byName.getValue("com.vendor.sms").isProtected)
     }
+
+    private fun remove(name: String) {
+        install(name)
+        val info = packages.getInternalMutablePackageInfo(name)
+        info.applicationInfo!!.flags = info.applicationInfo!!.flags and ApplicationInfo.FLAG_INSTALLED.inv()
+    }
+
+    @Test
+    fun `set is removed when the system forbids disabling and comes back at once`() {
+        install("com.miui.analytics")
+        install("com.miui.msa.global")
+        ShizukuAccess.resetForTests { command ->
+            commands += command
+            val name = command.substringAfter('\'').substringBefore('\'')
+            when {
+                // Частину застосунків HyperOS вимкнути не дає.
+                "disable-user" in command && name == "com.miui.msa.global" -> Unit
+                "disable-user" in command -> install(name, isEnabled = false)
+                "uninstall" in command -> remove(name)
+                else -> install(name)
+            }
+            RootManager.CmdResult(0, "SecurityException", "")
+        }
+        assertTrue(apps.turnOff(AppSet.ADS.activeIn(apps.list())).isEmpty())
+        val states = apps.list().associate { it.packageName to it.state }
+        assertEquals(AppState.DISABLED, states["com.miui.analytics"])
+        assertEquals(AppState.REMOVED, states["com.miui.msa.global"])
+        assertEquals(setOf("com.miui.analytics", "com.miui.msa.global"), apps.changedHere())
+        assertTrue(AppSet.ADS.activeIn(apps.list()).isEmpty())
+
+        assertTrue(apps.restore(apps.list().filter { it.packageName in apps.changedHere() }).isEmpty())
+        assertTrue(apps.changedHere().isEmpty())
+        assertEquals(2, AppSet.ADS.activeIn(apps.list()).size)
+    }
+
+    @Test
+    fun `sets hold nothing protected`() =
+        AppSet.entries.flatMap { it.packages }.forEach { name -> assertTrue(name, name !in SystemApps.PROTECTED && SystemApps.PROTECTED_PREFIXES.none(name::startsWith)) }
 }
