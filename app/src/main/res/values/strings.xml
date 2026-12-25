@@ -1105,4 +1105,26 @@
     <string name="widget_updated">Updated at %1$s</string>
     <string name="widget_refresh">Refresh</string>
     <string name="widget_empty" translatable="false">—</string>
+    <string name="search_title">Search</string>
+    <string name="search_hint">Tweaks and system settings</string>
+    <string name="search_empty">Nothing found</string>
+    <string name="search_empty_text">Try another word or part of it.</string>
+    <string name="search_own">In CraftForge</string>
+    <string name="search_system">System settings</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_subtitle">Save settings to a file and restore them.</string>
+    <string name="backup_create">Create a backup</string>
+    <string name="backup_create_text">Tweaks, profiles, automatic rules, appearance and battery alerts. Measurements and battery history are not included.</string>
+    <string name="backup_restore">Restore from a file</string>
+    <string name="backup_restore_subtitle">Your profiles are kept.</string>
+    <string name="backup_restore_action">Restore</string>
+    <string name="backup_restore_text">Appearance, battery settings and automatic rules will be replaced with those from the file. Tweaks will be added as a profile and not applied. Turn on automatic profiles yourself afterwards.</string>
+    <string name="backup_tweaks_profile">From backup</string>
+    <string name="backup_created">Backup saved</string>
+    <string name="backup_create_failed">Could not save the backup</string>
+    <string name="backup_restore_failed">This is not a CraftForge backup, or a newer version made it. Nothing was changed.</string>
+    <string name="backup_restored">Settings restored. Profiles added: %1$d.</string>
+    <string name="backup_restored_tweaks">The saved tweaks are in the profile “%1$s”. Apply it when you are ready.</string>
+    <string name="backup_restored_rules">Automatic profiles are turned off. Check the rules and turn them on.</string>
+    <string name="backup_restored_foreign">The backup is from another device, so CPU and GPU settings were skipped.</string>
 </resources>

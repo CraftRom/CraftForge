@@ -1,0 +1,39 @@
+package com.craftforge.app.ui.screens
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "uk")
+class SearchTest {
+
+    private val items = listOf(
+        Found("Сховище", "Планувальник і пам'ять", TweaksRoute.IO_CONFIG),
+        Found("Пам'ять ZRAM", "Стиснення", TweaksRoute.IO_CONFIG),
+        Found("Мережа", "TCP", TweaksRoute.NET_CONFIG)
+    )
+    private fun titles(query: String) = search(items, query).map { it.title }
+
+    @Test
+    fun `title matches come first and every word is needed`() {
+        assertEquals(listOf("Пам'ять ZRAM", "Сховище"), titles("ПАМ\u2019ЯТЬ"))
+        assertEquals(listOf("Пам'ять ZRAM"), titles(" zram  пам "))
+        assertTrue(titles("zram tcp").isEmpty())
+        assertTrue(titles("  ").isEmpty())
+    }
+
+    @Test
+    fun `no entry has an unfilled placeholder`() {
+        val resources = RuntimeEnvironment.getApplication().resources
+        SETTINGS.forEach { entry ->
+            val text = resources.getString(entry.title) + resources.getString(entry.subtitle)
+            assertFalse(text, "%1" in text)
+        }
+    }
+}

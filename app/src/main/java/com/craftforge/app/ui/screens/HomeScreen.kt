@@ -61,7 +61,9 @@ fun HomeScreen(
     onAppearance: () -> Unit,
     onUpdate: () -> Unit,
     onProfiles: () -> Unit,
-    onAccess: () -> Unit
+    onAccess: () -> Unit,
+    onSearch: () -> Unit,
+    onBackup: () -> Unit
 ) {
     val styles = infoCardStyles()
     val unknown = stringResource(R.string.common_unknown)
@@ -114,6 +116,14 @@ fun HomeScreen(
         item(key = "links") {
             StyledBlockCard(title = stringResource(R.string.home_sections), styles = styles) {
                 SettingsNavigationRow(
+                    title = stringResource(R.string.search_title),
+                    subtitle = stringResource(R.string.search_hint),
+                    icon = AppIcons.Search,
+                    styles = styles,
+                    onClick = onSearch
+                )
+                SettingsDivider(styles)
+                SettingsNavigationRow(
                     title = stringResource(R.string.detail_title),
                     subtitle = stringResource(R.string.detail_subtitle),
                     icon = AppIcons.Device,
@@ -143,6 +153,14 @@ fun HomeScreen(
                     icon = AppIcons.Appearance,
                     styles = styles,
                     onClick = onAppearance
+                )
+                SettingsDivider(styles)
+                SettingsNavigationRow(
+                    title = stringResource(R.string.backup_title),
+                    subtitle = stringResource(R.string.backup_subtitle),
+                    icon = AppIcons.Backup,
+                    styles = styles,
+                    onClick = onBackup
                 )
                 SettingsDivider(styles)
                 val newer = update.newer().firstOrNull()

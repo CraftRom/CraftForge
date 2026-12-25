@@ -53,6 +53,8 @@ object AppIcons {
     // Програма
     val History = icon("History", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0zM12 7v5l3.5 2")
     val Code = icon("Code", "M8 7l-5 5 5 5 M16 7l5 5-5 5")
+    val Search = icon("Search", "M4 10.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0 -13 0z M15.5 15.5l4.5 4.5")
+    val Backup = icon("Backup", "M4 5h16v4h-16z M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-9 M10 13h4")
     val Refresh = icon("Refresh", "M20 5v5h-5 M19.7 10a8 8 0 1 0 0.3 4")
     val Crash = icon("Crash", "M12 8h0a4 4 0 0 1 4 4v4a4 4 0 0 1 -4 4h0a4 4 0 0 1 -4 -4v-4a4 4 0 0 1 4 -4zM8 12h-4 M16 12h4 M8 16h-4 M16 16h4 M9.5 8l-1.5-3 M14.5 8l1.5-3")
 

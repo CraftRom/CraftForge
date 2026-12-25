@@ -6,13 +6,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.craftforge.app.ui.screens.TweaksRoute
@@ -83,6 +86,8 @@ class NavigationTest {
             "Root-доступ" to TweaksRoute.ACCESS.path,
             "Системні твіки" to TweaksRoute.MAIN.path,
             "Приховані налаштування, застосунки, root і Shizuku" to TweaksRoute.SYSTEM.path,
+            "Пошук" to SEARCH_ROUTE,
+            "Резервна копія" to BACKUP_ROUTE,
             "Оформлення" to APPEARANCE_ROUTE,
             "Програма та оновлення" to UPDATE_ROUTE
         )) {
@@ -117,5 +122,18 @@ class NavigationTest {
         }
         tapBack()
         assertEquals(HOME_ROUTE, route)
+    }
+
+    @Test
+    fun `search leads to the setting and back to the results`() {
+        open("Пошук")
+        compose.onNode(hasSetTextAction()).performTextInput("zram")
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Алгоритм ZRAM")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Алгоритм ZRAM").performClick()
+        compose.waitForIdle()
+        assertEquals(TweaksRoute.IO_CONFIG.path, route)
+        tapBack()
+        assertEquals(SEARCH_ROUTE, route)
+        compose.onNodeWithText("Алгоритм ZRAM").assertExists()
     }
 }

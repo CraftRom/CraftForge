@@ -82,6 +82,9 @@ class DiagnosticsReport internal constructor(private val root: String) {
             appendLine("${it.setting.origin} ${it.access} ${it.setting.id} ${it.component.flattenToShortString()}")
         }
 
+        section("Refresh rate")
+        appendLine(refreshRate())
+
         if (!isRooted) {
             section("Kernel nodes")
             appendLine("read without root${if (canUseShell()) ", as shell and as the app" else ""}: some values are missing")
@@ -114,6 +117,12 @@ class DiagnosticsReport internal constructor(private val root: String) {
             "echo \"userdata -> \$(readlink -f $root/dev/block/by-name/userdata)\"; " +
             "for d in $root/sys/block/*; do n=\${d##*/}; case \$n in loop*|ram*) continue;; esac; " +
             "echo \"\$n sectors=\$(cat \$d/size) removable=\$(cat \$d/removable) slaves=\$(ls \$d/slaves | tr '\\n' ' ')\"; done"
+    )
+
+    /** Ключі частоти екрана в кожній оболонці свої, і назвати їх може лише сам телефон. */
+    private fun refreshRate(): String = shellOrOwn(
+        "for t in system secure global; do settings list \$t | grep -iE '^[a-z_.]*(refresh_rate|fps|smart_dfps)[a-z_.]*=' | sed \"s/^/\$t /\"; done; " +
+            "getprop | grep -iE 'refresh_rate|dfps|fps_switch'"
     )
 
     private fun canUseShell() = RootManager.rootState != true && ShizukuAccess.state.value == ShizukuState.READY

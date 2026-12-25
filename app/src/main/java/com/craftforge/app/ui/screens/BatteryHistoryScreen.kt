@@ -2,12 +2,18 @@ package com.craftforge.app.ui.screens
 
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -177,16 +183,27 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
     if (period.drain.isEmpty()) return
     val context = LocalContext.current
     StyledBlockCard(title = stringResource(R.string.battery_drain), styles = styles) {
+        // Одна шкала на всі смуги, інакше порівнювати профілі було б неможливо.
+        val top = period.drain.flatMap { listOfNotNull(it.screenOn.perHour, it.screenOff.perHour) }.maxOrNull() ?: 0.0
         period.drain.forEachIndexed { index, item ->
             if (index > 0) SettingsDivider(styles)
-            SettingsRow(
-                title = context.profileTitle(item.profile),
-                subtitle = "${stringResource(R.string.battery_drain_on)}: ${text(item.screenOn)}\n${stringResource(R.string.battery_drain_off)}: ${text(item.screenOff)}",
-                modifier = Modifier.semantics(mergeDescendants = true) {},
-                styles = styles
-            )
+            Column(
+                Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(context.profileTitle(item.profile), style = MaterialTheme.typography.bodyLarge, color = styles.titleTextColor)
+                DrainBar(R.string.battery_drain_on, item.screenOn, top, styles)
+                DrainBar(R.string.battery_drain_off, item.screenOff, top, styles)
+            }
         }
     }
+}
+
+@Composable
+private fun DrainBar(@StringRes label: Int, drain: Drain, top: Double, styles: InfoCardStyles) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text("${stringResource(label)}: ${text(drain)}", style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
+    val share = drain.perHour?.takeIf { top > 0 }?.let { (it / top).toFloat() } ?: return@Column
+    Box(Modifier.fillMaxWidth(share.coerceIn(0.01f, 1f)).height(8.dp).background(styles.accentColor, RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)))
 }
 
 @Composable
