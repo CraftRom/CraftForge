@@ -134,7 +134,7 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, i
         private val SAFE_VALUE = Regex("[A-Za-z0-9_.,:\\- ]{1,64}")
 
         /** Частоти й кластери в кожного пристрою свої. */
-        private val DEVICE_SPECIFIC = Regex("cluster_.+|core_.+|saved_gpu_.+|saved_adreno.+|saved_(min|max)_freq|saved_interactive_hispeed.*")
+        private val DEVICE_SPECIFIC = Regex("cluster_.+|core_.+|saved_gpu_.+|saved_adreno.+|saved_cpuset_.+|saved_(min|max)_freq|saved_interactive_hispeed.*")
 
         fun refOf(name: String): String = NAME_PREFIX + name
 

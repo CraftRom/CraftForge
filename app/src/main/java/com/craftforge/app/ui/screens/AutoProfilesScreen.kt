@@ -217,10 +217,7 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
                 ) {
                     tweakScope.launch {
                         // Із root чи Shizuku дозвіл можна видати одразу, без пошуку в налаштуваннях.
-                        hasAccess = withContext(Dispatchers.IO) {
-                            if (Privileged.level() != PrivilegeLevel.NONE) Privileged.exec("cmd appops set ${app.packageName} GET_USAGE_STATS allow")
-                            ForegroundApp.hasAccess(app)
-                        }
+                        hasAccess = grantUsageAccess(app)
                         if (!hasAccess) openUsageAccess(context)
                     }
                 }
@@ -273,12 +270,17 @@ private fun ProfileChoice(
     ) { value -> onSelect(profiles.firstOrNull { it.second == value }?.first) }
 }
 
-private fun openUsageAccess(context: Context) {
+internal suspend fun grantUsageAccess(app: Context): Boolean = withContext(Dispatchers.IO) {
+    if (Privileged.level() != PrivilegeLevel.NONE) Privileged.exec("cmd appops set ${app.packageName} GET_USAGE_STATS allow")
+    ForegroundApp.hasAccess(app)
+}
+
+internal fun openUsageAccess(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         .onFailure { Toast.makeText(context.applicationContext, R.string.common_unavailable, Toast.LENGTH_LONG).show() }
 }
 
-private fun appName(context: Context, packageName: String): String? = runCatching {
+internal fun appName(context: Context, packageName: String): String? = runCatching {
     val packages = context.packageManager
     packages.getApplicationInfo(packageName, 0).loadLabel(packages).toString()
 }.getOrNull()
@@ -295,7 +297,7 @@ private fun installedApps(context: Context): List<AppEntry> {
 }
 
 @Composable
-private fun AppPicker(excluded: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+internal fun AppPicker(excluded: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val app = LocalContext.current.applicationContext
     var query by rememberSaveable { mutableStateOf("") }
     var apps by remember { mutableStateOf<List<AppEntry>?>(null) }

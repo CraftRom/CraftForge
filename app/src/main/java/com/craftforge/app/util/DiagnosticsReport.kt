@@ -216,13 +216,20 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "/sys/class/power_supply/*/type", "/sys/class/power_supply/*/current_now",
                 "/sys/class/power_supply/*/voltage_now", "/sys/class/power_supply/*/charge_full*",
                 "/sys/class/power_supply/*/cycle_count"
-            )
+            ),
+            "Charging control" to ChargeLimiter.PATHS,
+            "Task groups" to listOf("/dev/cpuctl/*/cpu.uclamp.m*", "/dev/cpuset/*/cpus")
         )
 
         /** Створює звіт і повертає намір, яким користувач сам обирає, куди його надіслати. */
         suspend fun shareIntent(context: Context): Intent = withContext(Dispatchers.IO) {
+            shareText(context, FILE_NAME, default.build(context))
+        }
+
+        /** Текст файлом: у саме повідомлення довгий журнал не вміщується. */
+        fun shareText(context: Context, name: String, text: String): Intent {
             val folder = File(context.cacheDir, "diagnostics").apply { mkdirs() }
-            val file = File(folder, FILE_NAME).apply { writeText(default.build(context)) }
+            val file = File(folder, name).apply { writeText(text) }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             val send = Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
@@ -231,7 +238,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             // Дозвіл на читання система передає обраному застосунку саме через clipData.
             send.clipData = ClipData.newRawUri("", uri)
-            Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            return Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 }

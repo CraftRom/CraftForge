@@ -44,8 +44,23 @@ object NodeValues {
         val actual = normalize(readBack)
         if (target == actual) return true
         if (BRACKETED.containsMatchIn(actual)) return selected(actual) == target
+        if ('.' in actual || actual == "max") sameShare(target, actual)?.let { return it }
         val targetBool = toBooleanOrNull(target) ?: return false
         return targetBool == toBooleanOrNull(actual)
+    }
+
+    /** uclamp показує частку з двома знаками, а повну — словом: `20` -> `20.00`, `100` -> `max`. */
+    private fun sameShare(target: String, actual: String): Boolean? {
+        fun share(text: String) = if (text == "max") 100.0 else text.toDoubleOrNull()
+        return (share(target) ?: return null) == share(actual)
+    }
+
+    /** `[0, 1, 2, 3, 7]` -> `0-3,7`. */
+    fun formatCpuList(cpus: Collection<Int>): String {
+        val sorted = cpus.distinct().sorted()
+        val starts = sorted.filter { it - 1 !in sorted }
+        val ends = sorted.filter { it + 1 !in sorted }
+        return starts.zip(ends).joinToString(",") { (first, last) -> if (first == last) "$first" else "$first-$last" }
     }
 
     /**

@@ -36,10 +36,11 @@ import kotlinx.coroutines.withContext
 
 /** @param isSystem екран належить розділу «Система», а не «Твіки». */
 enum class TweaksRoute(val needsRoot: Boolean = true, val isSystem: Boolean = false) {
-    MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
+    MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, TASKS_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
     MEASURE(needsRoot = false), BATTERY(needsRoot = false),
     SYSTEM(needsRoot = false, isSystem = true), ACCESS(isSystem = true), HIDDEN(needsRoot = false, isSystem = true),
-    HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true)
+    HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true),
+    REFRESH_RATE(needsRoot = false, isSystem = true), BOOT_LOG(needsRoot = false, isSystem = true)
 }
 
 private val NO_REVERTS = MutableStateFlow(0)
@@ -69,6 +70,7 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.PROFILES -> ProfilesScreen(isRooted, onBack)
             TweaksRoute.AUTO -> AutoProfilesScreen(isRooted, onBack)
             TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted, onBack)
+            TweaksRoute.TASKS_CONFIG -> TasksConfigScreen(isRooted, onBack)
             TweaksRoute.GPU_CONFIG -> GpuConfigScreen(isRooted, onBack)
             TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted, onBack)
             TweaksRoute.NET_CONFIG -> NetConfigScreen(isRooted, onBack)
@@ -78,6 +80,8 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.MEASURE -> MeasureScreen(onBack)
             TweaksRoute.BATTERY -> BatteryHistoryScreen(onBack)
             TweaksRoute.ACCESS -> AccessScreen(isRooted, onBack)
+            TweaksRoute.REFRESH_RATE -> RefreshRateScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
+            TweaksRoute.BOOT_LOG -> BootLogScreen(onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.APPS -> SystemAppsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
         }
     }
@@ -184,6 +188,13 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                         icon = AppIcons.Cpu,
                         styles = styles
                     ) { onNavigate(TweaksRoute.CPU_CONFIG) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.tasks_title),
+                        subtitle = stringResource(R.string.tasks_subtitle),
+                        icon = AppIcons.Tasks,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.TASKS_CONFIG) }
                     SettingsDivider(styles)
                     SettingsNavigationRow(
                         title = stringResource(R.string.tweaks_gpu_config),

@@ -15,7 +15,7 @@ data class FeatureGroup(@param:StringRes val title: Int, val features: List<Feat
 /** Пояснює, чому на цьому телефоні немає певного твіка: вузла не існує чи він лише для читання. */
 class FeatureSupport internal constructor(private val root: String) {
 
-    suspend fun check(): List<FeatureGroup> = withContext(Dispatchers.IO) { listOf(cpu(), gpu(), storage(), network()) }
+    suspend fun check(): List<FeatureGroup> = withContext(Dispatchers.IO) { listOf(cpu(), tasks(), gpu(), storage(), network()) }
 
     private fun feature(@StringRes title: Int, vararg paths: String?): Feature = feature(title, paths.toList())
 
@@ -44,6 +44,8 @@ class FeatureSupport internal constructor(private val root: String) {
             ) + tweaks
         )
     }
+
+    private fun tasks() = FeatureGroup(R.string.tasks_title, TASK_TITLES.map { (key, title) -> saved(key, title) })
 
     private fun gpu(): FeatureGroup {
         val device = GpuController(root).detect()
@@ -95,6 +97,15 @@ class FeatureSupport internal constructor(private val root: String) {
             CpuTweak.INTERACTIVE_HISPEED to R.string.cpu_hispeed,
             CpuTweak.TOUCH_BOOST to R.string.cpu_touchboost,
             CpuTweak.THERMAL to R.string.cpu_thermal
+        )
+
+        internal val TASK_TITLES = linkedMapOf(
+            "saved_uclamp_top_min" to R.string.tasks_top_min,
+            "saved_uclamp_fg_min" to R.string.tasks_fg_min,
+            "saved_uclamp_bg_max" to R.string.tasks_bg_max,
+            "saved_cpuset_fg" to R.string.tasks_fg_cpus,
+            "saved_cpuset_bg" to R.string.tasks_bg_cpus,
+            "saved_cpuset_sysbg" to R.string.tasks_sysbg_cpus
         )
 
         internal val STORAGE_TITLES = mapOf(

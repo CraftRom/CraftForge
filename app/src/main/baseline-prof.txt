@@ -1,0 +1,13 @@
+# Код, який Android компілює ще під час встановлення. Бібліотеки (Compose, Navigation) приносять власні профілі,
+# тут лише сам застосунок: запуск, головний екран і спільні для всіх екранів частини.
+HSPLcom/craftforge/app/CraftForgeApplication;->**(**)**
+HSPLcom/craftforge/app/MainActivity;->**(**)**
+HSPLcom/craftforge/app/MainActivity$*;->**(**)**
+HSPLcom/craftforge/app/ComposableSingletons$*;->**(**)**
+HSPLcom/craftforge/app/data/**;->**(**)**
+HSPLcom/craftforge/app/ui/**;->**(**)**
+HSPLcom/craftforge/app/util/**;->**(**)**
+HSPLcom/craftforge/app/shell/ShizukuAccess;->**(**)**
+HSPLcom/craftforge/app/update/Updater;->**(**)**
+HSPLcom/craftforge/app/update/Updater$*;->**(**)**
+Lcom/craftforge/app/**;
