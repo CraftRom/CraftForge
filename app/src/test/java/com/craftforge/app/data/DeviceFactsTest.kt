@@ -106,6 +106,17 @@ class DeviceFactsTest {
     }
 
     @Test
+    fun `cluster sensors take priority over generic SoC without losing the hotter cluster`() {
+        val zones = listOf(
+            ThermalZone("zone0", "soc_max", "40000"),
+            ThermalZone("zone1", "LITTLE", "42000"),
+            ThermalZone("zone2", "big-thermal", "58000"),
+            ThermalZone("zone3", "cluster2", "-273")
+        )
+        assertEquals(listOf("zone1", "zone2"), DeviceFacts.cpuThermalZones(zones).map { it.path })
+    }
+
+    @Test
     fun `temperature units are normalized`() {
         assertEquals(47.5f, DeviceFacts.celsius("47500")!!, 0.01f)
         assertEquals(45.1f, DeviceFacts.celsius("451")!!, 0.01f)

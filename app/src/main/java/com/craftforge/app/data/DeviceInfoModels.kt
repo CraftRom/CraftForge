@@ -34,7 +34,7 @@ data class StaticDeviceInfo(
     val internalTotalGb: Long,
     val storageType: String,
     val simSupported: Boolean,
-    val activeSimCount: Int,
+    val activeSimCount: Int?,
     val isEsimSupported: Boolean,
     val displayResolution: String,
     val displayDensityDpi: Int,

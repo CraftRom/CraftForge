@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -69,22 +71,40 @@ private fun TrialCard(pending: TweakTrial.Pending, onKeep: () -> Unit, onRevert:
                 modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
                 drawStopIndicator = {}
             )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.trial_question),
-                        Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(stringResource(R.string.trial_countdown, (leftMs + 999) / 1000), style = MaterialTheme.typography.bodySmall)
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                val spacing = Arrangement.spacedBy(8.dp)
+                if (maxWidth < 420.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) {
+                    Column(verticalArrangement = spacing) {
+                        TrialMessage(leftMs)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                            TrialActions(onKeep, onRevert, Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                        TrialMessage(leftMs, Modifier.weight(1f))
+                        TrialActions(onKeep, onRevert)
+                    }
                 }
-                TextButton(onClick = onRevert) { Text(stringResource(R.string.trial_revert)) }
-                Button(onClick = onKeep) { Text(stringResource(R.string.trial_keep)) }
             }
         }
     }
+}
+
+@Composable
+private fun TrialMessage(leftMs: Long, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(
+            stringResource(R.string.trial_question),
+            Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+            style = MaterialTheme.typography.titleSmall
+        )
+        Text(stringResource(R.string.trial_countdown, (leftMs + 999) / 1000), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun TrialActions(onKeep: () -> Unit, onRevert: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onRevert, modifier = modifier) { Text(stringResource(R.string.trial_revert)) }
+    Button(onClick = onKeep, modifier = modifier) { Text(stringResource(R.string.trial_keep)) }
 }

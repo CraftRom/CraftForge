@@ -10,6 +10,8 @@ import com.craftforge.app.util.Measurement
 import com.craftforge.app.util.Metric
 import com.craftforge.app.util.Reading
 import com.craftforge.app.util.TweakProfiles
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +24,19 @@ class ResultsScreensTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `a measurement that ends immediately can be started again`() {
+        compose.runOnIdle {
+            var starts = 0
+            val model = MeasureModel(compose.activity.application, measure = { _, _ -> starts++; null })
+            repeat(2) {
+                model.start()
+                assertFalse(model.isRunning)
+            }
+            assertEquals(2, starts)
+        }
+    }
 
     @Test
     fun `newest measurement is compared with the previous one`() {

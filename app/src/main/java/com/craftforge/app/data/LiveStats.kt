@@ -41,26 +41,36 @@ data class LiveStats(
     val ramPercent: Int get() = share(ramUsedMb, ramTotalMb)
     val storagePercent: Int get() = share(storageTotalBytes - storageFreeBytes, storageTotalBytes)
 
+    internal fun nextSummary(
+        usedMb: Long, totalMb: Long, storage: Pair<Long, Long>,
+        percent: Int?, charging: Boolean, batteryC: Float?, cpuC: Float?
+    ): LiveStats = copy(
+        ramUsedMb = usedMb,
+        ramTotalMb = totalMb,
+        ram = ram.next(if (totalMb > 0) usedMb * 100f / totalMb else null),
+        storageTotalBytes = storage.first,
+        storageFreeBytes = storage.second,
+        batteryPercent = percent,
+        isCharging = charging,
+        batteryTemperature = batteryTemperature.next(batteryC),
+        cpuTemperature = cpuTemperature.next(cpuC)
+    )
+
     /**
      * @param storage усього й вільно, у байтах.
      * @param coreMaxMhz найвища частота кожного ядра; поки її не прочитано, орієнтуємося на найвищу побачену.
      */
     fun next(dynamic: DynamicDeviceInfo, storage: Pair<Long, Long>, coreMaxMhz: List<Int>): LiveStats {
         val totalMb = dynamic.ramUsedMb + dynamic.ramFreeMb
-        val watts = dynamic.batteryCurrentMa.toLong() * dynamic.batteryVoltageMv / 1_000_000f
-        return LiveStats(
-            ramUsedMb = dynamic.ramUsedMb,
-            ramTotalMb = totalMb,
-            ram = ram.next(if (totalMb > 0) dynamic.ramUsedMb * 100f / totalMb else null),
-            storageTotalBytes = storage.first,
-            storageFreeBytes = storage.second,
-            batteryPercent = dynamic.batteryPercent,
+        val watts = if (dynamic.batteryVoltageMv > 0 && dynamic.batteryCurrentMa >= 0) {
+            dynamic.batteryCurrentMa.toLong() * dynamic.batteryVoltageMv / 1_000_000f
+        } else null
+        return nextSummary(
+            dynamic.ramUsedMb, totalMb, storage,
+            dynamic.batteryPercent, dynamic.isCharging, dynamic.batteryTemperatureC, dynamic.cpuTemperatureC
+        ).copy(
             batteryStatus = dynamic.batteryStatus,
-            isCharging = dynamic.isCharging,
-            batteryTemperature = batteryTemperature.next(dynamic.batteryTemperatureC),
-            // Нуль від самого початку означає, що драйвер струму не повідомляє.
-            batteryPower = batteryPower.next(watts.takeIf { it > 0f || batteryPower.points.isNotEmpty() }),
-            cpuTemperature = cpuTemperature.next(dynamic.cpuTemperatureC),
+            batteryPower = batteryPower.next(watts?.takeIf { it > 0f || batteryPower.points.isNotEmpty() }),
             cores = dynamic.cpuFrequencies.mapIndexed { index, mhz ->
                 val before = cores.getOrNull(index)
                 val known = coreMaxMhz.takeIf { it.size == dynamic.cpuFrequencies.size }?.get(index) ?: 0

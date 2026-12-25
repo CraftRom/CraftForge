@@ -9,6 +9,20 @@ import org.junit.Test
 class LiveStatsTest {
 
     @Test
+    fun `home readings update gauges without inventing cpu or gpu samples`() {
+        val old = LiveStats(cores = listOf(CoreLoad(800, 1600, LiveSeries())), gpuLoad = LiveSeries().next(42f))
+        val current = old.nextSummary(512, 2048, 100L to 70L, 65, true, 0f, 40f)
+        assertEquals(25, current.ramPercent)
+        assertEquals(30, current.storagePercent)
+        assertEquals(65, current.batteryPercent)
+        assertTrue(current.isCharging)
+        assertEquals(0f, current.batteryTemperature.last)
+        assertEquals(40f, current.cpuTemperature.last)
+        assertTrue(old.cores === current.cores)
+        assertTrue(old.gpuLoad === current.gpuLoad)
+    }
+
+    @Test
     fun `history keeps the latest samples and counts equal ones`() {
         var series = LiveSeries()
         repeat(LiveSeries.CAPACITY + 5) { series = series.next(it.toFloat()) }

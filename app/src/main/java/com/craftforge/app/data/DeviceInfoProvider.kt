@@ -54,7 +54,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     @Volatile
     private var cachedDisplayRefreshRateAtMs: Long = 0L
 
-    fun getStaticDeviceInfo(): StaticDeviceInfo {
+    fun getStaticDeviceInfo(storage: Pair<Long, Long> = getStorageBytes()): StaticDeviceInfo {
+        val memory = memoryInfo()
 
         val gpu = getGpuInfo()
         val displayInfo = getDisplayDetails()
@@ -85,17 +86,17 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             board = Build.BOARD,
             hardware = Build.HARDWARE,
             cpuArchitecture = Build.SUPPORTED_ABIS.firstOrNull().orUnknown(System.getProperty("os.arch").orUnknown()),
-            cpuCoreCount = Runtime.getRuntime().availableProcessors(),
+            cpuCoreCount = cpu.coreCount,
             cpuCores = cpu.coreNames(),
             cpuMaxFrequencies = cpu.maxFrequencies(),
             supportedAbis = Build.SUPPORTED_ABIS.toList(),
-            ramTotalMb = getTotalRamMb(),
-            ramInstalled = getInstalledRam(),
+            ramTotalMb = memory.totalMem / MIB,
+            ramInstalled = DeviceFacts.installedRamGb(memory.totalMem)?.let { "≈ $it GB" } ?: unknown,
             isLowRamDevice = activityManager.isLowRamDevice,
-            internalTotalGb = getInternalTotalGb(),
+            internalTotalGb = storage.first / BYTES_IN_GB,
             storageType = getStorageType(),
             simSupported = isSimSupported(),
-            activeSimCount = telephonyManager.activeModemCount,
+            activeSimCount = runCatching { telephonyManager.activeModemCount }.getOrNull(),
             isEsimSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC),
             displayResolution = getDisplayResolution(),
             displayDensityDpi = getDisplayDensityDpi(),
@@ -124,7 +125,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             isNfcSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_NFC),
             isWifiSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI),
             isBluetoothSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH),
-            isUwbSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_UWB),
+            // Ім’я функції доступне на Android 12+, константу SDK додано лише в API 34.
+            isUwbSupported = packageManager.hasSystemFeature("android.hardware.uwb"),
             hasFingerprintSensor = packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT),
             sensors = getSensors(),
             batteryDesignMah = battery.designCapacityMah,
@@ -150,15 +152,27 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         )
     }
 
-    fun getDynamicDeviceInfo(): DynamicDeviceInfo {
+    /** На головній сторінці не опитуємо мережу, дисплей, GPU та частоти ядер. */
+    fun homeStats(previous: LiveStats): LiveStats {
+        val memory = memoryInfo()
+        val storage = getStorageBytes()
+        val battery = battery.summary()
+        return previous.nextSummary(
+            memory.usedMb, memory.totalMem / MIB, storage,
+            battery.percent, battery.isCharging, battery.temperatureC, cpu.getCpuTemperature()
+        )
+    }
+
+    fun getDynamicDeviceInfo(storage: Pair<Long, Long> = getStorageBytes()): DynamicDeviceInfo {
+        val memory = memoryInfo()
         val battery = battery.snapshot()
         val connectivity = network.snapshot()
         val cpuRuntime = cpu.snapshot()
 
         return DynamicDeviceInfo(
-            ramUsedMb = getUsedRamMb(),
-            ramFreeMb = getFreeRamMb(),
-            internalFreeGb = getInternalFreeGb(),
+            ramUsedMb = memory.usedMb,
+            ramFreeMb = memory.totalMem / MIB - memory.usedMb,
+            internalFreeGb = storage.second / BYTES_IN_GB,
             batteryPercent = battery.percent,
             batteryStatus = battery.status,
             batteryHealth = battery.health,
@@ -209,16 +223,6 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME)
     }.getOrNull().orEmpty().trim()
 
-    /**
-     * `totalMem` не містить пам'яті, яку забрали ядро й модем, тож він завжди менший за встановлену.
-     * `advertisedMem` не беремо: без властивості від виробника Android округлює 12 ГБ до 16.
-     */
-    private fun getInstalledRam(): String {
-        val memoryInfo = ActivityManager.MemoryInfo()
-        activityManager.getMemoryInfo(memoryInfo)
-        return DeviceFacts.installedRamGb(memoryInfo.totalMem)?.let { "≈ $it GB" } ?: unknown
-    }
-
     private fun getStorageType(): String {
         val disk = if (isDeviceRooted) DataDisk.detect() else null
         if (disk != null) {
@@ -228,10 +232,11 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         return DeviceFacts.storageType(listOf("ro.boot.bootdevice", "ro.boot.boot_devices").joinToString(" ") { prop(it) }) ?: unknown
     }
 
-    private fun getSensors(): List<SensorInfo> =
+    private fun getSensors(): List<SensorInfo> = runCatching {
         (appContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager).getSensorList(Sensor.TYPE_ALL)
             .map { SensorInfo(DeviceFacts.sensorType(it.stringType.orEmpty()), it.name.orEmpty().trim()) }
             .distinct()
+    }.getOrDefault(emptyList())
 
     fun isLowRamDeviceFast(): Boolean = activityManager.isLowRamDevice
 
@@ -276,22 +281,24 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             .getOrNull()
             .orUnknown()
 
+    private fun defaultDisplay(): Display? = runCatching {
+        appContext.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+    }.getOrNull()
+
     private fun getDisplayDetails(): Pair<Boolean, Boolean> {
-        val displayManager = appContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return false to false
+        val display = defaultDisplay() ?: return false to false
         val isHdr = runCatching { display.isHdr }.getOrDefault(false)
         val isWcg = runCatching { display.isWideColorGamut }.getOrDefault(false)
         return isHdr to isWcg
     }
 
     private fun getDisplayRefreshRate(): Int {
-        val displayManager = appContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return 0
+        val display = defaultDisplay() ?: return 0
         val refreshRate = runCatching { display.mode.refreshRate }
             .getOrNull()
             ?.takeIf { it > 0f }
             ?: runCatching { display.refreshRate }.getOrDefault(0f)
-        return refreshRate.roundToInt()
+        return refreshRate.takeIf { it.isFinite() && it > 0f }?.roundToInt() ?: 0
     }
 
     private fun getMultitouchDetails(): String = when {
@@ -302,19 +309,10 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         else -> str(R.string.common_not_supported)
     }
 
-    private fun getUsedRamMb(): Long {
-        val memoryInfo = ActivityManager.MemoryInfo()
-        activityManager.getMemoryInfo(memoryInfo)
-        return (memoryInfo.totalMem - memoryInfo.availMem) / (1024 * 1024)
-    }
+    private fun memoryInfo() = ActivityManager.MemoryInfo().also(activityManager::getMemoryInfo)
 
-    private fun getFreeRamMb(): Long {
-        val memoryInfo = ActivityManager.MemoryInfo()
-        activityManager.getMemoryInfo(memoryInfo)
-        return memoryInfo.availMem / (1024 * 1024)
-    }
-
-    private fun getInternalFreeGb(): Long = getStorageBytes().second / BYTES_IN_GB
+    private val ActivityManager.MemoryInfo.usedMb: Long
+        get() = (totalMem - availMem).coerceIn(0L, totalMem) / MIB
 
     /**
      * Повний і вільний обсяг накопичувача. Розділ /data менший за саму пам'ять, тож увесь обсяг,
@@ -350,8 +348,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     }.getOrNull()
 
     private fun getDisplayResolution(): String {
-        val displayManager = appContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+        val display = defaultDisplay()
         val physical = runCatching {
             display?.mode?.let { mode ->
                 val width = mode.physicalWidth
@@ -369,8 +366,6 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     }
 
     private fun getDisplayDensityDpi(): Int = appContext.resources.displayMetrics.densityDpi
-
-    private fun getInternalTotalGb(): Long = getStorageBytes().first / BYTES_IN_GB
 
     private fun isSimSupported(): Boolean = runCatching {
         telephonyManager.phoneType != TelephonyManager.PHONE_TYPE_NONE ||
@@ -392,9 +387,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         }
     }.getOrNull() ?: unknown
 
-    private fun getTotalRamMb(): Long {
-        val memoryInfo = ActivityManager.MemoryInfo()
-        activityManager.getMemoryInfo(memoryInfo)
-        return memoryInfo.totalMem / (1024 * 1024)
+    private companion object {
+        const val MIB = 1024L * 1024L
     }
 }

@@ -1,5 +1,9 @@
 package com.craftforge.app.ui.viewmodel
 
+import android.content.Context
+import android.content.ContextWrapper
+import com.craftforge.app.data.DeviceInfoProvider
+import com.craftforge.app.data.LiveStats
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.createFakeSu
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -35,6 +40,32 @@ class DeviceDetailViewModelTest {
 
     private fun DeviceDetailViewModel.rootAccess() =
         systemData.value.flatMap { it.items }.first { it.label == "Root-доступ" }.value
+
+    @Test
+    fun `missing optional services do not block tablet details`() {
+        val calls = mutableListOf<String>()
+        val tablet = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? {
+                calls += name
+                return when (name) {
+                    TELEPHONY_SERVICE, SENSOR_SERVICE, DISPLAY_SERVICE, CONNECTIVITY_SERVICE -> null
+                    else -> super.getSystemService(name)
+                }
+            }
+        }
+        val provider = DeviceInfoProvider(tablet)
+        provider.homeStats(LiveStats())
+        assertTrue(Context.TELEPHONY_SERVICE !in calls)
+        assertTrue(Context.CONNECTIVITY_SERVICE !in calls)
+        assertTrue(Context.DISPLAY_SERVICE !in calls)
+        val details = provider.getStaticDeviceInfo()
+        assertNull(details.activeSimCount)
+        assertTrue(details.sensors.isEmpty())
+        val dynamic = provider.getDynamicDeviceInfo()
+        assertEquals(0, dynamic.displayRefreshRate)
+        assertNull(dynamic.wifiStandard)
+    }
 
     @Test
     fun `device data does not wait for the root prompt`() = runBlocking {

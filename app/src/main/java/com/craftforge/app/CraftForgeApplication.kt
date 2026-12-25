@@ -25,7 +25,9 @@ class CraftForgeApplication : Application() {
         TweakTrial.default = trial
         RootManager.onChange = trial::record
         trial.onReverted = { failed ->
-            val text = if (failed == 0) getString(R.string.trial_reverted) else getString(R.string.trial_reverted_partly, failed)
+            val text = if (failed == 0) getString(R.string.trial_reverted) else {
+                resources.getQuantityString(R.plurals.trial_reverted_partly, failed, failed)
+            }
             mainExecutor.execute { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
         }
         // До приймача завантаження та служби: непідтверджену зміну вони застосувати вже не повинні.

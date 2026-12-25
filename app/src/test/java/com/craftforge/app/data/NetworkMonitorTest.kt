@@ -32,6 +32,34 @@ class NetworkMonitorTest {
     }
 
     @Test
+    fun `late callbacks cannot replace a new session or revive a stopped one`() {
+        val monitor = NetworkMonitor(app)
+        monitor.start()
+        val stale = connectivity.networkCallbacks.single()
+        monitor.stop()
+        stale.connected(ShadowNetwork.newInstance(1))
+        assertNull(monitor.wifi)
+        monitor.start()
+        val current = connectivity.networkCallbacks.single().connected(ShadowNetwork.newInstance(2))
+        stale.connected(ShadowNetwork.newInstance(3))
+        assertEquals(current, monitor.wifi)
+        monitor.stop()
+    }
+
+    @Test
+    fun `losing a second wifi connection restores the first one`() {
+        val monitor = NetworkMonitor(app)
+        monitor.start()
+        val callback = connectivity.networkCallbacks.single()
+        val first = callback.connected(ShadowNetwork.newInstance(1))
+        val second = ShadowNetwork.newInstance(2)
+        callback.connected(second)
+        callback.onLost(second)
+        assertEquals(first, monitor.wifi)
+        monitor.stop()
+    }
+
+    @Test
     fun `wifi is followed across a handover and forgotten on stop`() {
         val monitor = NetworkMonitor(app)
         monitor.start()
