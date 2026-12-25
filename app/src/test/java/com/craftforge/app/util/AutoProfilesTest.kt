@@ -296,4 +296,16 @@ class AutoProfilesTest {
         Thread.sleep(6_500)
         assertEquals(1, asked.readLines().size)
     }
+
+    @Test
+    fun `profile edited while it works is applied again`() {
+        auto.setRules(AutoRules(true, charging = game))
+        states.value = idle.copy(isCharging = true)
+        startEngine()
+        await("not switched") { saved()["saved_test_a"] == "9" }
+        profiles.save(TweakProfile("Гра", mapOf("saved_test_a" to "8")))
+        await("not updated") { saved()["saved_test_a"] == "8" }
+        states.value = idle
+        await("not returned") { saved() == own }
+    }
 }

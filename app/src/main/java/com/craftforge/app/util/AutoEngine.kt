@@ -28,8 +28,11 @@ class AutoEngine(
     private val noRootRetryMs: Long = NO_ROOT_RETRY_MS
 ) {
     suspend fun run() {
-        val choices = combine(states, auto.rules) { state, rules -> rules.choose(state) { profiles.resolve(it) != null } }
-        combine(choices.distinctUntilChanged(), isTrialPending.distinctUntilChanged()) { choice, busy -> choice to busy }
+        val choices = combine(states, auto.rules, profiles.changes) { state, rules, _ ->
+            // Разом із вмістом профілю: змінений під час дії профіль треба застосувати знову.
+            rules.choose(state) { profiles.resolve(it) != null }.let { it to it?.let { choice -> profiles.resolve(choice.profile) } }
+        }
+        combine(choices.distinctUntilChanged(), isTrialPending.distinctUntilChanged()) { (choice, _), busy -> choice to busy }
             .collectLatest { (choice, busy) ->
                 auto.wanted = choice
                 if (busy) return@collectLatest
@@ -41,6 +44,15 @@ class AutoEngine(
             }
     }
 
+    /** Профіль діє, але його вміст відтоді змінили. */
+    private fun isOutdated(choice: AutoChoice): Boolean {
+        val now = auto.active.value?.takeIf { it.choice == choice } ?: return false
+        val fresh = profiles.resolve(choice.profile) ?: return false
+        return fresh - TweakApplier.ZRAM_KEY != now.tweaks - TweakApplier.ZRAM_KEY
+    }
+
+    private fun isApplied(choice: AutoChoice?) = choice == auto.active.value?.choice && (choice == null || !isOutdated(choice))
+
     /** Без root чекаємо довше: кожна перевірка може показати запит root-менеджера. */
     private suspend fun pause() {
         delay(retryMs)
@@ -48,7 +60,7 @@ class AutoEngine(
     }
 
     private suspend fun settleAndSwitch(choice: AutoChoice?): Boolean {
-        val isNeeded = choice != auto.active.value?.choice && (choice == null || choice != auto.held)
+        val isNeeded = !isApplied(choice) && (choice == null || choice != auto.held)
         if (isNeeded) keepAwake(true)
         try {
             // Екран чи застосунок часто змінюються на мить, а кожне перемикання — це десятки записів.
@@ -68,8 +80,7 @@ class AutoEngine(
     private suspend fun switchTo(choice: AutoChoice?): Boolean {
         if (choice != null && choice == auto.held) return true
         auto.held = null
-        val now = auto.active.value
-        if (choice == now?.choice) return true
+        if (isApplied(choice)) return true
         if (!RootManager.hasRoot()) return false
         val tweaks = choice?.let { profiles.resolve(it.profile, create = true) }
         if (choice != null && tweaks == null) return true

@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.SettingsBadgeRow
@@ -122,9 +123,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var zramCompPath by remember { mutableStateOf<String?>(null) }
     var currentZramComp by remember { mutableStateOf(loadingText) }
     var availableZramComps by remember { mutableStateOf(emptyList<String>()) }
-    var isApplyingZram by remember { mutableStateOf(false) }
-    var zramProgress by remember { mutableStateOf<Float?>(null) }
-    var zramProgressLabel by remember { mutableStateOf<String?>(null) }
+    val zram by TweakApplier.zram.collectAsStateWithLifecycle()
 
     var swappinessPath by remember { mutableStateOf<String?>(null) }
     var currentSwappiness by remember { mutableStateOf(loadingText) }
@@ -158,6 +157,15 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         ZramApplyStage.REENABLING_SWAP -> resources.getString(R.string.zram_progress_reenable_swap)
         ZramApplyStage.VERIFYING -> resources.getString(R.string.zram_progress_verify)
         ZramApplyStage.DONE -> resources.getString(R.string.zram_progress_done)
+    }
+
+    // Перебудову міг почати й попередній екран чи профіль, тож після неї завжди читаємо, що вийшло.
+    LaunchedEffect(zram == null, zramCompPath) {
+        val path = zramCompPath
+        if (zram != null || path == null) return@LaunchedEffect
+        val raw = withContext(Dispatchers.IO) { RootManager.readNode(path, forceRefresh = true) } ?: return@LaunchedEffect
+        availableZramComps = NodeValues.options(raw)
+        currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
     }
 
     var isLoading by remember { mutableStateOf(isRooted) }
@@ -369,68 +377,24 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             availableValues = availableZramComps,
                             isRooted = isRooted,
                             styles = styles,
-                            isBusy = isApplyingZram,
-                            progress = zramProgress,
-                            progressText = zramProgressLabel
+                            isBusy = zram != null,
+                            progress = zram?.let { it.percent / 100f },
+                            progressText = zram?.let { resources.getString(R.string.zram_row_progress_format, it.percent, zramStageText(it.stage)) }
                         ) { selected ->
-                            val previous = currentZramComp
                             // NonCancellable: результат треба зберегти, навіть якщо екран закрили посеред операції.
                             scope.launch(Dispatchers.IO) { withContext(NonCancellable) {
-                                withContext(Dispatchers.Main) {
-                                    isApplyingZram = true
-                                    zramProgress = 0f
-                                    zramProgressLabel = resources.getString(R.string.zram_row_progress_format, 0, resources.getString(R.string.zram_progress_preparing))
+                                val result = TweakApplier.setZram(prefs, selected) { stage, percent ->
+                                    KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
                                 }
-                                KernelOperationNotifier.showProgress(context, resources.getString(R.string.zram_progress_preparing), 0)
-
-                                val result = TweakApplier.setZram(prefs, selected) { stage, progressValue ->
-                                    val stageText = zramStageText(stage)
-                                    withContext(Dispatchers.Main) {
-                                        zramProgress = progressValue / 100f
-                                        zramProgressLabel = resources.getString(R.string.zram_row_progress_format, progressValue, stageText)
-                                    }
-                                    KernelOperationNotifier.showProgress(context, stageText, progressValue)
-                                }
-
-                                val success = result.ok
-                                var refreshedCurrent = selected
-                                var refreshedAvailable = availableZramComps
-                                if (success) {
-                                    zramCompPath?.let { path ->
-                                        RootManager.readNode(path, forceRefresh = true)?.let { raw ->
-                                            refreshedAvailable = NodeValues.options(raw)
-                                            refreshedCurrent = ZramManager.parseCurrentAlgorithm(raw)
-                                        }
-                                    }
-                                }
-
                                 KernelOperationNotifier.showFinished(
-                                    context,
-                                    if (success) resources.getString(R.string.zram_progress_done) else resources.getString(R.string.zram_progress_failed),
-                                    success
+                                    context, resources.getString(if (result.ok) R.string.zram_progress_done else R.string.zram_progress_failed), result.ok
                                 )
-                                withContext(Dispatchers.Main) {
-                                    if (success) {
-                                        availableZramComps = refreshedAvailable
-                                        currentZramComp = refreshedCurrent
-                                    } else {
-                                        currentZramComp = previous
-                                    }
-                                    Toast.makeText(
-                                        context,
-                                        resources.getString(
-                                            when {
-                                                success -> R.string.zram_toast_success
-                                                result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
-                                                else -> R.string.zram_toast_failure
-                                            }
-                                        ),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    zramProgress = null
-                                    zramProgressLabel = null
-                                    isApplyingZram = false
+                                val text = when {
+                                    result.ok -> R.string.zram_toast_success
+                                    result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
+                                    else -> R.string.zram_toast_failure
                                 }
+                                withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, text, Toast.LENGTH_SHORT).show() }
                             } }
                         }
                     }
