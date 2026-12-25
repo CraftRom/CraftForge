@@ -86,4 +86,31 @@ class BatteryHistoryTest {
         assertEquals(49, left.last().percent)
         assertEquals(12_000L, left[left.size - 2].timeMs)
     }
+
+    @Test
+    fun `a partial write cannot swallow the next sample`() {
+        val file = tmp.newFile("partial.csv")
+        val history = BatteryHistory(file)
+        history.add(sample(1.0, 85))
+        file.appendText("7200000,7")
+        history.add(sample(3.0, 80))
+        val samples = history.list(0)
+        assertEquals(listOf(85, 80), samples.map { it.percent })
+        assertTrue(samples.last().isStart)
+        assertTrue(BatteryHistory.drain(samples).isEmpty())
+    }
+
+    @Test
+    fun `profile names cannot inject a row and malformed flags are skipped`() {
+        val file = tmp.newFile("flags.csv")
+        val history = BatteryHistory(file)
+        history.add(sample(1.0, 80, profile = "night\r1,99,0,1,0,,fake"))
+        file.appendText("2,51,?,1,0,,broken\n")
+        assertEquals(listOf(80), history.list(0).map { it.percent })
+    }
+
+    @Test
+    fun `an overflowing charge counter is ignored before narrowing to int`() {
+        assertNull(BatteryHistory.chargeMah((4_294_967_296L + 2500L) * 1000, 50))
+    }
 }

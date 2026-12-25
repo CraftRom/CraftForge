@@ -2,6 +2,7 @@ package com.craftforge.app.util
 
 import android.content.Context
 import java.io.File
+import java.io.RandomAccessFile
 
 /**
  * Стан від цієї миті й до наступного запису.
@@ -39,7 +40,14 @@ class BatteryHistory internal constructor(private val file: File) {
             }
             file.replaceText(recent.joinToString(""))
         }
-        file.appendText(format(sample))
+        RandomAccessFile(file, "rw").use { output ->
+            val end = output.length()
+            if (end > 0) output.seek(end - 1)
+            // Після перерваного запису наступний вимір має починатися з нового рядка.
+            val interrupted = end > 0 && output.read() != '\n'.code
+            if (interrupted) output.write('\n'.code)
+            output.write(format(if (interrupted) sample.copy(isStart = true) else sample).toByteArray())
+        }
     }
 
     @Synchronized
@@ -56,19 +64,19 @@ class BatteryHistory internal constructor(private val file: File) {
 
     /** Назва профілю остання: у ній може бути й роздільник. */
     private fun format(it: BatterySample) = listOf(
-        it.timeMs, it.percent, if (it.isCharging) 1 else 0, if (it.isScreenOn) 1 else 0, if (it.isStart) 1 else 0, it.chargeMah ?: "", it.profile.replace('\n', ' ')
+        it.timeMs, it.percent, if (it.isCharging) 1 else 0, if (it.isScreenOn) 1 else 0, if (it.isStart) 1 else 0, it.chargeMah ?: "", it.profile.replace('\n', ' ').replace('\r', ' ')
     ).joinToString(",", postfix = "\n")
 
     private fun parse(line: String): BatterySample? {
         val parts = line.split(",", limit = 7)
-        if (parts.size < 7) return null
+        if (parts.size < 7 || (2..4).any { parts[it] != "0" && parts[it] != "1" }) return null
         return BatterySample(
             timeMs = parts[0].toLongOrNull() ?: return null,
             percent = parts[1].toIntOrNull()?.takeIf { it in 0..100 } ?: return null,
             isCharging = parts[2] == "1",
             isScreenOn = parts[3] == "1",
             isStart = parts[4] == "1",
-            chargeMah = parts[5].toIntOrNull(),
+            chargeMah = parts[5].toIntOrNull()?.takeIf { it in 1..50_000 },
             profile = parts[6]
         )
     }
@@ -88,8 +96,11 @@ class BatteryHistory internal constructor(private val file: File) {
         }
 
         /** Лічильник має бути в мкА·год, але дехто віддає мА·год: такі значення надто грубі, щоб рахувати за ними. */
-        fun chargeMah(counter: Long, percent: Int): Int? =
-            (counter / 1_000).toInt().takeIf { counter > 0 && percent > 0 && it * 100L / percent in 500L..50_000L }
+        fun chargeMah(counter: Long, percent: Int): Int? {
+            if (counter <= 0 || percent !in 1..100) return null
+            val mah = counter / 1_000
+            return mah.takeIf { it * 100 / percent in 500L..50_000L }?.toInt()
+        }
 
         /** Витрата без заряджання окремо для кожного профілю, з увімкненим і вимкненим екраном. */
         fun drain(samples: List<BatterySample>): List<ProfileDrain> {

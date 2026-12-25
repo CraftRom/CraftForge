@@ -56,6 +56,7 @@ enum class BatteryAlert { CHARGED, HOT }
 /** Повідомляє про кожну подію один раз, доки вона не мине. */
 class BatteryAlerts {
     private val shown = mutableSetOf<BatteryAlert>()
+    private var previousLimits = AlertLimits()
 
     fun check(now: BatteryNow, limits: AlertLimits): List<BatteryAlert> {
         val percent = now.percent
@@ -64,8 +65,10 @@ class BatteryAlerts {
         val isHot = limits.temperatureC > 0 && temperature != null && temperature >= limits.temperatureC
         // Біля самої межі температура коливається, і без запасу сповіщення сипалися б одне за одним.
         val isCool = limits.temperatureC == 0 || (temperature != null && temperature < limits.temperatureC - COOL_DOWN_C)
-        if (!isCharged) shown -= BatteryAlert.CHARGED
-        if (isCool) shown -= BatteryAlert.HOT
+        // Поки кабель під'єднано, пропуск даних чи коливання рівня не починають нову сесію.
+        if (!now.isPlugged || limits.chargePercent != previousLimits.chargePercent) shown -= BatteryAlert.CHARGED
+        if (isCool || limits.temperatureC != previousLimits.temperatureC) shown -= BatteryAlert.HOT
+        previousLimits = limits
         return listOfNotNull(BatteryAlert.CHARGED.takeIf { isCharged }, BatteryAlert.HOT.takeIf { isHot }).filter(shown::add)
     }
 

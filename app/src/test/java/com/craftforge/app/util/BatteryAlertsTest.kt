@@ -43,4 +43,15 @@ class BatteryAlertsTest {
 
     @Test
     fun `nothing is announced when turned off`() = assertTrue(check(100, heat = 60f, limits = AlertLimits()).isEmpty())
+
+    @Test
+    fun `a missing sample or a one percent dip does not repeat a charge alert`() {
+        assertEquals(listOf(BatteryAlert.CHARGED), check(80))
+        assertTrue(alerts.check(BatteryNow(null, true, null), limits).isEmpty())
+        assertTrue(check(80).isEmpty())
+        assertTrue(check(79).isEmpty())
+        assertTrue(check(80).isEmpty())
+        assertTrue(check(81, limits = limits.copy(chargePercent = 85)).isEmpty())
+        assertEquals(listOf(BatteryAlert.CHARGED), check(85, limits = limits.copy(chargePercent = 85)))
+    }
 }

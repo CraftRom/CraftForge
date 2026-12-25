@@ -21,15 +21,18 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
     private val rejected = mutableSetOf<Node>()
     private var hasWorked = false
 
-    /** Відколи працює застосунок, межу задавали. */
+    /** Лише успішно заданий апаратний поріг потрібно скидати. */
     @Volatile
-    private var isTouched = false
+    private var thresholdSet = false
 
     /** Вимкнене заряджання бачить цей об'єкт; інакше файл міг лишитися від минулого запуску. */
     private var isHeld = false
 
+    // Порожній файл означає, що застосунок уже відновив заряджання.
+    private val hasToken: Boolean get() = token.length() > 0
+
     /** Чи є що повертати. */
-    val isActive: Boolean get() = isTouched || token.exists()
+    val isActive: Boolean get() = thresholdSet || hasToken
 
     /** Викликати поза головним потоком. */
     @Synchronized
@@ -53,12 +56,16 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
     }
 
     private fun update(node: Node, percent: Int, limit: Int): Boolean {
-        isTouched = true
-        if (node.stop == null) return write(node, limit.toString())
-        val isStopped = if (node.isReadable) value(node) == node.stop else token.exists()
+        if (node.stop == null) {
+            return write(node, limit.toString()).also { if (it) thresholdSet = true }
+        }
+        val owned = hasToken
+        val isStopped = if (node.isReadable) value(node) == node.stop else owned
+        // Прошивка могла призупинити заряджання через нагрів. Не беремо під контроль чужу паузу.
+        if (isStopped && !owned) return true
         return when {
-            percent >= limit || (isStopped && percent > limit - GAP) -> if (isStopped && isHeld && token.exists()) true else stop(node, limit - GAP)
-            isStopped || token.exists() -> release()
+            percent >= limit || (isStopped && percent > limit - GAP) -> if (isStopped && isHeld) true else stop(node, limit - GAP)
+            owned -> release()
             else -> true
         }
     }
@@ -66,13 +73,15 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
     /** Знову дозволяє заряджання без меж. */
     @Synchronized
     fun release(): Boolean {
+        if (!isActive) return true
         val node = find() ?: return false
         val ok = write(node, node.run)
-        // Файлу не видаляємо, доки не ввімкнено: за ним сторожовий процес знає, що робити.
         if (ok) {
-            token.delete()
+            // Видалення файлу сторож трактує як деінсталяцію й повторно вмикає заряджання.
+            // Старий сторож не повинен скасовувати пізнішу паузу від прошивки.
+            if (hasToken) runCatching { token.writeText("") }.onFailure { token.delete() }
             isHeld = false
-            isTouched = false
+            thresholdSet = false
         }
         return ok
     }
@@ -95,7 +104,7 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
         return (result.ok && (!node.isReadable || value(node) == value)).also { if (it) hasWorked = true }
     }
 
-    /** Новий номер у файлі означає, що керує вже інший процес; зниклий файл — що заряджання ввімкнено чи застосунок видалено. */
+    /** Новий номер у файлі означає, що керує вже інший процес; зниклий файл — що застосунок видалено. */
     private fun startWatchdog(node: Node, id: String, resumeAt: Int): Boolean {
         val file = RootManager.shellQuote(token.path)
         val on = "printf %s ${RootManager.shellQuote(node.run)} > ${RootManager.shellQuote(root + node.path)}"
