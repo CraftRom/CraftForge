@@ -60,9 +60,6 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     suspend fun observe(detailed: Boolean = true) = watching.withLock { withContext(Dispatchers.IO) { watch(detailed) } }
 
     private suspend fun watch(detailed: Boolean) = coroutineScope {
-        // Окремо від екрана: поки root-менеджер чекає на відповідь, решту даних уже видно.
-        if (RootManager.rootState == null) viewModelScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
-
         if (detailed) networkMonitor.start()
         try {
             while (isActive) {

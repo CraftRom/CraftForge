@@ -115,7 +115,9 @@ class FeatureSupport internal constructor(private val root: String) {
             "saved_mglru" to R.string.io_mglru_title,
             "saved_watermark_scale" to R.string.io_watermark_title,
             "saved_dirty_ratio" to R.string.io_dirty_ratio_title,
-            "saved_dirty_bg_ratio" to R.string.io_dirty_bg_ratio_title
+            "saved_dirty_bg_ratio" to R.string.io_dirty_bg_ratio_title,
+            "saved_dirty_expire" to R.string.io_dirty_expire_title,
+            "saved_dirty_writeback" to R.string.io_dirty_writeback_title
         )
 
         internal val NETWORK_TITLES = mapOf(

@@ -81,6 +81,7 @@ fun CraftForgeApp(
                     onSystem = dropUnlessResumed { navController.navigate(TweaksRoute.SYSTEM.path) },
                     onAppearance = dropUnlessResumed { navController.navigate(APPEARANCE_ROUTE) },
                     onProfiles = dropUnlessResumed { navController.navigate(TweaksRoute.PROFILES.path) },
+                    onAdvice = dropUnlessResumed { navController.navigate(TweaksRoute.RECOMMENDED.path) },
                     onAccess = dropUnlessResumed { navController.navigate(TweaksRoute.ACCESS.path) },
                     onUpdate = dropUnlessResumed { navController.navigate(UPDATE_ROUTE) },
                     onSearch = dropUnlessResumed { navController.navigate(SEARCH_ROUTE) },

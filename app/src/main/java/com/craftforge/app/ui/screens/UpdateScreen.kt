@@ -124,7 +124,7 @@ fun UpdateScreen(onBack: () -> Unit) {
     }
 }
 
-private fun askToInstall(context: Context) {
+internal fun askToInstall(context: Context) {
     Toast.makeText(context.applicationContext, R.string.update_allow_install, Toast.LENGTH_LONG).show()
     runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())) }
 }

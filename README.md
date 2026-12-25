@@ -23,6 +23,7 @@
 - **Hidden Settings**: Opens stock Android (12–17) screens and, on Xiaomi firmware only, MIUI / HyperOS screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).
 - **HyperOS Flags** (root): Advanced textures, flagship visual level, stacked recents and the gesture bar, with the previous values restored when switched off.
 - **In-App Updates**: Checks GitHub releases once a day (can be switched off), shows what changed since your version, downloads the APK and installs it. The checksum, package name, version and signing key are verified first. The app connects to nothing else.
+- **Access and Permissions**: Asks for root at launch, explains why it was not granted, and shows every system permission with a way to grant it.
 - **Root Detection**: Names the tool that granted root (Magisk, KernelSU, APatch and their forks) and its version.
 - **Shizuku Support**: Without root, [Shizuku](https://shizuku.rikka.app/) is enough to manage system apps, allow background work and change some HyperOS flags. Kernel tweaks still need root. A connection guide is in the app.
 - **System Apps**: Lists preinstalled apps, including the ones HyperOS hides, and disables, removes for the current user or restores them. Apps the phone cannot start without are locked.
@@ -38,6 +39,7 @@
 - **Before and After**: A 15 second test of the CPU, memory, storage and wake-up delay. Differences within the measurement error are not presented as gains.
 - **Battery History**: Charge level for up to 7 days and the drain of each profile with the screen on and off. Recorded by its own service, without root. Stored only on the phone.
 - **Charge Limit** (root): Stops charging at the chosen level where the kernel allows it. If the app is closed while charging is off, a separate guard process switches it back on.
+- **Recommended Settings** (root): Finds kernel values on this phone that are far from the usual Android ones, explains the harm and fixes them one by one or all at once.
 - **Task Groups** (root): Processor share (uclamp) and cores (cpuset) for the visible app and the background.
 - **Battery Use by Apps**: What each app has drained since the last full charge, as calculated by Android, and a reversible ban on its background work. Needs Shizuku or root; apps the phone needs are locked.
 - **Refresh Rate for Apps**: Its own screen refresh rate for each chosen app through Shizuku or root, with a check of whether the firmware obeys. Some HyperOS versions may ignore it.

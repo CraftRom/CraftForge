@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -15,28 +16,28 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
-import com.craftforge.app.R
-import com.craftforge.app.util.KernelControlEngine
-import com.craftforge.app.util.RootManager
-import kotlinx.coroutines.launch
-import com.craftforge.app.util.TweakApplier
-import com.craftforge.app.util.TweakPrefs
-import com.craftforge.app.util.AutoProfiles
-import com.craftforge.app.util.TweakTrial
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.craftforge.app.util.BackgroundAccess
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.craftforge.app.R
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.theme.*
+import com.craftforge.app.util.AutoProfiles
+import com.craftforge.app.util.BackgroundAccess
+import com.craftforge.app.util.KernelControlEngine
+import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.TweakApplier
+import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.TweakTrial
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** @param isSystem екран належить розділу «Система», а не «Твіки». */
 enum class TweaksRoute(val needsRoot: Boolean = true, val isSystem: Boolean = false) {
-    MAIN(needsRoot = false), PROFILES, AUTO, CPU_CONFIG, TASKS_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
+    MAIN(needsRoot = false), PROFILES, RECOMMENDED, AUTO, CPU_CONFIG, TASKS_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
     MEASURE(needsRoot = false), BATTERY(needsRoot = false),
     SYSTEM(needsRoot = false, isSystem = true), ACCESS(isSystem = true), HIDDEN(needsRoot = false, isSystem = true),
     HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true),
@@ -49,12 +50,13 @@ private val NO_REVERTS = MutableStateFlow(0)
 @Composable
 fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
     var rootState by remember { mutableStateOf(RootManager.rootState) }
+    var retries by remember { mutableIntStateOf(0) }
     val isRooted = rootState == true
 
-    LaunchedEffect(route) {
+    LaunchedEffect(route, retries) {
         // Саме надані права, а не наявність файлу su: інакше після відмови екрани були б порожні.
         // Відкриття екрана, якому потрібен root, — це і є прохання перевірити ще раз.
-        val retryNow = route.needsRoot && rootState == false
+        val retryNow = route.needsRoot && (rootState == false || retries > 0)
         rootState = withContext(Dispatchers.IO) { RootManager.hasRoot(retryNow) }
         if (rootState == true) withContext(Dispatchers.IO) { runCatching { KernelControlEngine.warmUpBackgroundScan() } }
     }
@@ -79,7 +81,8 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.SUPPORT -> SupportScreen(isRooted, onBack)
             TweaksRoute.MEASURE -> MeasureScreen(onBack)
             TweaksRoute.BATTERY -> BatteryHistoryScreen(onBack)
-            TweaksRoute.ACCESS -> AccessScreen(isRooted, onBack)
+            TweaksRoute.ACCESS -> AccessScreen(isRooted, onRetry = { rootState = null; retries++ }, onBack)
+            TweaksRoute.RECOMMENDED -> RecommendationsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.APP_POWER -> AppPowerScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.REFRESH_RATE -> RefreshRateScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.BOOT_LOG -> BootLogScreen(onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
@@ -171,6 +174,13 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                         icon = AppIcons.Profiles,
                         styles = styles
                     ) { onNavigate(TweaksRoute.PROFILES) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.advice_title),
+                        subtitle = stringResource(R.string.advice_subtitle),
+                        icon = AppIcons.Check,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.RECOMMENDED) }
                     SettingsDivider(styles)
                     SettingsNavigationRow(
                         title = stringResource(R.string.auto_title),

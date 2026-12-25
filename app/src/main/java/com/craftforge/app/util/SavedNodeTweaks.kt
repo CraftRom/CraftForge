@@ -65,6 +65,8 @@ class SavedNodeTweaks internal constructor(private val root: String) {
             "saved_watermark_scale" to listOf("/proc/sys/vm/watermark_scale_factor"),
             "saved_dirty_ratio" to listOf("/proc/sys/vm/dirty_ratio"),
             "saved_dirty_bg_ratio" to listOf("/proc/sys/vm/dirty_background_ratio"),
+            "saved_dirty_expire" to listOf("/proc/sys/vm/dirty_expire_centisecs"),
+            "saved_dirty_writeback" to listOf("/proc/sys/vm/dirty_writeback_centisecs"),
             "saved_uclamp_top_min" to listOf("/dev/cpuctl/top-app/cpu.uclamp.min"),
             "saved_uclamp_fg_min" to listOf("/dev/cpuctl/foreground/cpu.uclamp.min"),
             "saved_uclamp_bg_max" to listOf("/dev/cpuctl/background/cpu.uclamp.max"),

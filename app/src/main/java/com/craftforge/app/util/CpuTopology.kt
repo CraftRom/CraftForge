@@ -300,3 +300,7 @@ object CpuTopology {
         fallback
     }
 }
+
+/** Набори ядер від найощаднішого кластера до всіх: `[[0-3], [4-6], [7]]` -> `0-3`, `0-6`, `0-7`. */
+internal fun coreSets(clusters: List<List<Int>>, speeds: List<Long>): List<String> =
+    clusters.zip(speeds).filter { it.first.isNotEmpty() }.sortedWith(compareBy({ it.second }, { it.first.min() })).map { it.first }.runningFold(emptyList<Int>()) { all, cores -> all + cores }.drop(1).map(NodeValues::formatCpuList)
