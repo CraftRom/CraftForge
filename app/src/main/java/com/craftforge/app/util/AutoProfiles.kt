@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
+private fun JSONObject.texts(name: String): Map<String, String> =
+    optJSONObject(name)?.let { json -> json.keys().asSequence().associateWith(json::getString) }.orEmpty()
+
 /** За спаданням важливості: коли справджується кілька умов, діє перша. */
 enum class AutoTrigger { SCREEN_OFF, APP, LOW_BATTERY, CHARGING }
 
@@ -36,6 +39,23 @@ data class AutoRules(
             AutoTrigger.CHARGING to charging.takeIf { state.isCharging }
         ).firstNotNullOfOrNull { (trigger, profile) -> profile?.takeIf(exists)?.let { AutoChoice(trigger, it) } }
     }
+
+    val isAny: Boolean get() = screenOff != null || lowBattery != null || charging != null || apps.isNotEmpty()
+
+    internal fun toJson(): JSONObject = JSONObject()
+        .put("enabled", enabled)
+        .putOpt("screenOff", screenOff)
+        .putOpt("lowBattery", lowBattery)
+        .putOpt("charging", charging)
+        .put("lowLevel", lowLevel)
+        .put("apps", JSONObject(apps))
+
+    internal companion object {
+        fun fromJson(json: JSONObject): AutoRules {
+            fun text(name: String) = json.optString(name).ifEmpty { null }
+            return AutoRules(json.optBoolean("enabled"), text("screenOff"), text("lowBattery"), text("charging"), json.optInt("lowLevel", 20), json.texts("apps"))
+        }
+    }
 }
 
 /**
@@ -62,19 +82,7 @@ class AutoProfiles internal constructor(private val store: SharedPreferences, pr
 
     fun setRules(rules: AutoRules) {
         _rules.value = rules
-        store.edit(commit = true) {
-            putString(
-                KEY_RULES,
-                JSONObject()
-                    .put("enabled", rules.enabled)
-                    .putOpt("screenOff", rules.screenOff)
-                    .putOpt("lowBattery", rules.lowBattery)
-                    .putOpt("charging", rules.charging)
-                    .put("lowLevel", rules.lowLevel)
-                    .put("apps", JSONObject(rules.apps))
-                    .toString()
-            )
-        }
+        store.edit(commit = true) { putString(KEY_RULES, rules.toJson().toString()) }
     }
 
     /** Власні твіки користувача, зокрема змінені вже під час дії автоматичного профілю. */
@@ -150,14 +158,7 @@ class AutoProfiles internal constructor(private val store: SharedPreferences, pr
 
     private fun read(key: String): JSONObject? = store.getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-    private fun JSONObject.texts(name: String): Map<String, String> =
-        optJSONObject(name)?.let { json -> json.keys().asSequence().associateWith(json::getString) }.orEmpty()
-
-    private fun loadRules(): AutoRules {
-        val json = read(KEY_RULES) ?: return AutoRules()
-        fun text(name: String) = json.optString(name).ifEmpty { null }
-        return AutoRules(json.optBoolean("enabled"), text("screenOff"), text("lowBattery"), text("charging"), json.optInt("lowLevel", 20), json.texts("apps"))
-    }
+    private fun loadRules(): AutoRules = read(KEY_RULES)?.let(AutoRules::fromJson) ?: AutoRules()
 
     private fun loadActive(): Active? = read(KEY_ACTIVE)?.let { json ->
         val trigger = AutoTrigger.entries.firstOrNull { it.name == json.optString("trigger") } ?: return null

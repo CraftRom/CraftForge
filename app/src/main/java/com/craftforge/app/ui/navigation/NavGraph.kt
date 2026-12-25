@@ -25,8 +25,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.craftforge.app.ui.components.TrialBanner
 import com.craftforge.app.ui.screens.AppearanceScreen
+import com.craftforge.app.ui.screens.BackupScreen
 import com.craftforge.app.ui.screens.DeviceDetailScreen
 import com.craftforge.app.ui.screens.HomeScreen
+import com.craftforge.app.ui.screens.SearchScreen
 import com.craftforge.app.ui.screens.TweakPage
 import com.craftforge.app.ui.screens.TweaksRoute
 import com.craftforge.app.ui.screens.UpdateScreen
@@ -80,10 +82,14 @@ fun CraftForgeApp(
                     onAppearance = dropUnlessResumed { navController.navigate(APPEARANCE_ROUTE) },
                     onProfiles = dropUnlessResumed { navController.navigate(TweaksRoute.PROFILES.path) },
                     onAccess = dropUnlessResumed { navController.navigate(TweaksRoute.ACCESS.path) },
-                    onUpdate = dropUnlessResumed { navController.navigate(UPDATE_ROUTE) }
+                    onUpdate = dropUnlessResumed { navController.navigate(UPDATE_ROUTE) },
+                    onSearch = dropUnlessResumed { navController.navigate(SEARCH_ROUTE) },
+                    onBackup = dropUnlessResumed { navController.navigate(BACKUP_ROUTE) }
                 )
             }
             composable(DETAILS_ROUTE) { DeviceDetailScreen(deviceInfo, onBack = navController.back()) }
+            composable(SEARCH_ROUTE) { page -> SearchScreen({ if (page.isResumed) navController.navigate(it.path) }, navController.back()) }
+            composable(BACKUP_ROUTE) { BackupScreen(onBack = navController.back()) }
             composable(UPDATE_ROUTE) { UpdateScreen(onBack = navController.back()) }
             composable(APPEARANCE_ROUTE) { AppearanceScreen(appearance, onAppearance, onBack = navController.back()) }
             TweaksRoute.entries.forEach { route ->

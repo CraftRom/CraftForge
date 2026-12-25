@@ -13,7 +13,7 @@ import org.json.JSONObject
 data class TweakProfile(val name: String, val tweaks: Map<String, String>)
 
 /** Набори твіків, які зберіг користувач, і готовий економний. */
-class TweakProfiles internal constructor(private val prefs: SharedPreferences, private val device: String = Build.DEVICE.orEmpty()) {
+class TweakProfiles internal constructor(private val prefs: SharedPreferences, internal val device: String = Build.DEVICE.orEmpty()) {
 
     /** @param foreign профіль з іншого пристрою: його частоти відкинуто. */
     data class Imported(val profile: TweakProfile, val foreign: Boolean)
@@ -82,13 +82,29 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, p
     fun import(raw: String): Imported? {
         val json = runCatching { JSONObject(raw) }.getOrNull()?.takeIf { it.optString("format") == FORMAT } ?: return null
         val foreign = json.optString("device") != device
-        val tweaks = parseTweaks(json.optJSONObject("tweaks")?.toString().orEmpty()).orEmpty()
-            .filterKeys { !foreign || !DEVICE_SPECIFIC.matches(it) }
+        val tweaks = safeTweaks(json.optJSONObject("tweaks"), foreign)
         if (tweaks.isEmpty()) return null
-        val profile = TweakProfile(freeName(json.optString("name").trim().take(MAX_NAME).ifEmpty { device }), tweaks)
+        val profile = TweakProfile(freeName(cleanName(json.optString("name"))), tweaks)
         save(profile)
         return Imported(profile, foreign)
     }
+
+    /**
+     * Додає профіль із резервної копії. Однойменний з іншими твіками лишається, а такий самий не дублюється.
+     *
+     * @return збережений профіль; null, якщо в ньому не лишилося жодного придатного твіка.
+     */
+    internal fun add(name: String, tweaks: JSONObject?, foreign: Boolean): TweakProfile? {
+        val safe = safeTweaks(tweaks, foreign).ifEmpty { return null }
+        val wanted = cleanName(name)
+        list().firstOrNull { it.tweaks == safe && (it.name == wanted || it.name.startsWith("$wanted (")) }?.let { return it }
+        return TweakProfile(freeName(wanted), safe).also(::save)
+    }
+
+    private fun safeTweaks(json: JSONObject?, foreign: Boolean) =
+        parseTweaks(json?.toString().orEmpty()).orEmpty().filterKeys { !foreign || !DEVICE_SPECIFIC.matches(it) }
+
+    private fun cleanName(name: String) = name.trim().take(MAX_NAME).ifEmpty { device }
 
     private fun freeName(wanted: String): String {
         val taken = list().map { it.name }.toSet()

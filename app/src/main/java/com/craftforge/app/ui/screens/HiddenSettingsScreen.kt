@@ -164,7 +164,7 @@ private fun groups(found: List<ResolvedHiddenSetting>): List<Pair<HiddenGroup, L
         .toList().sortedWith(compareBy({ it.first.origin }, { it.first.category }))
 }
 
-private fun openHidden(context: Context, resolver: HiddenSettingsResolver, target: ResolvedHiddenSetting) {
+internal fun openHidden(context: Context, resolver: HiddenSettingsResolver, target: ResolvedHiddenSetting) {
     tweakScope.launch {
         val error = if (target.access == HiddenAccess.ROOT) {
             withContext(Dispatchers.IO) { resolver.open(target) }

@@ -1048,4 +1048,26 @@
     <string name="widget_memory">Пам\'ять</string>
     <string name="widget_updated">Оновлено о %1$s</string>
     <string name="widget_refresh">Оновити</string>
+    <string name="search_title">Пошук</string>
+    <string name="search_hint">Твіки та налаштування системи</string>
+    <string name="search_empty">Нічого не знайдено</string>
+    <string name="search_empty_text">Спробуйте інше слово або його частину.</string>
+    <string name="search_own">У CraftForge</string>
+    <string name="search_system">Налаштування системи</string>
+    <string name="backup_title">Резервна копія</string>
+    <string name="backup_subtitle">Збереження налаштувань у файл і відновлення.</string>
+    <string name="backup_create">Створити копію</string>
+    <string name="backup_create_text">Твіки, профілі, автоматичні правила, оформлення та сповіщення про батарею. Без вимірювань та історії батареї.</string>
+    <string name="backup_restore">Відновити з файлу</string>
+    <string name="backup_restore_subtitle">Ваші профілі залишаться.</string>
+    <string name="backup_restore_action">Відновити</string>
+    <string name="backup_restore_text">Оформлення, налаштування батареї та автоматичні правила буде замінено тими, що у файлі. Твіки з\'являться як профіль і самі не застосуються. Автоматичні профілі потім увімкніть самі.</string>
+    <string name="backup_tweaks_profile">З резервної копії</string>
+    <string name="backup_created">Копію збережено</string>
+    <string name="backup_create_failed">Не вдалося зберегти копію</string>
+    <string name="backup_restore_failed">Це не копія CraftForge або її зроблено новішою версією. Нічого не змінено.</string>
+    <string name="backup_restored">Налаштування відновлено. Додано профілів: %1$d.</string>
+    <string name="backup_restored_tweaks">Збережені твіки — у профілі «%1$s». Застосуйте його, коли будете готові.</string>
+    <string name="backup_restored_rules">Автоматичні профілі вимкнено. Перевірте правила й увімкніть їх.</string>
+    <string name="backup_restored_foreign">Копія з іншого пристрою, тому налаштування CPU і GPU пропущено.</string>
 </resources>

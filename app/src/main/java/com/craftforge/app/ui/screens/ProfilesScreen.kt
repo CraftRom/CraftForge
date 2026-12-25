@@ -48,6 +48,7 @@ import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfile
 import com.craftforge.app.util.TweakProfiles
+import com.craftforge.app.util.readAtMost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -121,16 +122,7 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
         scope.launch {
             val imported = withContext(Dispatchers.IO) {
                 runCatching {
-                    app.contentResolver.openInputStream(uri)!!.bufferedReader().use { reader ->
-                        val buffer = CharArray(MAX_FILE_CHARS)
-                        var length = 0
-                        while (length < buffer.size) {
-                            val read = reader.read(buffer, length, buffer.size - length)
-                            if (read < 0) break
-                            length += read
-                        }
-                        String(buffer, 0, length)
-                    }
+                    app.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readAtMost(MAX_FILE_CHARS) }
                 }.getOrNull()?.let(store::import)
             }
             profiles = store.list()
