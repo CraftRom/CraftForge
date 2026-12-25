@@ -41,6 +41,10 @@ internal fun SystemMenu(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
                     onNavigate(TweaksRoute.APPS)
                 }
                 SettingsDivider(styles)
+                SettingsNavigationRow(stringResource(R.string.power_title), stringResource(R.string.power_subtitle), styles, AppIcons.Battery) {
+                    onNavigate(TweaksRoute.APP_POWER)
+                }
+                SettingsDivider(styles)
                 SettingsNavigationRow(stringResource(R.string.rate_title), stringResource(R.string.rate_subtitle), styles, AppIcons.RefreshRate) {
                     onNavigate(TweaksRoute.REFRESH_RATE)
                 }

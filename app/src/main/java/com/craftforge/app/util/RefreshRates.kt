@@ -18,6 +18,15 @@ import org.json.JSONObject
 
 data class RateRules(val enabled: Boolean = false, val apps: Map<String, Int> = emptyMap()) {
     val isActive: Boolean get() = enabled && apps.isNotEmpty()
+
+    fun toJson(): JSONObject = JSONObject().put("enabled", enabled).put("apps", JSONObject(apps))
+
+    companion object {
+        fun fromJson(json: JSONObject): RateRules {
+            val apps = json.getJSONObject("apps")
+            return RateRules(json.getBoolean("enabled"), apps.keys().asSequence().associateWith(apps::getInt))
+        }
+    }
 }
 
 /**
@@ -44,13 +53,11 @@ class RefreshRates internal constructor(
 
     fun setRules(rules: RateRules) {
         _rules.value = rules
-        prefs.edit(commit = true) { putString(KEY_RULES, JSONObject().put("enabled", rules.enabled).put("apps", JSONObject(rules.apps)).toString()) }
+        prefs.edit(commit = true) { putString(KEY_RULES, rules.toJson().toString()) }
     }
 
     private fun load(): RateRules = runCatching {
-        val json = JSONObject(prefs.getString(KEY_RULES, null) ?: return RateRules())
-        val apps = json.getJSONObject("apps")
-        RateRules(json.getBoolean("enabled"), apps.keys().asSequence().associateWith(apps::getInt))
+        RateRules.fromJson(JSONObject(prefs.getString(KEY_RULES, null) ?: return RateRules()))
     }.getOrDefault(RateRules())
 
     /** Частоту змінено, і початкову ще не повернуто. */

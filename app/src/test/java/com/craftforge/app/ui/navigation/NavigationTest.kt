@@ -147,4 +147,13 @@ class NavigationTest {
         assertEquals(TweaksRoute.BOOT_LOG.path, route)
         compose.waitUntil(20_000) { compose.onAllNodes(hasText("Останній запуск")).fetchSemanticsNodes().isNotEmpty() }
     }
+
+    @Test
+    fun `battery use by apps leads to Shizuku without access`() {
+        open("Приховані налаштування, застосунки, root і Shizuku")
+        open("Витрата батареї програмами")
+        assertEquals(TweaksRoute.APP_POWER.path, route)
+        compose.onNode(hasText("Витрату батареї за застосунками", substring = true)).performClick()
+        assertEquals(TweaksRoute.ACCESS.path, route)
+    }
 }

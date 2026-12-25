@@ -270,7 +270,7 @@ private fun AppDialog(item: SystemApp, canChange: Boolean, onDismiss: () -> Unit
     )
 }
 
-private fun open(context: Context, intent: Intent) {
+internal fun open(context: Context, intent: Intent) {
     runCatching { context.startActivity(intent) }
         .onFailure { Toast.makeText(context.applicationContext, R.string.common_unavailable, Toast.LENGTH_LONG).show() }
 }

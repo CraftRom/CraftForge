@@ -1057,7 +1057,7 @@
     <string name="backup_title">Резервна копія</string>
     <string name="backup_subtitle">Збереження налаштувань у файл і відновлення.</string>
     <string name="backup_create">Створити копію</string>
-    <string name="backup_create_text">Твіки, профілі, автоматичні правила, оформлення та сповіщення про батарею. Без вимірювань та історії батареї.</string>
+    <string name="backup_create_text">Твіки, профілі, автоматичні правила, частота екрана для застосунків, оформлення та сповіщення про батарею. Без обмеження заряду, вимірювань та історії батареї.</string>
     <string name="backup_restore">Відновити з файлу</string>
     <string name="backup_restore_subtitle">Ваші профілі залишаться.</string>
     <string name="backup_restore_action">Відновити</string>
@@ -1131,4 +1131,22 @@
     <string name="boot_dmesg_text">Повідомлення від запуску телефона.</string>
     <string name="boot_log_empty">Журнал порожній.</string>
     <string name="boot_share">Поділитися</string>
+    <string name="power_title">Витрата батареї програмами</string>
+    <string name="power_subtitle">Хто розряджає батарею, і заборона роботи у фоні. Потрібен Shizuku або root.</string>
+    <string name="power_needs_shizuku">Витрату батареї за застосунками Android віддає лише через Shizuku або root.</string>
+    <string name="power_hint">За підрахунками Android від останнього повного заряджання. Натисніть на застосунок, щоб обмежити його роботу у фоні.</string>
+    <string name="power_empty">Android ще не має даних про витрату. Покористуйтеся телефоном від батареї. Нижче — обмежені застосунки, якщо вони є.</string>
+    <string name="power_android">Система Android</string>
+    <string name="power_mah">%1$s мА·год</string>
+    <string name="power_mah_share">%1$s мА·год · %2$s%% витрати</string>
+    <string name="power_restricted">Обмежено</string>
+    <string name="power_restrict">Обмежити у фоні</string>
+    <string name="power_allow">Дозволити у фоні</string>
+    <string name="power_restrict_text">Закритий застосунок майже не працюватиме: сповіщення можуть запізнюватися, а музика чи навігація — зупинятися. Обмеження можна зняти тут само.</string>
+    <string name="power_allow_text">Застосунку заборонено працювати у фоні.</string>
+    <string name="power_protected_text">Цей застосунок потрібен телефону, тож обмежити його не можна.</string>
+    <string name="power_refused">Система не віддала даних</string>
+    <string name="power_refused_text">Перевірте, чи працює Shizuku, і відкрийте цей екран ще раз.</string>
+    <string name="charge_limit_rejected">Ядро не прийняло обмеження. Заряджання не обмежене.</string>
+    <string name="backup_restored_rates">Частоту екрана для застосунків вимкнено. Перевірте її та ввімкніть.</string>
 </resources>

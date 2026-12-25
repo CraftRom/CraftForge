@@ -70,6 +70,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_bg_max, R.string.tasks_bg_max_subtitle),
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_bg_cpus, R.string.tasks_bg_cpus_subtitle),
     SettingEntry(TweaksRoute.BATTERY, R.string.charge_limit, R.string.charge_limit_text),
+    SettingEntry(TweaksRoute.APP_POWER, R.string.power_title, R.string.power_subtitle),
     SettingEntry(TweaksRoute.REFRESH_RATE, R.string.rate_title, R.string.rate_subtitle),
     SettingEntry(TweaksRoute.BOOT_LOG, R.string.boot_title, R.string.boot_subtitle),
     SettingEntry(TweaksRoute.GPU_CONFIG, R.string.tweaks_gpu_config, R.string.tweaks_gpu_config_subtitle),

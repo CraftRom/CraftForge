@@ -39,6 +39,7 @@
 - **Battery History**: Charge level for up to 7 days and the drain of each profile with the screen on and off. Recorded by its own service, without root. Stored only on the phone.
 - **Charge Limit** (root): Stops charging at the chosen level where the kernel allows it. If the app is closed while charging is off, a separate guard process switches it back on.
 - **Task Groups** (root): Processor share (uclamp) and cores (cpuset) for the visible app and the background.
+- **Battery Use by Apps**: What each app has drained since the last full charge, as calculated by Android, and a reversible ban on its background work. Needs Shizuku or root; apps the phone needs are locked.
 - **Refresh Rate for Apps**: Its own screen refresh rate for each chosen app through Shizuku or root, with a check of whether the firmware obeys. Some HyperOS versions may ignore it.
 - **Restarts and Kernel Log**: Why the phone restarted, recent system failures (Shizuku or root) and the kernel log (root).
 - **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.
