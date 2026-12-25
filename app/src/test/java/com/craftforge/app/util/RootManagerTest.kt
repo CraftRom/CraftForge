@@ -169,4 +169,15 @@ class RootManagerTest {
         assertFalse(RootManager.execRoot("echo ok").ok)
         assertEquals(false, RootManager.rootState)
     }
+
+    @Test
+    fun `boost level is reset before another one`() {
+        val log = File(tmp.root, "log")
+        RootManager.resetForTests(listOf(createFakeSu(tmp.newFolder(), "printf() { [ \"\$#\" = 2 ] && echo \"\$2\" >> '${log.path}'; builtin printf \"\$@\"; }; export -f printf")))
+        val boost = File(tmp.root, "sched_boost").apply { writeText("1") }
+        assertTrue(RootManager.writeNode(boost.path, "3").ok)
+        assertTrue(RootManager.writeNode(boost.path, "0").ok)
+        assertEquals("0", boost.readText())
+        assertEquals(listOf("0", "3", "0"), log.readLines().filterNot { it.startsWith("__") })
+    }
 }

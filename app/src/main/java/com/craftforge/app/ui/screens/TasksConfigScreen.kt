@@ -43,9 +43,9 @@ private val TASK_TWEAKS = listOf(
     TaskTweak("saved_cpuset_sysbg", R.string.tasks_sysbg_cpus, R.string.tasks_sysbg_cpus_subtitle, false)
 )
 
-/** Набори ядер від найменшого кластера до всіх: `[[0-3], [4-6], [7]]` -> `0-3`, `0-6`, `0-7`. */
-internal fun coreSets(clusters: List<List<Int>>): List<String> =
-    clusters.filter { it.isNotEmpty() }.sortedBy { it.min() }.runningFold(emptyList<Int>()) { all, cores -> all + cores }.drop(1).map(NodeValues::formatCpuList)
+/** Набори ядер від найощаднішого кластера до всіх: `[[0-3], [4-6], [7]]` -> `0-3`, `0-6`, `0-7`. */
+internal fun coreSets(clusters: List<List<Int>>, speeds: List<Long>): List<String> =
+    clusters.zip(speeds).filter { it.first.isNotEmpty() }.sortedWith(compareBy({ it.second }, { it.first.min() })).map { it.first }.runningFold(emptyList<Int>()) { all, cores -> all + cores }.drop(1).map(NodeValues::formatCpuList)
 
 /** `20.00` -> `20`, `max` -> `100`. */
 internal fun shareOf(raw: String): String =
@@ -63,7 +63,8 @@ fun TasksConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(isRooted) {
         if (!isRooted) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            cores = coreSets(CpuTopology.detectCpuClusters().map { cluster -> cluster.cores.map { it.id } })
+            val clusters = CpuTopology.detectCpuClusters()
+            cores = coreSets(clusters.map { cluster -> cluster.cores.map { it.id } }, CpuTopology.clusterSpeeds(clusters))
             values = TASK_TWEAKS.mapNotNull { tweak ->
                 val path = SavedNodeTweaks.nodesOf(tweak.key).first()
                 if (RootManager.nodeWritable(path)) RootManager.readNode(path, forceRefresh = true)?.let { tweak.key to it } else null

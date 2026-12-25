@@ -83,7 +83,17 @@ class DiagnosticsReport internal constructor(private val root: String) {
         }
 
         section("Refresh rate")
+        val rates = RefreshRates.get(context)
+        appendLine("supported ${RefreshRates.supported(context)}, rules ${rates.rules.value.apps.size}, enabled ${rates.rules.value.enabled}, changed ${rates.isChanged}")
         appendLine(refreshRate())
+
+        section("Battery control")
+        appendLine("charge limit: ${BatteryHistoryService.chargeLimit(BatteryHistoryService.prefs(context))}, rejected ${BatteryHistoryService.limitRejected.value}")
+        // Лише числа: за номерами видно формат, а назв застосунків тут немає.
+        appendLine(shellOrOwn("dumpsys batterystats --usage | grep -iE '^ *(uid |capacity)' | head -n 5"))
+
+        section("Firmware")
+        appendLine(shellOrOwn("getprop | grep -E '^\\[ro\\.(modversion|build\\.(flavor|type)|product\\.first_api_level|[a-z0-9_]+\\.([a-z_]+\\.)?version)\\]' | head -n 60"))
 
         if (!isRooted) {
             section("Kernel nodes")
@@ -218,7 +228,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "/sys/class/power_supply/*/cycle_count"
             ),
             "Charging control" to ChargeLimiter.PATHS,
-            "Task groups" to listOf("/dev/cpuctl/*/cpu.uclamp.m*", "/dev/cpuset/*/cpus")
+            "Task groups" to listOf("/dev/cpuctl/*/cpu.uclamp.m*", "/dev/cpuset/*/cpus", "/dev/stune/*/schedtune.*")
         )
 
         /** Створює звіт і повертає намір, яким користувач сам обирає, куди його надіслати. */

@@ -214,6 +214,8 @@ class PlatformReader(context: Context) : InfoReader(context) {
                 versioned("AOSP / Custom", "AOSP-like", Build.DISPLAY.orUnknown(Build.VERSION.RELEASE), str(R.string.value_rom_aosp))
             }
             brandLooksPixel() -> versioned("Pixel UI", "Google Pixel", Build.VERSION.RELEASE.orUnknown(), "OEM")
+            DeviceFacts.isUnofficialAndroid(prop("ro.boot.verifiedbootstate"), prop("ro.product.first_api_level").toIntOrNull(), Build.VERSION.SDK_INT) ->
+                str(R.string.value_rom_custom).let { custom -> versioned(custom, custom, Build.VERSION.RELEASE.orUnknown(), custom) }
             else -> versioned("Android", detectBrandFamily(), Build.VERSION.RELEASE.orUnknown(), str(R.string.value_rom_stock))
         }
     }

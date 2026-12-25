@@ -237,7 +237,7 @@ class TweakTrial internal constructor(
         if (runCatching { token.writeText(log.id) }.isFailure) return
         val writes = log.nodes.toList().asReversed().joinToString("\n") { (path, value) ->
             val node = RootManager.shellQuote(path)
-            "[ -e $node ] && printf %s ${RootManager.shellQuote(value)} > $node"
+            "[ -e $node ] && { ${RootManager.writeCommand(path, value)}; }"
         }
         val script = """
             sleep ${(delayMs + 999) / 1000}

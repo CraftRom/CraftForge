@@ -204,7 +204,7 @@
     <string name="cpu_eas">Energy Aware Scheduling (EAS)</string>
     <string name="cpu_eas_subtitle">Spreads load across cores with energy use in mind. Usually good for battery.</string>
     <string name="cpu_sched_boost">Scheduler Boost</string>
-    <string name="cpu_sched_boost_subtitle">Makes the system react faster. Higher levels use more power.</string>
+    <string name="cpu_sched_boost_subtitle">Makes the system react faster. Level 1 is the strongest and uses the most power; it does not switch off by itself.</string>
     <string name="cpu_migrate">Up/Down Migrate</string>
     <string name="cpu_migrate_subtitle">Load at which tasks move to big cores and back. Lower thresholds favour performance.</string>
     <string name="cpu_init_util">Initial Task Util</string>
@@ -224,9 +224,9 @@
     <string name="cpu_thermal">Thermal throttling</string>
     <string name="cpu_thermal_subtitle">Lowers frequencies when the chip is hot. Turning it off is dangerous: the device may overheat or shut down.</string>
     <string name="cpu_boost_0">0 (Disabled)</string>
-    <string name="cpu_boost_1">1 (Performance)</string>
-    <string name="cpu_boost_2">2 (Aggressive)</string>
-    <string name="cpu_boost_3">3 (Max Load)</string>
+    <string name="cpu_boost_1">1 (Strongest: everything on fast cores)</string>
+    <string name="cpu_boost_2">2 (Moderate)</string>
+    <string name="cpu_boost_3">3 (Light)</string>
     <string name="cpu_migrate_battery">95 85 (Battery)</string>
     <string name="cpu_migrate_default">85 75 (Default)</string>
     <string name="cpu_migrate_performance">75 65 (Performance)</string>
@@ -1159,7 +1159,7 @@
     <string name="tasks_fg_cpus">Cores for foreground tasks</string>
     <string name="tasks_fg_cpus_subtitle">Fewer cores save battery but may cause stutter.</string>
     <string name="tasks_bg_cpus">Cores for the background</string>
-    <string name="tasks_bg_cpus_subtitle">The first cores are usually the most efficient.</string>
+    <string name="tasks_bg_cpus_subtitle">The first options in the list are the most efficient cores.</string>
     <string name="tasks_sysbg_cpus">Cores for system background tasks</string>
     <string name="tasks_sysbg_cpus_subtitle">System services that work unnoticed.</string>
     <string name="boot_section">Diagnostics</string>

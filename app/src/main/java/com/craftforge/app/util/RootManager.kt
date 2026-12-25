@@ -349,6 +349,12 @@ object RootManager {
         }.toMap()
     }
 
+    /** Поки діє сильніший рівень підсилення, ядра Qualcomm показують саме його; 0 скидає всі попередні. */
+    internal fun writeCommand(path: String, value: String): String {
+        val reset = if (path.endsWith("/sched_boost") && value != "0") "printf %s 0 > ${shQuote(path)}; " else ""
+        return "${reset}printf %s ${shQuote(value)} > ${shQuote(path)}"
+    }
+
     /**
      * Записує значення й перевіряє, що ядро його прийняло. Успіх визначає [NodeValues.matches],
      * бо більшість вузлів повертають значення в іншому форматі.
@@ -375,7 +381,7 @@ object RootManager {
             }
         }
 
-        val write = execRoot("printf %s ${shQuote(target)} > ${shQuote(path)}", timeoutSec)
+        val write = execRoot(writeCommand(path, target), timeoutSec)
         readCache.remove(path)
         if (!verify) return write
 
