@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     private val deviceInfo: DeviceDetailViewModel by viewModels { DeviceDetailViewModel.provideFactory(applicationContext) }
 
     /** Без дозволу застосунок працює так само, лише без сповіщень, тож відмову не коментуємо. */
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { checkRoot() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,11 +58,16 @@ class MainActivity : ComponentActivity() {
                 CraftForgeApp(deviceInfo, current, appearance::set, openHistory = openHistory, onHistoryOpened = { isHistoryRequested.value = false })
             }
         }
+        // Вікно root-менеджера не має з'являтися під запитом системи: там його легко не помітити.
+        if (savedInstanceState != null || !requestNotifications()) checkRoot()
         if (savedInstanceState == null) {
-            requestNotifications()
             // Повернення з «Недавніх» приносить той самий намір ще раз.
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handle(intent)
         }
+    }
+
+    /** Питаємо при кожному запуску: після відмови менеджер міг уже дозволити доступ. */
+    private fun checkRoot() {
         lifecycleScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
     }
 
@@ -97,9 +102,12 @@ class MainActivity : ComponentActivity() {
         Updater.get(this).setVisible(false)
     }
 
-    private fun requestNotifications() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    /** @return чи показано запит; відповідь на нього прийде в [notificationPermission]. */
+    private fun requestNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val permission = Manifest.permission.POST_NOTIFICATIONS
-        if (!PermissionManager.hasPermission(this, permission)) notificationPermission.launch(permission)
+        if (PermissionManager.hasPermission(this, permission)) return false
+        notificationPermission.launch(permission)
+        return true
     }
 }

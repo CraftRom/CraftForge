@@ -40,6 +40,7 @@ class DeviceDetailViewModelTest {
     fun `device data does not wait for the root prompt`() = runBlocking {
         val answered = folder.newFile("answered").apply { delete() }
         RootManager.resetForTests(listOf(createFakeSu(folder.root, "while [ ! -e '${answered.path}' ]; do sleep 0.1; done")))
+        launch(Dispatchers.IO) { RootManager.hasRoot() }
         val viewModel = DeviceDetailViewModel(RuntimeEnvironment.getApplication())
         val observer = launch(Dispatchers.IO) { viewModel.observe() }
         withTimeout(20_000) { while (viewModel.batteryDetailsData.value.isEmpty()) delay(50) }
@@ -57,6 +58,7 @@ class DeviceDetailViewModelTest {
         withTimeout(30_000) { while (viewModel.batteryDetailsData.value.isEmpty()) delay(50) }
 
         assertEquals("Пристрій", viewModel.overviewData.value.single().title)
+        launch(Dispatchers.IO) { RootManager.hasRoot() }
         withTimeout(10_000) { while (viewModel.rootAccess() != "Немає") delay(50) }
 
         observer.cancelAndJoin()

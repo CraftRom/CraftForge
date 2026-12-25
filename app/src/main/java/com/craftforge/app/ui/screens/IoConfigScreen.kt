@@ -2,6 +2,7 @@ package com.craftforge.app.ui.screens
 
 import android.content.Context
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -32,6 +33,7 @@ import com.craftforge.app.util.DataDisk
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.SavedNodeTweaks
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.ZramApplyStage
@@ -106,6 +108,11 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         stringResource(R.string.io_dirty_bg_ratio_10),
         stringResource(R.string.io_dirty_bg_ratio_15)
     )
+    val dirtyTimes = listOf(
+        DirtyTime("saved_dirty_expire", R.string.io_dirty_expire_title, R.string.io_dirty_expire_subtitle, listOf("1000", "3000", "6000")),
+        DirtyTime("saved_dirty_writeback", R.string.io_dirty_writeback_title, R.string.io_dirty_writeback_subtitle, listOf("500", "1000", "3000"))
+    )
+    var currentDirtyTimes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     var blockDevice by remember { mutableStateOf(virtualUnknownText) }
     var schedulerPaths by remember { mutableStateOf(emptyList<String>()) }
@@ -249,6 +256,9 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 val dbgProbe = probeNode("/proc/sys/vm/dirty_background_ratio")
                 dirtyBgRatioPath = dbgProbe?.first
                 currentDirtyBgRatio = displayForRaw(dbgProbe?.second, dirtyBgRatioLevels)
+                currentDirtyTimes = dirtyTimes.mapNotNull { time ->
+                    probeNode(*SavedNodeTweaks.nodesOf(time.key).toTypedArray())?.let { time.key to it.second }
+                }.toMap()
             }
             isLoading = false
         } else {
@@ -484,7 +494,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 }
             }
 
-            val showDirtySection = dirtyRatioPath != null || dirtyBgRatioPath != null || !isRooted
+            val showDirtySection = currentDirtyTimes.isNotEmpty() || dirtyRatioPath != null || dirtyBgRatioPath != null || !isRooted
             if (!showStorageSection && !showVmSection && !showAdvVmSection && !showDirtySection) NothingSupportedCard(styles)
             if (showDirtySection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.io_section_dirty)) {
@@ -518,8 +528,29 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             writer.write(resources.getString(R.string.io_dirty_bg_ratio_title), listOfNotNull(dirtyBgRatioPath), value, "saved_dirty_bg_ratio") { currentDirtyBgRatio = displayForRaw(it, dirtyBgRatioLevels) }
                         }
                     }
+
+                    dirtyTimes.filter { it.key in currentDirtyTimes }.forEach { time ->
+                        SettingsDivider(styles)
+                        val options = time.values.associateBy { stringResource(R.string.io_seconds, it.toInt() / 100) }
+                        val raw = currentDirtyTimes.getValue(time.key)
+                        SettingsDropdownRow(
+                            title = stringResource(time.title),
+                            subtitle = stringResource(time.subtitle),
+                            currentValue = raw.toIntOrNull()?.let { stringResource(R.string.io_seconds, it / 100) } ?: raw,
+                            availableValues = options.keys.toList(),
+                            isRooted = isRooted,
+                            styles = styles
+                        ) { selected ->
+                            val value = options.getValue(selected)
+                            currentDirtyTimes = currentDirtyTimes + (time.key to value)
+                            writer.write(resources.getString(time.title), SavedNodeTweaks.nodesOf(time.key), value, time.key) { currentDirtyTimes = currentDirtyTimes + (time.key to it) }
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+/** @param values соті частки секунди, як у ядрі. */
+private class DirtyTime(val key: String, @param:StringRes val title: Int, @param:StringRes val subtitle: Int, val values: List<String>)

@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -14,8 +17,11 @@ import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.update.Release
 import com.craftforge.app.update.UpdateState
+import com.craftforge.app.util.Advice
 import com.craftforge.app.util.AppAction
 import com.craftforge.app.util.AppState
+import com.craftforge.app.util.Recommendation
+import com.craftforge.app.util.RootProblem
 import com.craftforge.app.util.RootTool
 import com.craftforge.app.util.SystemApp
 import org.junit.Assert.assertEquals
@@ -93,5 +99,40 @@ class AccessAndUpdateScreensTest {
         rule.onNodeWithText("Вимкнути").performClick()
         rule.onNodeWithText("Повернути все").performClick()
         assertEquals(listOf(listOf(ads) to true, listOf(off) to false), calls)
+    }
+
+    @Test
+    fun `refused root can be asked for again`() {
+        var retries = 0
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                AccessCards(false, null, ShizukuState.MISSING, null, infoCardStyles(), RootProblem.REFUSED, { retries++ })
+            }
+        }
+        rule.onNodeWithText("Root-менеджер відмовив", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Запитати root ще раз").performClick()
+        assertEquals(1, retries)
+        rule.onNodeWithText("Відкрити root-менеджер").assertDoesNotExist()
+    }
+
+    @Test
+    fun `only missing permissions can be granted`() {
+        val granted = mutableListOf<AppPermission>()
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { PermissionRows(setOf(AppPermission.USAGE), infoCardStyles()) { granted += it } } }
+        rule.onNodeWithText("Доступ до статистики використання").performScrollTo().performClick()
+        rule.onNodeWithText("Сповіщення").performScrollTo().assertHasNoClickAction()
+        assertEquals(listOf(AppPermission.USAGE), granted)
+    }
+
+    @Test
+    fun `advice is applied one by one or all at once`() {
+        val items = listOf(Recommendation(Advice.DIRTY_RATIO, "99", "20"), Recommendation(Advice.SCHED_BOOST, "1", "0"))
+        val applied = mutableListOf<List<Recommendation>>()
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { RecommendationCards(items, false, infoCardStyles()) { applied += it } } }
+        rule.onNodeWithText("Варто змінити 2 налаштування").assertExists()
+        rule.onNodeWithText("Зараз 1 → радимо лишити системі").assertExists()
+        rule.onNodeWithText("Застосувати все").performClick()
+        rule.onAllNodesWithText("Застосувати").onFirst().performScrollTo().performClick()
+        assertEquals(listOf(items, items.take(1)), applied)
     }
 }

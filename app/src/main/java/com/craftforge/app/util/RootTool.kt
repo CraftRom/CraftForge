@@ -30,13 +30,17 @@ data class RootTool(val name: String, val version: String, val code: String, val
             Known(Kind.SUPERSU, "SuperSU", "eu.chainfire.supersu")
         )
 
+        private fun installed(context: Context, name: String): String? =
+            runCatching { context.packageManager.getPackageInfo(name, 0).versionName.orEmpty() }.getOrNull()
+
+        /** Менеджер, у якому можна дозволити доступ. */
+        fun managerPackage(context: Context): String? = KNOWN.flatMap { it.packages.toList() }.firstOrNull { installed(context, it) != null }
+
         /** Викликати поза головним потоком. @return null, якщо root немає. */
         fun detect(context: Context): RootTool? {
             val su = RootManager.shellQuote(RootManager.resolveSu() ?: return null)
             val answer = RootManager.execRoot("$su -v 2>/dev/null; echo '@'; $su -V 2>/dev/null", timeoutSec = 6).out
-            return parse(answer.substringBefore('@').trim(), answer.substringAfter('@', "").trim()) { name ->
-                runCatching { context.packageManager.getPackageInfo(name, 0).versionName.orEmpty() }.getOrNull()
-            }
+            return parse(answer.substringBefore('@').trim(), answer.substringAfter('@', "").trim()) { installed(context, it) }
         }
 
         /**
@@ -52,6 +56,23 @@ data class RootTool(val name: String, val version: String, val code: String, val
             // Кілька менеджерів одразу не дають зрозуміти, чий саме root.
             val name = managers.singleOrNull()?.takeIf { kind != null }?.name ?: kind?.title ?: line.substringAfter(':', "").ifBlank { "su" }
             return RootTool(name, line.substringBefore(':').trim(), code.lineSequence().first(), managers)
+        }
+    }
+}
+
+/** Чому root не надано; на телефоні без root — [NONE]. */
+enum class RootProblem {
+    NONE, NO_ANSWER, REFUSED,
+
+    /** KernelSU та APatch ховають su й запиту не показують. */
+    HIDDEN;
+
+    companion object {
+        fun of(failures: List<String>, hasManager: Boolean): RootProblem = when {
+            failures.any { RootManager.NO_ANSWER in it } -> NO_ANSWER
+            failures.any { RootManager.REFUSED in it } -> REFUSED
+            hasManager -> HIDDEN
+            else -> NONE
         }
     }
 }

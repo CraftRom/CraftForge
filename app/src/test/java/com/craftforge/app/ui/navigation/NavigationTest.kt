@@ -23,6 +23,8 @@ import com.craftforge.app.ui.theme.Appearance
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.createFakeSu
+import kotlin.io.path.createTempDirectory
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -84,6 +86,7 @@ class NavigationTest {
         for ((title, path) in listOf(
             "Профіль: Заводський" to TweaksRoute.PROFILES.path,
             "Root-доступ" to TweaksRoute.ACCESS.path,
+            "Рекомендовані налаштування" to TweaksRoute.RECOMMENDED.path,
             "Системні твіки" to TweaksRoute.MAIN.path,
             "Приховані налаштування, застосунки, root і Shizuku" to TweaksRoute.SYSTEM.path,
             "Пошук" to SEARCH_ROUTE,
@@ -155,5 +158,16 @@ class NavigationTest {
         assertEquals(TweaksRoute.APP_POWER.path, route)
         compose.onNode(hasText("Витрату батареї за застосунками", substring = true)).performClick()
         assertEquals(TweaksRoute.ACCESS.path, route)
+    }
+
+    @Test
+    fun `asking for root again runs a new check`() {
+        open("Root-доступ")
+        compose.onNodeWithText("Немає root-доступу").assertExists()
+        val dir = createTempDirectory().toFile()
+        RootManager.suCandidates = listOf(createFakeSu(dir))
+        compose.onNodeWithText("Запитати root ще раз").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Немає root-доступу")).fetchSemanticsNodes().isEmpty() && RootManager.rootState == true }
+        dir.deleteRecursively()
     }
 }

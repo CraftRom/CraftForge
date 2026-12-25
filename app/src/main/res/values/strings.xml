@@ -700,8 +700,8 @@
     <string name="update_error_key">The new version is signed with another key. Android will not install it over this one: uninstall CraftForge first. Saved settings will be lost.</string>
     <string name="update_error_app">The file does not match this release, so it was not installed.</string>
     <string name="update_error_install">The update was not installed.</string>
-    <string name="access_title">Root and Shizuku</string>
-    <string name="access_subtitle">What grants access and what it allows. How to connect Shizuku.</string>
+    <string name="access_title">Access and permissions</string>
+    <string name="access_subtitle">Root, Shizuku and system permissions: what they allow and how to grant them.</string>
     <string name="access_no_root">No root access</string>
     <string name="access_no_root_text">Allow CraftForge in Magisk, KernelSU or APatch. KernelSU and APatch do not show a request.</string>
     <string name="access_root_by">This tool granted root access</string>
@@ -1206,4 +1206,56 @@
     <string name="power_refused_text">Check that Shizuku is running, then open this screen again.</string>
     <string name="charge_limit_rejected">The kernel did not accept the limit. Charging is not limited.</string>
     <string name="backup_restored_rates">Refresh rates for apps are switched off. Check them and switch them on.</string>
+    <string name="access_no_answer">The root manager did not answer. Ask again and confirm its request, or allow CraftForge in the manager.</string>
+    <string name="access_refused">The root manager refused. If it no longer shows a request, it remembers an earlier refusal: open the manager and allow CraftForge in the list of superuser apps.</string>
+    <string name="access_hidden">A root manager is installed, but it hides root from CraftForge. KernelSU and APatch show no request: allow CraftForge in the manager, then ask again.</string>
+    <string name="access_retry">Ask for root again</string>
+    <string name="access_retry_text">Checks access and shows the root manager\'s request.</string>
+    <string name="access_open_manager">Open the root manager</string>
+    <string name="access_open_manager_text">Allow CraftForge there, then come back and ask again.</string>
+    <string name="home_root_ask">Not granted by the root manager. Tap to fix</string>
+    <string name="perm_title">Permissions</string>
+    <string name="perm_subtitle">Notifications, background work, usage access, updates and phone state.</string>
+    <string name="perm_missing">Not granted. %1$s</string>
+    <string name="perm_granted">Granted</string>
+    <string name="perm_some_missing">Some permissions are missing</string>
+    <string name="perm_notifications">Notifications</string>
+    <string name="perm_notifications_text">Tells when tweaks were not applied, the battery is hot or a risky change was undone.</string>
+    <string name="perm_background">Work in the background</string>
+    <string name="perm_background_text">Keeps the system from stopping the service and lets it start after a restart.</string>
+    <string name="perm_usage">Usage access</string>
+    <string name="perm_usage_text">Shows which app is open: for automatic profiles and the refresh rate of apps.</string>
+    <string name="perm_install">Install updates</string>
+    <string name="perm_install_text">Lets CraftForge update itself.</string>
+    <string name="perm_phone">Phone state</string>
+    <string name="perm_phone_text">Mobile network type and SIM details in the device information.</string>
+    <string name="advice_title">Recommended settings</string>
+    <string name="advice_subtitle">What to change on this phone and why.</string>
+    <string name="advice_intro">Values far from the usual Android ones. The rest is left alone. Every change can be undone with a tweak reset.</string>
+    <string name="advice_apply">Apply</string>
+    <string name="advice_apply_all">Apply all</string>
+    <string name="advice_list">Advice</string>
+    <string name="advice_change">Now %1$s → recommended %2$s</string>
+    <string name="advice_by_system">leave to the system</string>
+    <string name="advice_done">Recommended values are applied</string>
+    <string name="advice_none">Nothing to change</string>
+    <string name="advice_none_text">The settings that can be checked are within the usual range.</string>
+    <string name="advice_boot">Tweaks will be lost after a restart</string>
+    <string name="advice_watermark">Memory is freed too late, so apps may freeze while the system looks for free pages.</string>
+    <string name="advice_dirty_ratio">Too much unwritten data gathers in memory. Writing it all at once causes freezes.</string>
+    <string name="advice_dirty_bg">Background writing starts too late, so data gathers and is then written in one go.</string>
+    <string name="advice_dirty_expire">Fresh data stays unwritten for a long time and is lost if the phone suddenly switches off.</string>
+    <string name="advice_dirty_writeback">The system rarely checks what has to be written, so data waits longer than it should.</string>
+    <string name="advice_page_cluster">Compressed memory (ZRAM) reads single pages quickly. Reading extra ones only wastes CPU time.</string>
+    <string name="advice_sched_boost">A constant boost keeps tasks on the fast cores: more heat and battery drain. The system turns it on by itself when needed.</string>
+    <string name="advice_background">Background tasks use the fast cores too. On the efficient ones they drain less and do not disturb the open app.</string>
+    <string name="io_dirty_expire_title" translatable="false">Dirty Expire</string>
+    <string name="io_dirty_expire_subtitle">How long changed data may stay in memory before it is written. Usually 30 s.</string>
+    <string name="io_dirty_writeback_title" translatable="false">Dirty Writeback</string>
+    <string name="io_dirty_writeback_subtitle">How often the system checks what has to be written. Usually 5 s.</string>
+    <string name="io_seconds">%1$d s</string>
+    <plurals name="advice_count">
+        <item quantity="one">%1$d setting is worth changing</item>
+        <item quantity="other">%1$d settings are worth changing</item>
+    </plurals>
 </resources>

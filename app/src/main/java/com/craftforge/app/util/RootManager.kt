@@ -57,6 +57,9 @@ object RootManager {
 
     private const val NODE_MARK = "@craftforge-node "
 
+    internal const val NO_ANSWER = "no answer to the request"
+    internal const val REFUSED = "refused"
+
     const val ERR_TIMEOUT = "timeout"
     const val ERR_READBACK_MISMATCH = "readback_mismatch"
 
@@ -195,10 +198,10 @@ object RootManager {
 
     /** KernelSU та APatch ховають su від застосунків без дозволу, тож «не знайдено» ще не означає, що root немає. */
     private fun describe(result: CmdResult): String = when {
-        result.err == ERR_TIMEOUT -> "no answer to the request"
+        result.err == ERR_TIMEOUT -> NO_ANSWER
         Regex("error[=:] ?2\\b").containsMatchIn(result.err) -> "not found"
         Regex("error[=:] ?13\\b").containsMatchIn(result.err) -> "not allowed to run"
-        else -> "refused, " + (result.err.ifBlank { result.out }.lineSequence().first().take(120).ifBlank { "code ${result.code}" })
+        else -> "$REFUSED, " + (result.err.ifBlank { result.out }.lineSequence().first().take(120).ifBlank { "code ${result.code}" })
     }
 
     /** Повертає робочу постійну оболонку або null, якщо менеджер root її не підтримує. */

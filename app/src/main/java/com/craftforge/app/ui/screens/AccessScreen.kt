@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
@@ -39,6 +40,8 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.RootProblem
 import com.craftforge.app.util.RootTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,20 +75,36 @@ private fun ShizukuState.text() = when (this) {
     ShizukuState.READY -> R.string.shizuku_ready
 }
 
+@StringRes
+private fun RootProblem.text() = when (this) {
+    RootProblem.NONE -> R.string.access_no_root_text
+    RootProblem.NO_ANSWER -> R.string.access_no_answer
+    RootProblem.REFUSED -> R.string.access_refused
+    RootProblem.HIDDEN -> R.string.access_hidden
+}
+
+private fun openApp(context: Context, intent: Intent) {
+    runCatching { context.startActivity(intent) }
+        .onFailure { Toast.makeText(context.applicationContext, R.string.common_unavailable, Toast.LENGTH_LONG).show() }
+}
+
 @Composable
-fun AccessScreen(isRooted: Boolean, onBack: () -> Unit) {
+fun AccessScreen(isRooted: Boolean, onRetry: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val styles = infoCardStyles()
     val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
     var tool by remember { mutableStateOf<RootTool?>(null) }
     LaunchedEffect(isRooted) { tool = if (isRooted) withContext(Dispatchers.IO) { RootTool.detect(context) } else null }
+    val manager = remember { RootTool.managerPackage(context) }
     LifecycleResumeEffect(Unit) {
         ShizukuAccess.refresh()
         onPauseOrDispose { }
     }
     ConfigScreenLayout(title = stringResource(R.string.access_title), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            AccessCards(isRooted, tool, shizuku, ShizukuAccess.uid, styles) {
+            val problem = if (isRooted) RootProblem.NONE else RootProblem.of(RootManager.suFailures, manager != null)
+            val openManager = manager?.let { context.packageManager.getLaunchIntentForPackage(it) }?.let { intent -> { openApp(context, intent) } }
+            AccessCards(isRooted, tool, shizuku, ShizukuAccess.uid, styles, problem, onRetry, openManager) {
                 val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAccess.PACKAGE)
                 when {
                     shizuku == ShizukuState.NEEDS_PERMISSION -> ShizukuAccess.requestPermission()
@@ -93,13 +112,24 @@ fun AccessScreen(isRooted: Boolean, onBack: () -> Unit) {
                     else -> openPage(context, SHIZUKU_PAGE)
                 }
             }
+            PermissionsCard(isRooted, styles)
             ShizukuGuide(styles)
         }
     }
 }
 
 @Composable
-internal fun AccessCards(isRooted: Boolean, tool: RootTool?, shizuku: ShizukuState, uid: Int?, styles: InfoCardStyles, onShizuku: () -> Unit = {}) {
+internal fun AccessCards(
+    isRooted: Boolean,
+    tool: RootTool?,
+    shizuku: ShizukuState,
+    uid: Int?,
+    styles: InfoCardStyles,
+    problem: RootProblem = RootProblem.NONE,
+    onRetry: () -> Unit = {},
+    onManager: (() -> Unit)? = null,
+    onShizuku: () -> Unit = {}
+) {
     StyledBlockCard(title = stringResource(R.string.info_root_access), styles = styles) {
         SettingsRow(
             title = when {
@@ -108,7 +138,7 @@ internal fun AccessCards(isRooted: Boolean, tool: RootTool?, shizuku: ShizukuSta
                 else -> listOf(tool.name, tool.version).filter(String::isNotBlank).joinToString(" ")
             },
             subtitle = when {
-                !isRooted -> stringResource(R.string.access_no_root_text)
+                !isRooted -> stringResource(problem.text())
                 tool == null -> ""
                 tool.code.isBlank() -> stringResource(R.string.access_root_by)
                 else -> stringResource(R.string.access_root_by_code, tool.code)
@@ -116,6 +146,14 @@ internal fun AccessCards(isRooted: Boolean, tool: RootTool?, shizuku: ShizukuSta
             icon = AppIcons.Root,
             styles = styles
         )
+        if (!isRooted) {
+            SettingsDivider(styles)
+            SettingsNavigationRow(stringResource(R.string.access_retry), stringResource(R.string.access_retry_text), styles, AppIcons.Refresh, onClick = onRetry)
+            if (onManager != null) {
+                SettingsDivider(styles)
+                SettingsNavigationRow(stringResource(R.string.access_open_manager), stringResource(R.string.access_open_manager_text), styles, AppIcons.Lock, onClick = onManager)
+            }
+        }
         tool?.managers?.forEach { manager ->
             SettingsDivider(styles)
             SettingsRow("${manager.name} ${manager.version}".trim(), stringResource(R.string.access_manager, manager.packageName), styles = styles)

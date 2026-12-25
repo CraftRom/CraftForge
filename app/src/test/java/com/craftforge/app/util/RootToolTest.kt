@@ -24,4 +24,13 @@ class RootToolTest {
         assertEquals("KernelSU", both.name)
         assertEquals(2, both.managers.size)
     }
+
+    @Test
+    fun `reason of missing root tells what to do`() {
+        val absent = listOf("su: not found", "/sbin/su: not allowed to run")
+        assertEquals(RootProblem.NONE, RootProblem.of(absent, hasManager = false))
+        assertEquals(RootProblem.HIDDEN, RootProblem.of(absent, hasManager = true))
+        assertEquals(RootProblem.REFUSED, RootProblem.of(listOf("su: refused, Permission denied"), hasManager = true))
+        assertEquals(RootProblem.NO_ANSWER, RootProblem.of(listOf("su: no answer to the request"), hasManager = true))
+    }
 }

@@ -27,6 +27,7 @@ import com.craftforge.app.util.CpuTopology
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SavedNodeTweaks
+import com.craftforge.app.util.coreSets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -42,10 +43,6 @@ private val TASK_TWEAKS = listOf(
     TaskTweak("saved_cpuset_bg", R.string.tasks_bg_cpus, R.string.tasks_bg_cpus_subtitle, false),
     TaskTweak("saved_cpuset_sysbg", R.string.tasks_sysbg_cpus, R.string.tasks_sysbg_cpus_subtitle, false)
 )
-
-/** Набори ядер від найощаднішого кластера до всіх: `[[0-3], [4-6], [7]]` -> `0-3`, `0-6`, `0-7`. */
-internal fun coreSets(clusters: List<List<Int>>, speeds: List<Long>): List<String> =
-    clusters.zip(speeds).filter { it.first.isNotEmpty() }.sortedWith(compareBy({ it.second }, { it.first.min() })).map { it.first }.runningFold(emptyList<Int>()) { all, cores -> all + cores }.drop(1).map(NodeValues::formatCpuList)
 
 /** `20.00` -> `20`, `max` -> `100`. */
 internal fun shareOf(raw: String): String =

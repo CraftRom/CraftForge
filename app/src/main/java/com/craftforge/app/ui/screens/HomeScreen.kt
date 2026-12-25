@@ -15,10 +15,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -42,7 +44,10 @@ import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
+import com.craftforge.app.util.Recommendations
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.RootProblem
+import com.craftforge.app.util.RootTool
 import com.craftforge.app.util.SystemProps
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
@@ -61,6 +66,7 @@ fun HomeScreen(
     onAppearance: () -> Unit,
     onUpdate: () -> Unit,
     onProfiles: () -> Unit,
+    onAdvice: () -> Unit,
     onAccess: () -> Unit,
     onSearch: () -> Unit,
     onBackup: () -> Unit
@@ -69,6 +75,10 @@ fun HomeScreen(
     val unknown = stringResource(R.string.common_unknown)
     val context = LocalContext.current
     val status = rememberTweakStatus()
+    // Після кожної зміни твіків поради рахуємо знову.
+    val adviceCount by produceState<Int?>(null, status.root, status.tweakCount) {
+        value = if (status.root == true) runCatching { Recommendations.default.find(TweakPrefs.open(context)).size }.getOrNull() else null
+    }
     val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
     val update by remember { Updater.get(context) }.state.collectAsStateWithLifecycle()
     val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
@@ -97,7 +107,7 @@ fun HomeScreen(
             StyledBlockCard(title = stringResource(R.string.home_status), styles = styles) {
                 SettingsNavigationRow(
                     title = stringResource(R.string.info_root_access),
-                    subtitle = if (status.root == false && shizuku == ShizukuState.READY) stringResource(R.string.home_shizuku) else stringResource(rootText(status.root)),
+                    subtitle = if (status.root == false && shizuku == ShizukuState.READY) stringResource(R.string.home_shizuku) else stringResource(rootText(status)),
                     icon = AppIcons.Root,
                     styles = styles,
                     onClick = onAccess
@@ -110,6 +120,19 @@ fun HomeScreen(
                     icon = AppIcons.Profiles,
                     styles = styles,
                     onClick = onProfiles
+                )
+                SettingsDivider(styles)
+                val count = adviceCount
+                SettingsNavigationRow(
+                    title = stringResource(R.string.advice_title),
+                    subtitle = when (count) {
+                        null -> stringResource(R.string.advice_subtitle)
+                        0 -> stringResource(R.string.advice_none)
+                        else -> pluralStringResource(R.plurals.advice_count, count, count)
+                    },
+                    icon = AppIcons.Check,
+                    styles = styles,
+                    onClick = onAdvice
                 )
             }
         }
@@ -191,15 +214,16 @@ fun HomeScreen(
 }
 
 @StringRes
-private fun rootText(root: Boolean?) = when (root) {
+private fun rootText(status: TweakStatus) = when (status.root) {
     true -> R.string.value_root_granted
-    false -> R.string.common_none
+    false -> if (status.problem == RootProblem.NONE) R.string.common_none else R.string.home_root_ask
     null -> R.string.value_root_checking
 }
 
 /** @param trigger умова, за якою профіль увімкнено автоматично. */
 private data class TweakStatus(
     val root: Boolean? = null,
+    val problem: RootProblem = RootProblem.NONE,
     val profile: String = TweakProfiles.STOCK,
     val tweakCount: Int = 0,
     val isWatched: Boolean = false,
@@ -210,8 +234,10 @@ private fun readStatus(context: Context): TweakStatus {
     val prefs = TweakPrefs.open(context)
     val auto = AutoProfiles.get(context)
     val count = TweakPrefs.savedCount(prefs)
+    val root = RootManager.rootState
     return TweakStatus(
-        root = RootManager.rootState,
+        root = root,
+        problem = if (root == false) RootProblem.of(RootManager.suFailures, RootTool.managerPackage(context) != null) else RootProblem.NONE,
         profile = TweakProfiles.open(context).activeRef(prefs, auto),
         tweakCount = count,
         isWatched = TweaksService.isRunning && count > 0,

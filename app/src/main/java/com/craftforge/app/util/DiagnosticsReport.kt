@@ -63,6 +63,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         appendLine("apply on boot: ${prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)}")
         appendLine("limited by the system: ${BackgroundAccess(context).isLimited(Privileged.level() != PrivilegeLevel.NONE)}")
         appendLine("notifications: ${NotificationManagerCompat.from(context).areNotificationsEnabled()}")
+        appendLine("usage access: ${ForegroundApp.hasAccess(context)}")
 
         section("Saved tweaks")
         TweakPrefs.saved(prefs).toSortedMap().forEach { (key, value) -> appendLine("$key = $value") }
