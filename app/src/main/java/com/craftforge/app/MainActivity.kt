@@ -24,6 +24,7 @@ import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.PermissionManager
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.widget.Metric
 import com.craftforge.app.widget.StatusWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,7 +90,10 @@ class MainActivity : ComponentActivity() {
         BatteryHistoryService.restore(this)
         RefreshRateService.restore(this)
         lifecycleScope.launch(Dispatchers.IO) { RefreshRateService.cleanUp(applicationContext) }
-        lifecycleScope.launch(Dispatchers.Default) { StatusWidget.update(applicationContext) }
+        lifecycleScope.launch(Dispatchers.IO) {
+            StatusWidget.update(applicationContext)
+            Metric.entries.forEach { it.update(applicationContext) }
+        }
     }
 
     override fun onResume() {
