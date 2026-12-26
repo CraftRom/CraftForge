@@ -326,7 +326,7 @@ object RootManager {
         if (!forceRefresh) {
             readCache[path]?.let { if (System.nanoTime() - it.atNanos < READ_TTL_NANOS) return it.value }
         }
-        if (!nodeExists(path)) return null
+        if (!nodeExists(path, forceRefresh = forceRefresh && existsCache[path] == false)) return null
 
         val value = runCatching {
             val file = File(path)
@@ -395,7 +395,7 @@ object RootManager {
             CmdResult(
                 code = if (write.code != 0) write.code else -1,
                 out = after.orEmpty(),
-                err = write.err.ifBlank { ERR_READBACK_MISMATCH },
+                err = write.err.ifBlank { if (write.ok) ERR_READBACK_MISMATCH else "write_failed" },
                 used = path
             )
         }
@@ -425,6 +425,38 @@ object RootManager {
         } else {
             result
         }
+    }
+
+    /** Один план для CPU та GPU. Після відмови не виконуємо залежні записи. */
+    internal fun writeFrequencyPlan(
+        writes: List<FreqWrite>, minPath: String, maxPath: String, available: List<Long>,
+        currentMin: Long, currentMax: Long
+    ): List<CmdResult> {
+        if (writes.isEmpty()) return emptyList()
+        fun path(write: FreqWrite) = if (write.isMax) maxPath else minPath
+        if (minPath == maxPath || currentMin < 0 || currentMax < 0 || writes.any { it.value <= 0 }) {
+            return listOf(CmdResult(-1, "", "invalid_frequency", used = path(writes.first())))
+        }
+        val results = mutableListOf<CmdResult>()
+        for ((index, write) in writes.withIndex()) {
+            val result = writeFrequency(write, minPath, maxPath, available)
+            results += result
+            if (result.ok) continue
+
+            // Повертаємо межі у зворотному порядку. Не перезаписуємо пізнішу зміну іншої служби.
+            var restored = true
+            for (i in index downTo 0) {
+                val node = path(writes[i])
+                val original = if (writes[i].isMax) currentMax else currentMin
+                val now = readNode(node, forceRefresh = true)?.toLongOrNull()
+                if (now == original && !results[i].limited) continue
+                if (now == null || now != results[i].out.toLongOrNull() ||
+                    !writeNode(node, original.toString(), skipIfSame = false).ok) restored = false
+            }
+            if (!restored) results[index] = result.copy(err = "rollback_failed: ${result.err}")
+            break
+        }
+        return results
     }
 
     /** Записує кілька вузлів одного твіка. Якщо один відмовив, повертає всім попередні значення. */

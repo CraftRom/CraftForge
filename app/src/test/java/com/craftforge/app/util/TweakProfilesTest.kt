@@ -66,6 +66,10 @@ class TweakProfilesTest {
         assertEquals(mapOf("cluster_4_max_khz" to "1600000"), TweakProfiles.economyLimits(mapOf(0 to little, 4 to big)))
         assertEquals(mapOf("cluster_0_max_khz" to "1000000"), TweakProfiles.economyLimits(mapOf(0 to little)))
         assertTrue(TweakProfiles.economyLimits(mapOf(0 to emptyList())).isEmpty())
+        // Потужніші ядра можуть мати нижчу пікову частоту.
+        assertEquals(mapOf("cluster_0_max_khz" to "1000000"),
+            TweakProfiles.economyLimits(mapOf(0 to little, 4 to big), mapOf(0 to 1024L, 4 to 600L)))
+        assertTrue(TweakProfiles.economyLimits(mapOf(0 to little, 4 to emptyList())).isEmpty())
         assertEquals(900L, TweakProfiles.economyCap(listOf(900L, 1000L)))
         assertNull(TweakProfiles.economyCap(listOf(1000L)))
         assertNull("incomplete table", TweakProfiles.economyCap(listOf(300L, 2800L)))

@@ -238,8 +238,12 @@ object CpuTopology {
     suspend fun clusterSpeeds(clusters: List<CpuCluster>): List<Long> = withContext(Dispatchers.IO) {
         val capacities = clusters.map { read("/sys/devices/system/cpu/cpu${it.cores.first().id}/cpu_capacity")?.trim()?.toLongOrNull() }
         // Однакові значення означають, що ядро потужності не знає.
-        if (capacities.filterNotNull().size == clusters.size && capacities.distinct().size > 1) capacities.filterNotNull()
-        else clusters.map { readClusterAvailableFreqsKHz(it).maxOrNull() ?: 0L }
+        if (capacities.all { it != null && it > 0 } && capacities.distinct().size > 1) capacities.filterNotNull()
+        else clusters.map {
+            // Поточний scaling_max_freq може бути знижено тепловим захистом або профілем.
+            read("${it.policyPath}/cpuinfo_max_freq")?.toLongOrNull()?.takeIf { max -> max > 0 }
+                ?: it.availableFreqsPath?.let(::read)?.let(::parseFrequencyTable)?.maxOrNull() ?: 0L
+        }
     }
 
     suspend fun readClusterGovernor(cluster: CpuCluster): String = withContext(Dispatchers.IO) {
@@ -258,20 +262,19 @@ object CpuTopology {
         val path = cluster.availableGovsPath
             ?: "/sys/devices/system/cpu/cpu${cluster.cores.firstOrNull()?.id ?: 0}/cpufreq/scaling_available_governors"
         governorListCache[path]?.let { return@withContext it }
-        val values = read(path)
-            ?.split(" ")
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
-            .orEmpty()
+        val values = NodeValues.options(read(path).orEmpty()).distinct()
         if (values.isNotEmpty()) governorListCache[path] = values
         values
     }
+
+    internal fun parseFrequencyTable(raw: String) = NodeValues.options(raw)
+        .mapNotNull { it.toLongOrNull()?.takeIf { value -> value > 0 } }.distinct().sorted()
 
     suspend fun readClusterAvailableFreqsKHz(cluster: CpuCluster): List<Long> = withContext(Dispatchers.IO) {
         val direct = cluster.availableFreqsPath
             ?: "/sys/devices/system/cpu/cpu${cluster.cores.firstOrNull()?.id ?: 0}/cpufreq/scaling_available_frequencies"
         freqListCache[direct]?.let { return@withContext it }
-        val parsedDirect = read(direct)?.split(" ")?.mapNotNull { it.trim().toLongOrNull() }?.sorted()
+        val parsedDirect = read(direct)?.let(::parseFrequencyTable)
         if (!parsedDirect.isNullOrEmpty()) {
             freqListCache[direct] = parsedDirect
             return@withContext parsedDirect
@@ -285,7 +288,8 @@ object CpuTopology {
         val fromTimeInState = timeInState?.let { path ->
             RootManager.readNode(path)
                 ?.lineSequence()
-                ?.mapNotNull { it.substringBefore(' ').trim().toLongOrNull() }
+                ?.mapNotNull { NodeValues.options(it).firstOrNull()?.toLongOrNull()?.takeIf { value -> value > 0 } }
+                ?.distinct()
                 ?.toList()
                 ?.sorted()
         }.orEmpty()
@@ -304,5 +308,11 @@ object CpuTopology {
 }
 
 /** Набори ядер від найощаднішого кластера до всіх: `[[0-3], [4-6], [7]]` -> `0-3`, `0-6`, `0-7`. */
-internal fun coreSets(clusters: List<List<Int>>, speeds: List<Long>): List<String> =
-    clusters.zip(speeds).filter { it.first.isNotEmpty() }.sortedWith(compareBy({ it.second }, { it.first.min() })).map { it.first }.runningFold(emptyList<Int>()) { all, cores -> all + cores }.drop(1).map(NodeValues::formatCpuList)
+internal fun coreSets(clusters: List<List<Int>>, speeds: List<Long>): List<String> {
+    val all = clusters.flatten()
+    if (all.isEmpty() || all.distinct().size != all.size || clusters.size != speeds.size) return emptyList()
+    // За неповної топології немає підстав називати кластер з меншим номером ощадним.
+    if (speeds.any { it <= 0 } || clusters.any { it.isEmpty() }) return listOf(NodeValues.formatCpuList(all))
+    return clusters.zip(speeds).groupBy({ it.second }, { it.first }).toSortedMap().values
+        .runningFold(emptyList<Int>()) { cores, tier -> cores + tier.flatten() }.drop(1).map(NodeValues::formatCpuList)
+}
