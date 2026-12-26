@@ -351,7 +351,6 @@
     <string name="info_battery_level">Рівень заряду</string>
     <string name="info_battery_status">Стан</string>
     <string name="info_power_source">Джерело живлення</string>
-    <string name="info_fast_charging">Швидке заряджання</string>
     <string name="info_time_to_full">До повного заряду</string>
     <string name="info_health">Стан здоров\'я</string>
     <string name="info_technology">Технологія</string>
@@ -1206,4 +1205,26 @@
         <item quantity="many">Варто змінити %1$d налаштувань</item>
         <item quantity="other">Варто змінити %1$d налаштування</item>
     </plurals>
+    <string name="hw_instructions">Інструкції CPU</string>
+    <string name="hw_shading">Мова шейдерів</string>
+    <string name="hw_texture">Максимальний розмір текстури</string>
+    <string name="hw_compression">Розширення стиснення текстур</string>
+    <string name="hw_ram_type">Тип RAM</string>
+    <string name="hw_swap">Обсяг підкачки</string>
+    <string name="hw_filesystem">Файлова система (/data)</string>
+    <string name="hw_data_size">Розділ даних</string>
+    <string name="hw_modes">Підтримувані режими екрана</string>
+    <string name="hw_hdr_formats">Формати HDR</string>
+    <string name="hw_features">Додаткові можливості за даними Android</string>
+    <string name="hw_charge">Залишок заряду</string>
+    <string name="hw_energy">Залишок енергії</string>
+    <string name="hw_manual">Ручна експозиція</string>
+    <string name="hw_high_speed">Швидкісна зйомка</string>
+    <string name="hw_logical">Логічна камера</string>
+    <string name="hw_flash">Спалах</string>
+    <string name="hw_power_threshold">Потужність заряджання батареї ≥ 10 Вт</string>
+    <string name="hw_sensor_size">Максимальний розмір матриці або JPEG</string>
+    <string name="hw_camera_features">Можливості Camera2</string>
+    <string name="hw_first_api">API Android на момент випуску</string>
+    <string name="hw_media_class">Клас продуктивності мультимедіа</string>
 </resources>

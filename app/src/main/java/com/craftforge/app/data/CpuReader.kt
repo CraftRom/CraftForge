@@ -23,9 +23,12 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
     @Volatile
     private var cachedCpuRuntimeSnapshotAtMs: Long = 0L
 
+    private val cpuInfo by lazy { runCatching { File("/proc/cpuinfo").readText() }.getOrDefault("") }
+    fun instructions() = HardwareFacts.instructions(cpuInfo)
+
     /** Моделі ядер: `4× Cortex-A510 + 3× Cortex-A715 + 1× Cortex-X3`. */
     fun coreNames(): String =
-        runCatching { DeviceFacts.cpuCores(File("/proc/cpuinfo").readText()) }.getOrNull().orUnknown()
+        runCatching { DeviceFacts.cpuCores(cpuInfo) }.getOrNull().orUnknown()
 
     /** Датчиків багато, і найгарячіший з них визначає, коли ядро почне знижувати частоту. */
     internal fun getCpuTemperature(): Float? {

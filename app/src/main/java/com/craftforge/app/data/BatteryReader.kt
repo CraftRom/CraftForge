@@ -47,9 +47,9 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
     }.getOrNull()?.takeIf { it > PLACEHOLDER_CAPACITY_MAH }
 
     /** Без даних драйвера оцінюємо за лічильником заряду; на малому заряді похибка завелика. */
-    private fun fullCapacityMah(percent: Int?): Int? =
+    private fun fullCapacityMah(percent: Int?, charge: Int?): Int? =
         measuredCapacityMah ?: DeviceFacts.estimatedCapacityMah(
-            runCatching { manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) }.getOrNull() ?: -1,
+            charge ?: -1,
             percent
         )
 
@@ -124,6 +124,10 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
             0.0
         }
 
+        val charge = runCatching { manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) }
+            .getOrNull()?.takeIf { it >= 0 }
+        val energy = runCatching { manager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER) }
+            .getOrNull()?.takeIf { it > 0 }
         return BatteryRealtimeSnapshot(
             percent = summary.percent,
             status = batteryStatus,
@@ -137,7 +141,9 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
             isCharging = isCharging,
             isFastCharging = batteryPowerWatts >= 10.0,
             cycleCount = getBatteryCycleCount(batteryIntent) ?: -1,
-            fullMah = fullCapacityMah(summary.percent),
+            fullMah = fullCapacityMah(summary.percent, charge),
+            remainingMah = charge?.div(1000),
+            remainingMwh = energy?.div(1_000_000),
             chargeTimeRemainingMs = runCatching { manager?.computeChargeTimeRemaining() }.getOrNull() ?: -1L
         ).also {
             cachedBatterySnapshot = it

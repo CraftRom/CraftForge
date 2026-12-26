@@ -177,7 +177,7 @@ object DeviceFacts {
             "google" in maker -> "Google Tensor"
             "hisilicon" in maker -> "HiSilicon Kirin"
             "unisoc" in maker || "spreadtrum" in maker -> "UNISOC"
-            "qcom" in names -> "Qualcomm"
+            "qcom" in names || Regex("\\b(sm|sdm|msm|apq)\\d{3,4}").containsMatchIn(names) -> "Qualcomm"
             Regex("\\bmt\\d{4}").containsMatchIn(names) || "mediatek" in names -> "MediaTek"
             "exynos" in names || "s5e" in names -> "Samsung Exynos"
             Regex("\\bgs\\d{3}").containsMatchIn(names) -> "Google Tensor"
@@ -313,8 +313,10 @@ object DeviceFacts {
             "mali" in it || "immortalis" in it -> "ARM"
             "powervr" in it || "img " in it || "imagination" in it -> "Imagination"
             "maleoon" in it -> "HiSilicon"
+            "swiftshader" in it -> "Google SwiftShader"
+            "radeon" in it -> "AMD"
+            "intel" in it -> "Intel"
             "tegra" in it || "nvidia" in it -> "NVIDIA"
-            Regex("\\bmt\\d{4}|kirin|exynos").containsMatchIn(it) -> "ARM"
             else -> null
         }
     }

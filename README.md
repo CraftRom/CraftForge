@@ -31,6 +31,7 @@
 - **Silent Boot Service**: A lightweight, invisible background service that seamlessly reapplies your custom configurations on every device reboot.
 - **Bootloop Guard**: If the device restarts repeatedly right after tweaks are applied, *Apply on Boot* is switched off automatically and you get a notification.
 - **Risky Change Timer**: CPU and GPU changes are undone unless you confirm them within 15 seconds, even if the app is closed. An unconfirmed change is also dropped when the phone freezes and restarts.
+- **Device details without root**: Inspect CPU instructions, graphics driver limits, memory, storage, display modes, Camera2 capabilities and battery counters. The app reads camera metadata without opening cameras. Available details depend on the firmware. RAM estimates carry an ≈ mark, and the data partition is shown separately from total storage.
 - **Device Support Page**: Lists every tweak and explains why the kernel of your phone does not offer some of them.
 - **Local Crash Log**: Crashes stay on the phone and are added to the diagnostics file, which only you can share.
 - **Live Home**: Battery, storage, RAM and CPU temperature in real time, together with the root state and the active profile.
