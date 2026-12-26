@@ -133,7 +133,7 @@ fun InfoPage(tab: InfoTab, sections: List<DeviceInfoSection>, live: LiveStats) {
             }
             InfoTab.CPU_GPU -> {
                 if (live.cores.isNotEmpty()) item(key = "cores") { CoresCard(live.cores, styles) }
-                metric(R.string.info_cpu_temp, live.cpuTemperature, ::celsius, "", heat, styles)
+                metric(R.string.info_cpu_temp, live.cpuTemperature, ::celsius, live.cpuSensor.orEmpty(), heat, styles)
                 if (live.gpuLoad.points.isNotEmpty()) item(key = R.string.info_gpu_load) {
                     MetricCard(stringResource(R.string.info_gpu_load), percent(live.gpuLoad.points.last()), live.gpuMhz?.let { "$it MHz" }.orEmpty(), live.gpuLoad, ::percent, styles = styles)
                 }

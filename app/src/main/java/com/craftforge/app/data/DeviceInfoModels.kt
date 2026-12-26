@@ -27,6 +27,7 @@ data class StaticDeviceInfo(
     val cpuCoreCount: Int,
     val cpuCores: String,
     val cpuMaxFrequencies: List<Int>,
+    val sharedFrequencyGroups: String? = null,
     val supportedAbis: List<String>,
     val ramTotalMb: Long,
     val ramInstalled: String,
@@ -141,6 +142,9 @@ data class DynamicDeviceInfo(
     val gpuLoad: GpuLoad?,
     val thermalThrottlingStatus: String,
     val systemUptimeMs: Long,
+    val suspendMs: Long? = null,
+    val cpuSensor: String? = null,
+    val cpuUsagePercent: Int? = null,
     val wifiFrequency: Int? = null,
     val wifiRssi: Int? = null
 )
@@ -222,7 +226,9 @@ data class CpuRuntimeSnapshot(
     val frequencies: List<Int>,
     val governor: String?,
     val temperatureC: Float?,
-    val thermalStatus: String
+    val thermalStatus: String,
+    val sensor: String?,
+    val usagePercent: Int?
 )
 
 /** Обсяг накопичувача система й виробники рахують десятковими гігабайтами. */

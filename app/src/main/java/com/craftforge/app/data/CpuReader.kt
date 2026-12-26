@@ -18,10 +18,9 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
     private val cpuCurrentFreqPaths by lazy { cpuFreqPaths("scaling_cur_freq") }
     private val temperatureZones by lazy { discoverTemperatureZones() }
 
-    @Volatile
-    private var cachedCpuRuntimeSnapshot: CpuRuntimeSnapshot? = null
-    @Volatile
-    private var cachedCpuRuntimeSnapshotAtMs: Long = 0L
+    private var previousTicks: CpuTicks? = null
+    private var previousSampleMs = 0L
+    private val statReadable by lazy { readFirstLine("/proc/stat") != null }
 
     private val cpuInfo by lazy { runCatching { File("/proc/cpuinfo").readText() }.getOrDefault("") }
     fun instructions() = HardwareFacts.instructions(cpuInfo)
@@ -31,18 +30,22 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
         runCatching { DeviceFacts.cpuCores(cpuInfo) }.getOrNull().orUnknown()
 
     /** Датчиків багато, і найгарячіший з них визначає, коли ядро почне знижувати частоту. */
-    internal fun getCpuTemperature(): Float? {
-        val direct = temperatureZones.map { it to readFirstLine(it) }
-        val hidden = direct.filter { it.second == null }.map { it.first }
-        val viaRoot = if (isRooted && hidden.isNotEmpty()) RootManager.readNodes(hidden).values else emptyList()
-        return (direct.mapNotNull { it.second } + viaRoot).mapNotNull(DeviceFacts::celsius).maxOrNull()
+    internal fun getCpuTemperature(): Float? = hottestZone()?.second
+
+    private fun hottestZone(): Pair<String, Float>? {
+        val direct = temperatureZones.associateWith { readFirstLine(it.path) }
+        val hidden = direct.filterValues { it == null }.keys.map { it.path }
+        val viaRoot = if (isRooted && hidden.isNotEmpty()) RootManager.readNodes(hidden) else emptyMap()
+        return direct.mapNotNull { (zone, raw) ->
+            DeviceFacts.celsius(raw ?: viaRoot[zone.path])?.let { zone.type to it }
+        }.maxByOrNull { it.second }
     }
 
-    private fun discoverTemperatureZones(): List<String> {
+    private fun discoverTemperatureZones(): List<ThermalZone> {
         val direct = File("/sys/class/thermal").listFiles().orEmpty()
             .filter { it.name.startsWith("thermal_zone") }
             .map { ThermalZone("${it.path}/temp", readFirstLine("${it.path}/type").orEmpty(), readFirstLine("${it.path}/temp")) }
-        DeviceFacts.cpuThermalZones(direct).takeIf { it.isNotEmpty() }?.let { found -> return found.map { it.path } }
+        DeviceFacts.cpuThermalZones(direct).takeIf { it.isNotEmpty() }?.let { found -> return found }
         if (!isRooted) return emptyList()
 
         // Без root SELinux зазвичай ховає датчики від застосунків.
@@ -52,28 +55,28 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
         ).out.lineSequence().map { it.split('|') }.filter { it.size == 3 }
             .map { (path, type, temp) -> ThermalZone(path, type, temp) }
             .toList()
-        return DeviceFacts.cpuThermalZones(zones).map { it.path }
+        return DeviceFacts.cpuThermalZones(zones)
     }
 
     private fun getCpuGovernor(): String? =
         readFirstNode(listOf("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"), isRooted)
 
-    /** Індекс у списку — це номер ядра; для вимкненого ядра 0, щоб графіки сусідів не зсувалися. */
-    private fun getCpuFrequencies(): List<Int> = frequencies(cpuCurrentFreqPaths)
-
-    fun snapshot(maxAgeMs: Long = 1_500L): CpuRuntimeSnapshot {
+    fun snapshot(): CpuRuntimeSnapshot {
         val now = SystemClock.elapsedRealtime()
-        cachedCpuRuntimeSnapshot?.let { if (now - cachedCpuRuntimeSnapshotAtMs <= maxAgeMs) return it }
-
+        val ticks = if (statReadable) CpuTicks.parse(readFirstLine("/proc/stat")) else null
+        // Discard the baseline after a pause or when returning from another screen.
+        val usage = if (now - previousSampleMs in 1..6_000L) ticks?.usageSince(previousTicks) else null
+        previousTicks = ticks
+        previousSampleMs = now
+        val hottest = hottestZone()
         return CpuRuntimeSnapshot(
-            frequencies = getCpuFrequencies(),
+            frequencies = frequencies(cpuCurrentFreqPaths),
             governor = getCpuGovernor(),
-            temperatureC = getCpuTemperature(),
-            thermalStatus = getThermalStatus()
-        ).also {
-            cachedCpuRuntimeSnapshot = it
-            cachedCpuRuntimeSnapshotAtMs = now
-        }
+            temperatureC = hottest?.second,
+            thermalStatus = getThermalStatus(),
+            sensor = hottest?.first,
+            usagePercent = usage
+        )
     }
 
     private fun getThermalStatus(): String {
@@ -95,6 +98,10 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
 
     private fun frequencies(paths: Map<Int, String>) =
         CpuInventory.frequencies(paths, ::readFirstLine, if (isRooted) RootManager::readNodes else null)
+
+    fun sharedFrequencyGroups(): String? = sharedPolicies(cpuIds) { id ->
+        readFirstLine("/sys/devices/system/cpu/cpu$id/cpufreq/related_cpus")
+    }
 
     fun maxFrequencies(): List<Int> = frequencies(cpuFreqPaths("cpuinfo_max_freq"))
 }

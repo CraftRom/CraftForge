@@ -199,6 +199,12 @@ fun LevelRow(label: String, note: String, percent: Int, color: Color, styles: In
 @Composable
 fun CoresCard(cores: List<CoreLoad>, styles: InfoCardStyles = infoCardStyles()) {
     StyledBlockCard(title = stringResource(R.string.detail_core_usage), styles = styles) {
+        Text(
+            stringResource(R.string.cpu_frequency_note),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            color = styles.mutedTextColor,
+            style = MaterialTheme.typography.bodySmall
+        )
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
             val columns = if (maxWidth >= CORES_WIDE_DP.dp) 4 else 2
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -215,9 +221,10 @@ fun CoresCard(cores: List<CoreLoad>, styles: InfoCardStyles = infoCardStyles()) 
 
 @Composable
 private fun CoreTile(index: Int, core: CoreLoad, styles: InfoCardStyles, modifier: Modifier) {
-    val isOnline = core.mhz > 0
-    val value = if (isOnline) "${core.mhz} MHz" else stringResource(R.string.core_offline)
-    val limit = stringResource(R.string.core_max, core.maxMhz)
+    val hasReading = core.mhz > 0
+    val value = if (hasReading) "${core.mhz} MHz" else stringResource(R.string.common_unavailable)
+    val limit = if (core.maxMhz > 0) stringResource(R.string.core_max, core.maxMhz) else stringResource(R.string.cpu_unknown_limit)
+    val ceiling = maxOf(core.maxMhz.toFloat(), core.frequency.points.maxOrNull() ?: 1f)
     Column(
         modifier
             .clip(RoundedCornerShape(12.dp))
@@ -226,8 +233,11 @@ private fun CoreTile(index: Int, core: CoreLoad, styles: InfoCardStyles, modifie
             .padding(12.dp)
     ) {
         Text("CPU $index", color = styles.mutedTextColor, style = MaterialTheme.typography.bodySmall)
-        Text(value, color = if (isOnline) styles.titleTextColor else styles.mutedTextColor, style = MaterialTheme.typography.titleSmall)
-        LiveChart(core.load, if (isOnline) styles.accentColor else styles.mutedTextColor, Modifier.padding(vertical = 6.dp).height(48.dp))
+        Text(value, color = if (hasReading) styles.titleTextColor else styles.mutedTextColor, style = MaterialTheme.typography.titleSmall)
+        LiveChart(
+            core.frequency, styles.accentColor, Modifier.padding(vertical = 6.dp).height(48.dp),
+            range = 0f..ceiling, animateSlide = false
+        )
         Text(limit, color = styles.mutedTextColor, style = MaterialTheme.typography.bodySmall)
     }
 }

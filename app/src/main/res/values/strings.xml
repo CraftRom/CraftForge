@@ -357,7 +357,13 @@
     <string name="info_cpu_cores">CPU Cores</string>
     <string name="info_max_freqs">Max Frequencies</string>
     <string name="info_cpu_governor">CPU Governor</string>
-    <string name="info_current_freqs">Current Frequencies</string>
+    <string name="info_current_freqs">Driver frequencies</string>
+    <string name="cpu_frequency_note">The driver may report the last requested frequency even while a core is idle. Cores can share a frequency.</string>
+    <string name="cpu_shared_groups">Cores sharing a frequency policy</string>
+    <string name="cpu_total_usage">CPU usage (all cores)</string>
+    <string name="cpu_sleep_since_boot">System sleep since boot</string>
+    <string name="cpu_sensor_name">Temperature sensor</string>
+    <string name="cpu_unknown_limit">Max. unknown</string>
     <string name="info_cpu_temp">CPU Temperature</string>
     <string name="info_thermal_status">Thermal Status</string>
     <string name="info_gpu_renderer">GPU Renderer</string>
@@ -527,7 +533,6 @@
     <string name="detail_ram" translatable="false">RAM</string>
     <string name="battery_power">Battery Power</string>
     <string name="battery_temperature">Battery Temperature</string>
-    <string name="core_offline">Offline</string>
     <string name="core_max">max. %1$d MHz</string>
     <string name="info_copy">Copy</string>
     <string name="info_copied">Copied</string>

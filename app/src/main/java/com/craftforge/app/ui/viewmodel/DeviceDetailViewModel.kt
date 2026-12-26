@@ -1,6 +1,7 @@
 package com.craftforge.app.ui.viewmodel
 
 import android.content.Context
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.StringRes
@@ -35,7 +36,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private val networkMonitor = NetworkMonitor(appContext)
     private var provider = DeviceInfoProvider(appContext, networkMonitor)
     private var loadedLanguages = appContext.resources.configuration.locales.toLanguageTags()
-    private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 2_200L else 1_200L
+    private val power = appContext.getSystemService(PowerManager::class.java)
+    private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 3_000L else 2_000L
 
     val live = mutableStateOf(LiveStats())
     val overviewData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
@@ -78,7 +80,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                     staticInfoCache?.let { updateDynamicData(it, dynamic) }
                 }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
                 val spent = SystemClock.elapsedRealtime() - loopStartedAt
-                delay((refreshIntervalMs - spent).coerceAtLeast(400L))
+                val interval = if (power?.isPowerSaveMode == true) 5_000L else refreshIntervalMs
+                delay((interval - spent).coerceAtLeast(400L))
             }
         } finally {
             if (detailed) networkMonitor.stop()
@@ -190,6 +193,16 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
 
         cpuGpuData.value = listOf(
             section(
+                R.string.info_sec_live_cpu,
+                item(R.string.cpu_total_usage, dynamic.cpuUsagePercent?.let { "$it%" } ?: str(R.string.common_unavailable)),
+                dynamic.suspendMs?.let { item(R.string.cpu_sleep_since_boot, formatDuration(it)) },
+                item(R.string.info_cpu_governor, dynamic.cpuGovernor ?: str(R.string.common_unknown)),
+                item(R.string.info_current_freqs, dynamic.cpuFrequencies.joinToString(", ") { if (it > 0) "$it MHz" else "—" }.ifEmpty { str(R.string.common_unavailable) }),
+                item(R.string.info_cpu_temp, dynamic.cpuTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.common_unknown)),
+                dynamic.cpuSensor?.let { item(R.string.cpu_sensor_name, it) },
+                item(R.string.info_thermal_status, dynamic.thermalThrottlingStatus)
+            ),
+            section(
                 R.string.info_sec_cpu,
                 item(R.string.info_soc_manufacturer, static.socManufacturer),
                 item(R.string.info_soc_model, static.socModel),
@@ -200,16 +213,10 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_hardware, static.hardware ?: str(R.string.common_unknown)),
                 item(R.string.info_cpu_arch, static.cpuArchitecture),
                 item(R.string.info_cpu_cores, static.cpuCoreCount.toString()),
+                static.sharedFrequencyGroups?.let { item(R.string.cpu_shared_groups, it) },
                 item(R.string.info_core_models, static.cpuCores),
                 static.instructions?.let { item(R.string.hw_instructions, it) },
                 item(R.string.info_max_freqs, static.cpuMaxFrequencies.joinToString(", ") { if (it > 0) "$it MHz" else "—" }.ifEmpty { str(R.string.common_unknown) })
-            ),
-            section(
-                R.string.info_sec_live_cpu,
-                item(R.string.info_cpu_governor, dynamic.cpuGovernor ?: str(R.string.common_unknown)),
-                item(R.string.info_current_freqs, dynamic.cpuFrequencies.joinToString(", ") { if (it > 0) "$it MHz" else "—" }.ifEmpty { str(R.string.common_unavailable) }),
-                item(R.string.info_cpu_temp, dynamic.cpuTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.common_unknown)),
-                item(R.string.info_thermal_status, dynamic.thermalThrottlingStatus)
             ),
             section(
                 R.string.info_sec_gpu,
