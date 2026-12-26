@@ -69,7 +69,13 @@ class Recommendations internal constructor(
     }
 
     internal fun find(prefs: SharedPreferences, cores: List<String>): List<Recommendation> =
-        Advice.entries.mapNotNull { advice -> nodeOf(advice)?.let { check(prefs, advice, it, cores) } }
+        Advice.entries.mapNotNull { advice -> nodeOf(advice)?.let { check(prefs, advice, it, cores) } }.let { items ->
+            val ratio = items.find { it.advice == Advice.DIRTY_RATIO }?.value?.toIntOrNull()
+            val background = items.find { it.advice == Advice.DIRTY_BACKGROUND }?.current?.toIntOrNull()
+            if (ratio != null && background != null && background >= ratio) {
+                items.sortedBy { it.advice != Advice.DIRTY_BACKGROUND }
+            } else items
+        }
 
     /** Після відкриття екрана умови могли змінитися. Перевіряємо ще раз усередині черги записів. */
     suspend fun apply(prefs: SharedPreferences, item: Recommendation): RootManager.CmdResult = withContext(Dispatchers.IO) {
@@ -82,7 +88,7 @@ class Recommendations internal constructor(
         if (check(prefs, item.advice, node, cores) != item) {
             return@withContext RootManager.CmdResult(-1, "", STALE, used = node)
         }
-        RootManager.writeNode(node, item.value).also { result ->
+        RootManager.writeGroup(listOf(node to item.value)).first().also { result ->
             if (!result.ok) return@also
             prefs.edit {
                 // Без збереженого значення система знову керує прискоренням сама.

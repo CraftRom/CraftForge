@@ -56,10 +56,10 @@ class StockValues internal constructor(
      */
     suspend fun restore(skipZram: Boolean = false): Restored {
         val all = snapshot()
-        val (compression, nodes) = all.partition { (path, _) -> path == ZramManager.COMP_PATH }
+        val (compression, nodes) = all.partition { (path, _) -> path.startsWith("/sys/block/zram") && path.endsWith("/comp_algorithm") }
         val pending = restoreNodes(nodes.asReversed())
 
-        val zramFailed = if (skipZram) emptyList() else compression.filterNot { (_, value) -> zram.applyCompressionAlgorithm(value).ok }
+        val zramFailed = if (skipZram) emptyList() else compression.filterNot { (path, value) -> zram.rebuild(value, expectedPath = path).ok }
         val left = (pending + zramFailed + if (skipZram) compression else emptyList()).map { it.first }.toSet()
         val done = all.map { it.first }.filterNot(left::contains)
         forget(done)
@@ -80,6 +80,24 @@ class StockValues internal constructor(
     }
 }
 
+internal fun orderedRestore(nodes: List<Pair<String, String>>): List<Pair<String, String>> {
+    val ordered = nodes.toMutableList()
+    for ((minPath, target) in nodes) {
+        if (!FREQUENCY_LIMIT.matches(minPath.substringAfterLast('/')) || "min_" !in minPath.substringAfterLast('/')) continue
+        val maxPath = minPath.substringBeforeLast('/') + "/" + minPath.substringAfterLast('/').replace("min_", "max_")
+        val minIndex = ordered.indexOfFirst { it.first == minPath }
+        val maxIndex = ordered.indexOfFirst { it.first == maxPath }
+        if (maxIndex < 0) continue
+        val min = target.toLongOrNull() ?: continue
+        val max = ordered[maxIndex].second.toLongOrNull() ?: continue
+        val currentMin = RootManager.readNode(minPath, true)?.toLongOrNull() ?: continue
+        val currentMax = RootManager.readNode(maxPath, true)?.toLongOrNull() ?: continue
+        if ((minIndex < maxIndex && currentMax > 0 && min > currentMax) ||
+            (maxIndex < minIndex && max > 0 && max < currentMin)) java.util.Collections.swap(ordered, minIndex, maxIndex)
+    }
+    return ordered
+}
+
 private const val PASSES = 2
 private val FREQUENCY_LIMIT = Regex(".*(min|max)_(freq|clock)")
 
@@ -88,7 +106,7 @@ private val FREQUENCY_LIMIT = Regex(".*(min|max)_(freq|clock)")
  * разом: доки не повернулася нижня межа, верхню може бути відхилено.
  */
 internal fun restoreNodes(nodes: List<Pair<String, String>>): List<Pair<String, String>> {
-    var pending = nodes
+    var pending = orderedRestore(nodes)
     repeat(PASSES) { pending = pending.filterNot { (path, value) -> restoreNode(path, value) } }
     return pending
 }

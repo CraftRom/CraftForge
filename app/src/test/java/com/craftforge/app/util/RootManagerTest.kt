@@ -79,7 +79,15 @@ class RootManagerTest {
         assertTrue(RootManager.writeNode(node.path, "60").ok)
         assertEquals("60", node.readText())
         assertEquals("noop_same_value", RootManager.writeNode(node.path, "60").err)
-        assertEquals("readback_mismatch", RootManager.writeNode("/dev/null", "60").err)
+        assertEquals("node_unreadable", RootManager.writeNode("/dev/null", "60").err)
+        val empty = tmp.newFile("empty")
+        assertEquals("node_unreadable", RootManager.writeNode(empty.path, "60").err)
+        assertEquals("", empty.readText())
+        // A readable driver may silently clamp an otherwise successful write.
+        RootManager.resetForTests(listOf(fakeSu("printf() { if [ \"\$2\" = 80 ]; then builtin printf 70; else builtin printf \"\$@\"; fi; }; export -f printf")))
+        val clamped = RootManager.writeNode(node.path, "80")
+        assertEquals("readback_mismatch", clamped.err)
+        assertEquals("70", clamped.out)
         assertEquals("node_missing", RootManager.writeNode("/nope", "1").err)
     }
 
@@ -93,6 +101,24 @@ class RootManagerTest {
         Thread.sleep(1_600)
         assertEquals("c", RootManager.readNode(node.path))
         assertNull(RootManager.readNode("/nope"))
+    }
+
+    @Test
+    fun refusedGuardPreparationNeverRunsTheChild() {
+        val marker = File(tmp.root, "unexpected")
+        val result = RootManager.execDetached("touch ${RootManager.shellQuote(marker.path)}", prepare = "false", root = tmp.root.path)
+        assertFalse(result.ok)
+        assertFalse(marker.exists())
+    }
+
+    @Test
+    fun stalledShellInputHasADeadline() {
+        val shell = RootShell(listOf("sleep", "6"))
+        try {
+            assertEquals("timeout", shell.exec("x".repeat(2_000_000), 1).err)
+        } finally {
+            shell.close()
+        }
     }
 
     private fun node(value: String) = tmp.newFile().apply { writeText(value) }

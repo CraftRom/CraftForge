@@ -56,6 +56,11 @@ enum class CpuTweak(
         ),
         policyNodes = listOf("schedutil/up_rate_limit_us", "schedutil/rate_limit_us", "walt/up_rate_limit_us")
     ),
+    DOWN_RATE_LIMIT(
+        prefKeys = listOf("saved_schedutil_down_rate"),
+        nodes = listOf("/sys/devices/system/cpu/cpufreq/schedutil/down_rate_limit_us"),
+        policyNodes = listOf("schedutil/down_rate_limit_us", "walt/down_rate_limit_us")
+    ),
     INTERACTIVE_HISPEED(
         prefKeys = listOf("saved_interactive_hispeed_khz", "saved_interactive_hispeed"),
         nodes = listOf(
@@ -90,7 +95,19 @@ enum class CpuTweak(
     val isThreshold: Boolean get() = this == UP_MIGRATE || this == DOWN_MIGRATE
 
     /** Існує, лише поки активний відповідний governor. */
-    val dependsOnGovernor: Boolean get() = this == UP_RATE_LIMIT || this == INTERACTIVE_HISPEED
+    val dependsOnGovernor: Boolean get() = this == UP_RATE_LIMIT || this == DOWN_RATE_LIMIT || this == INTERACTIVE_HISPEED
+
+    internal fun activePaths(clusters: List<CpuCluster>, root: String = ""): List<String> {
+        val active = clusters.mapNotNull { cluster ->
+            val governor = cluster.govPath?.let { RootManager.readNode(it, true) } ?: return@mapNotNull null
+            val candidates = if (this == INTERACTIVE_HISPEED) listOf("interactive/hispeed_freq") else policyNodes
+            val matching = candidates.filter { it.substringBefore('/') == governor }
+            if (matching.isEmpty()) return@mapNotNull null
+            val local = matching.map { "${cluster.policyPath}/$it" }.firstOrNull { RootManager.nodeWritable(it, true) }
+            local ?: matching.map { "$root/sys/devices/system/cpu/cpufreq/$it" }.firstOrNull { RootManager.nodeExists(it) }
+        }
+        return active.distinct()
+    }
 
     fun saved(prefs: SharedPreferences): String? =
         prefKeys.firstNotNullOfOrNull { key -> prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() } }

@@ -29,6 +29,7 @@ import com.craftforge.app.util.DeviceStateWatcher
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.util.TweakProfiles
 import com.craftforge.app.widget.StatusWidget
 import kotlinx.coroutines.CancellationException
@@ -258,7 +259,10 @@ class BatteryHistoryService : Service() {
                 if (RootManager.rootState != true && askedAt != 0L && now - askedAt < ROOT_RETRY_MS) return@collect
                 askedAt = now
                 if (!RootManager.hasRoot()) return@collect
-                val ok = if (percent > 0 && level != null) limiter.update(level, percent) else limiter.release()
+                val ok = TweakQueue.run {
+                    if (percent != chargeLimit(prefs(this@BatteryHistoryService))) return@run true
+                    if (percent > 0 && level != null) limiter.update(level, percent) else limiter.release()
+                }
                 _limitRejected.value = percent > 0 && !ok
             }
     }
@@ -354,6 +358,6 @@ class BatteryHistoryService : Service() {
         scope.cancel()
         notifications.cancel(NOTIFICATION_ID)
         val app = applicationContext
-        if (RootManager.rootState == true) CoroutineScope(Dispatchers.IO).launch { releaseCharge(app) }
+        if (RootManager.rootState == true) CoroutineScope(Dispatchers.IO).launch { TweakQueue.run { releaseCharge(app) } }
     }
 }

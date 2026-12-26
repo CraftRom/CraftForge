@@ -3,7 +3,9 @@ package com.craftforge.app.util
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -17,6 +19,9 @@ internal class RootShell(command: List<String>) {
 
     private val process: Process = ProcessBuilder(command).start()
     private val stdin: OutputStream = process.outputStream
+    private val writer = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "root-shell-in").apply { isDaemon = true }
+    }
     private val outLines = LinkedBlockingQueue<Line>()
     private val errLines = LinkedBlockingQueue<Line>()
 
@@ -42,8 +47,11 @@ internal class RootShell(command: List<String>) {
             "__cf_rc=\$?; printf '\\n%s %s\\n' '$marker' \"\$__cf_rc\"; printf '\\n%s\\n' '$marker' >&2\n"
 
         return try {
-            stdin.write(script.toByteArray())
-            stdin.flush()
+            // A stalled su may stop consuming stdin before the command fits in the pipe.
+            writer.submit {
+                stdin.write(script.toByteArray())
+                stdin.flush()
+            }.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
             val out = readUntil(outLines, marker, deadline)
             val err = readUntil(errLines, marker, deadline)
             if (out == null || err == null) {
@@ -56,14 +64,15 @@ internal class RootShell(command: List<String>) {
         } catch (t: Exception) {
             close()
             if (t is InterruptedException) Thread.currentThread().interrupt()
-            failure(t.message ?: "exception")
+            failure(if (t is TimeoutException) "timeout" else t.message ?: "exception")
         }
     }
 
     fun close() {
         closed = true
-        runCatching { stdin.close() }
-        process.destroy()
+        writer.shutdownNow()
+        // Kill before closing stdin, which may still be locked by a blocked writer.
+        process.destroyForcibly()
     }
 
     private class Line(val text: String?)

@@ -25,12 +25,14 @@ interface ZramBackend {
     fun read(path: String): String?
     fun write(path: String, value: String): RootManager.CmdResult
     fun exec(cmd: String, timeoutSec: Long): RootManager.CmdResult
+    fun swapOff(device: String, timeoutSec: Long) = exec("swapoff ${RootManager.shellQuote(device)}", timeoutSec)
 
     /**
      * Запускає окремий процес root, який сам увімкне swap, якщо застосунок зникне посеред операції:
      * swapoff забирає пам'ять, і саме тоді система найімовірніше його завершить чи заморозить.
      */
-    fun startGuard(recovery: String) = Unit
+    fun startGuard(recovery: String, name: String): Boolean = true
+    fun pageSize(): Long = 4096L
     fun stopGuard() = Unit
 }
 
@@ -44,17 +46,34 @@ private object RootZramBackend : ZramBackend {
      * вимкнув би swap уже після того, як ми визнали операцію невдалою.
      */
     override fun exec(cmd: String, timeoutSec: Long) = RootManager.execRootIsolated(
-        "if command -v timeout >/dev/null 2>&1; then timeout $timeoutSec $cmd; else $cmd; fi",
+        "command -v timeout >/dev/null 2>&1 && timeout $timeoutSec $cmd",
         timeoutSec + CLIENT_MARGIN_SEC
     )
 
-    override fun startGuard(recovery: String) {
+    // The watchdog can recover only after this shell has confirmed the same active device.
+    override fun swapOff(device: String, timeoutSec: Long): RootManager.CmdResult {
+        val pattern = RootManager.shellQuote("^$device[[:space:]]")
+        return RootManager.execRootIsolated(
+            "grep -Eq $pattern /proc/swaps && cat $GUARD_TOKEN > $GUARD_TOKEN.armed && " +
+                "timeout $timeoutSec swapoff ${RootManager.shellQuote(device)}",
+            timeoutSec + CLIENT_MARGIN_SEC
+        )
+    }
+
+    override fun pageSize() = android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
+
+    override fun startGuard(recovery: String, name: String): Boolean {
         val id = System.nanoTime().toString()
-        RootManager.execDetached(ZramManager.guardScript(GUARD_TOKEN, id, Process.myPid(), recovery), prepare = "echo $id > $GUARD_TOKEN")
+        val tools = listOf("timeout", "swapoff", "mkswap", "swapon", "grep", "setsid")
+        val checks = tools.joinToString(" && ") { "command -v $it >/dev/null" }
+        return RootManager.execDetached(
+            ZramManager.guardScript(GUARD_TOKEN, id, Process.myPid(), recovery, name = name),
+            prepare = "$checks && rm -f $GUARD_TOKEN.armed && echo $id > $GUARD_TOKEN"
+        ).ok
     }
 
     override fun stopGuard() {
-        RootManager.execRoot("rm -f $GUARD_TOKEN")
+        RootManager.execRoot("rm -f $GUARD_TOKEN $GUARD_TOKEN.armed")
     }
 
     private const val CLIENT_MARGIN_SEC = 5L
@@ -67,126 +86,149 @@ class ZramManager internal constructor(
     private val backend: ZramBackend,
     private val swapOffPollMs: Long = 1_000L,
     /** Отримує попередній алгоритм, щойно його справді змінено. */
-    private val onChanged: (String) -> Unit = {}
+    private val onChanged: (String, String) -> Unit = { _, _ -> }
 ) {
 
-    private data class SwapState(val active: Boolean, val usedKb: Long, val priority: Int?)
-
-    /**
-     * Змінює алгоритм через swapoff -> reset -> comp_algorithm -> disksize -> mkswap -> swapon.
-     *
-     * Операцію не можна скасувати (закритий екран посеред процесу залишив би пристрій без swap),
-     * а в разі збою відновлюються попередні алгоритм, розмір і swap.
-     */
+    /** Перебудовуємо лише активний swap, не довільний блочний пристрій. */
     suspend fun applyCompressionAlgorithm(
         algorithm: String,
         onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
+    ): RootManager.CmdResult = rebuild(algorithm, null, null, onProgress)
+
+    internal suspend fun rebuild(
+        algorithm: String, requestedBytes: Long? = null, expectedPath: String? = null,
+        onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = withContext(Dispatchers.IO + NonCancellable) {
+        try {
+            rebuildLocked(algorithm, requestedBytes, expectedPath, onProgress)
+        } catch (e: Exception) {
+            failure(e.message ?: "zram_exception")
+        }
+    }
+
+    private suspend fun rebuildLocked(
+        algorithm: String, requestedBytes: Long?, expectedPath: String?,
+        onProgress: suspend (ZramApplyStage, Int) -> Unit
+    ): RootManager.CmdResult =
         operationLock.withLock {
-            // Якщо swap лишився вимкненим, сторож спробує ввімкнути його ще раз.
-            apply(algorithm.trim(), onProgress).also { if (readSwapState().active) backend.stopGuard() }
-        }
-    }
-
-    private suspend fun apply(
-        algorithm: String,
-        report: suspend (ZramApplyStage, Int) -> Unit
-    ): RootManager.CmdResult {
-        if (algorithm.isEmpty()) return failure("empty_algorithm")
-        val compRaw = backend.read(COMP_PATH) ?: return failure("comp_algorithm_unavailable")
-        val previousAlgorithm = parseCurrentAlgorithm(compRaw)
-        if (previousAlgorithm == algorithm) {
-            report(ZramApplyStage.DONE, 100)
-            return RootManager.CmdResult(0, previousAlgorithm, "noop_same_value", used = COMP_PATH)
-        }
-        if (algorithm !in NodeValues.options(compRaw)) return failure("algorithm_not_supported")
-
-        report(ZramApplyStage.PREPARING, 10)
-        val device = DEVICE_CANDIDATES.firstOrNull { backend.exists(it) } ?: return failure("zram_device_missing")
-        val quotedDevice = RootManager.shellQuote(device)
-        val diskSize = backend.read(DISKSIZE_PATH)?.toLongOrNull() ?: return failure("disksize_unavailable")
-        val backingDevice = backend.read(BACKING_DEV_PATH)?.takeIf { it.isNotBlank() && it != "none" }
-        val swap = readSwapState()
-
-        if (swap.active) {
-            // Під час swapoff усі сторінки повертаються в RAM; якщо місця немає, почнеться OOM.
-            val availableKb = readMemAvailableKb()
-            if (availableKb != null && swap.usedKb > availableKb) return failure(REASON_LOW_MEMORY)
-
-            backend.startGuard(recovery(quotedDevice, previousAlgorithm, diskSize, backingDevice, swap.priority))
-            report(ZramApplyStage.SWAPOFF, 25)
-            val swapOff = backend.exec("swapoff $quotedDevice", SWAPOFF_TIMEOUT_SEC)
-            val timedOut = swapOff.err == RootManager.ERR_TIMEOUT || swapOff.code == TIMEOUT_EXIT_CODE
-            if (timedOut) awaitSwapOff()
-            if (readSwapState().active) return failure(if (timedOut) "swapoff_timeout" else swapOff.err.ifBlank { "swapoff_failed" })
-        }
-
-        suspend fun configure(target: String, onStage: suspend (ZramApplyStage, Int) -> Unit): String? {
-            onStage(ZramApplyStage.RESETTING, 45)
-            val reset = backend.write(RESET_PATH, "1")
-            if (!reset.ok) return reset.err.ifBlank { "reset_failed" }
-
-            onStage(ZramApplyStage.SETTING_ALGO, 60)
-            val setAlgorithm = backend.write(COMP_PATH, target)
-            if (parseCurrentAlgorithm(backend.read(COMP_PATH).orEmpty()) != target) {
-                return setAlgorithm.err.ifBlank { "algorithm_readback_mismatch" }
+            val swap = active(backend.read(SWAPS_PATH)) ?: return@withLock failure("no_unique_active_zram")
+            val sys = "/sys/block/${swap.name}"
+            if (expectedPath != null && expectedPath != "$sys/comp_algorithm") return@withLock failure("zram_device_changed")
+            val quoted = RootManager.shellQuote(swap.path)
+            if (!backend.exists(swap.path)) return@withLock failure("zram_device_missing")
+            val raw = backend.read("$sys/comp_algorithm") ?: return@withLock failure("comp_algorithm_unavailable")
+            val before = parseCurrentAlgorithm(raw)
+            val target = algorithm.trim()
+            if (!ALGORITHM.matches(before) || !ALGORITHM.matches(target) || target !in NodeValues.options(raw))
+                return@withLock failure("algorithm_not_supported")
+            val size = backend.read("$sys/disksize")?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+                ?: return@withLock failure("disksize_unavailable")
+            val bytes = if (requestedBytes == null) size else alignSize(requestedBytes, backend.pageSize())
+                ?: return@withLock failure("invalid_disksize")
+            if (target == before && size == bytes) {
+                return@withLock RootManager.CmdResult(0, before, "noop_same_value", used = "$sys/comp_algorithm")
             }
-
-            if (diskSize > 0L) {
-                onStage(ZramApplyStage.RESTORING_SIZE, 78)
-                // reset від'єднує backing device, а приєднати його можна лише до disksize.
-                backingDevice?.let { backend.write(BACKING_DEV_PATH, it) }
-                val setSize = backend.write(DISKSIZE_PATH, diskSize.toString())
-                if (backend.read(DISKSIZE_PATH)?.toLongOrNull() != diskSize) {
-                    return setSize.err.ifBlank { "disksize_readback_mismatch" }
+            suspend fun progress(stage: ZramApplyStage, percent: Int) {
+                try { onProgress(stage, percent) } catch (_: Exception) { /* UI не перериває відновлення. */ }
+            }
+            progress(ZramApplyStage.PREPARING, 10)
+            val backing = backend.read("$sys/backing_dev")?.trim()
+            if (backing.isNullOrBlank() && backend.exists("$sys/backing_dev")) return@withLock failure("backing_dev_unreadable")
+            val device = backing?.takeUnless { it.isBlank() || it == "none" }
+            val streams = backend.read("$sys/max_comp_streams")?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+            if (streams == null && backend.exists("$sys/max_comp_streams")) return@withLock failure("streams_unreadable")
+            fun limit() = backend.read("$sys/mem_limit")?.let(NodeValues::bytes)
+                ?: backend.read("$sys/mm_stat")?.let(NodeValues::options)?.getOrNull(3)?.toLongOrNull()
+            val mem = if (backend.exists("$sys/mem_limit")) {
+                limit()?.takeIf { it >= 0 } ?: return@withLock failure("mem_limit_unreadable")
+            } else null
+            val free = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
+            if (swap.usedKb >= free - 65536L) return@withLock failure(REASON_LOW_MEMORY)
+            if (bytes / 1024 <= swap.usedKb) return@withLock failure("invalid_disksize")
+            val rescue = recovery(quoted, before, size, device, swap.priority, sys, streams, mem)
+            if (!backend.startGuard(rescue, swap.name)) return@withLock failure("guard_unavailable")
+            fun enabled(): Boolean? = parseSwaps(backend.read(SWAPS_PATH))?.any { it.name == swap.name }
+            suspend fun configure(algo: String, disk: Long, rollback: Boolean): String? {
+                if (enabled() != false) return "swap_not_confirmed_off"
+                if (!rollback) progress(ZramApplyStage.RESETTING, 45)
+                val reset = backend.write("$sys/reset", "1")
+                if (!reset.ok) return reset.err.ifBlank { "reset_failed" }
+                var degraded: String? = null
+                fun restore(leaf: String, value: String, check: () -> Boolean): Boolean {
+                    val result = backend.write("$sys/$leaf", value)
+                    if (result.ok && check()) return true
+                    degraded = result.err.ifBlank { "${leaf}_restore_failed" }
+                    return rollback
                 }
-                val makeSwap = backend.exec("mkswap $quotedDevice", SHORT_TIMEOUT_SEC)
-                if (!makeSwap.ok) return makeSwap.err.ifBlank { "mkswap_failed" }
+                if (!rollback) progress(ZramApplyStage.SETTING_ALGO, 60)
+                if (streams != null && backend.read("$sys/max_comp_streams")?.trim() != streams.toString() &&
+                    !restore("max_comp_streams", "$streams") { backend.read("$sys/max_comp_streams")?.trim() == "$streams" }) return degraded
+                if (!restore("comp_algorithm", algo) { parseCurrentAlgorithm(backend.read("$sys/comp_algorithm").orEmpty()) == algo }) return degraded
+                if (device != null && !restore("backing_dev", device) { backend.read("$sys/backing_dev")?.trim() == device }) return degraded
+                if (mem != null && mem > 0 && !restore("mem_limit", "$mem") { limit() == mem }) return degraded
+                if (!rollback) progress(ZramApplyStage.RESTORING_SIZE, 78)
+                val sized = backend.write("$sys/disksize", "$disk")
+                if (!sized.ok || backend.read("$sys/disksize")?.trim()?.toLongOrNull() != disk)
+                    return sized.err.ifBlank { "disksize_readback_mismatch" }
+                val made = backend.exec("mkswap $quoted", SHORT_TIMEOUT_SEC)
+                if (!made.ok) return made.err.ifBlank { "mkswap_failed" }
+                if (!rollback) progress(ZramApplyStage.REENABLING_SWAP, 90)
+                val priority = swap.priority.takeIf { it >= 0 }?.let { "-p $it " }.orEmpty()
+                var on = backend.exec("swapon $priority$quoted", SHORT_TIMEOUT_SEC)
+                var fallback = false
+                if (!on.ok && priority.isNotEmpty() && enabled() == false && UNSUPPORTED_OPTION.containsMatchIn(on.err)) {
+                    fallback = true
+                    on = backend.exec("swapon $quoted", SHORT_TIMEOUT_SEC)
+                }
+                val actual = parseSwaps(backend.read(SWAPS_PATH))?.firstOrNull { it.name == swap.name }
+                if (!on.ok || actual == null) return on.err.ifBlank { "swapon_failed" }
+                if (!fallback && swap.priority >= 0 && actual.priority != swap.priority) return "priority_mismatch"
+                return degraded
             }
-
-            if (swap.active) {
-                onStage(ZramApplyStage.REENABLING_SWAP, 90)
-                // Від'ємні пріоритети ядро призначає саме, передати їх у swapon не можна.
-                val priority = swap.priority?.takeIf { it >= 0 }?.let { "-p $it " }.orEmpty()
-                val swapOn = backend.exec("swapon $priority$quotedDevice", SHORT_TIMEOUT_SEC)
-                if (!readSwapState().active) return swapOn.err.ifBlank { "swapon_failed" }
+            suspend fun recover(reason: String): RootManager.CmdResult {
+                if (enabled() != false) return failure(reason)
+                val error = try { configure(before, size, true) } catch (e: Exception) { e.message ?: "rollback_failed" }
+                if (enabled() == false) {
+                    val lastTry = backend.exec("swapon $quoted", SHORT_TIMEOUT_SEC)
+                    if (!lastTry.ok || enabled() != true) return failure("swap_recovery_failed: $reason | ${lastTry.err}")
+                }
+                return failure(if (error == null) reason else "$reason | rollback: $error")
             }
-            return null
+            var swapOffIssued = false
+            var uncertainTimeout = false
+            try {
+                progress(ZramApplyStage.SWAPOFF, 25)
+                val latest = active(backend.read(SWAPS_PATH))
+                if (latest?.path != swap.path || latest.priority != swap.priority) return@withLock failure("zram_device_changed")
+                val available = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
+                if (latest.usedKb >= available - 65536L) return@withLock failure(REASON_LOW_MEMORY)
+                if (bytes / 1024 <= latest.usedKb) return@withLock failure("invalid_disksize")
+                swapOffIssued = true
+                val off = backend.swapOff(swap.path, SWAPOFF_TIMEOUT_SEC)
+                if (off.err == RootManager.ERR_TIMEOUT || off.code == TIMEOUT_EXIT_CODE) {
+                    repeat(SWAPOFF_POLLS) { if (enabled() == true) delay(swapOffPollMs) }
+                    if (enabled() != false) {
+                        uncertainTimeout = true
+                        return@withLock failure("swapoff_timeout")
+                    }
+                } else if (!off.ok) {
+                    // An external service may have deactivated it. A failed swapoff gives us no right to reset it.
+                    swapOffIssued = false
+                    return@withLock failure(off.err.ifBlank { "swapoff_failed" })
+                }
+                val error = configure(target, bytes, false)
+                if (error != null) return@withLock recover(error)
+                progress(ZramApplyStage.VERIFYING, 98)
+                if (enabled() != true) return@withLock recover("swap_verification_failed")
+                onChanged("$sys/comp_algorithm", before)
+                progress(ZramApplyStage.DONE, 100)
+                RootManager.CmdResult(0, target, "", used = "$sys/comp_algorithm")
+            } catch (e: Exception) {
+                if (swapOffIssued) recover(e.message ?: "zram_exception") else failure(e.message ?: "zram_exception")
+            } finally {
+                if (!swapOffIssued || (!uncertainTimeout && enabled() == true)) backend.stopGuard()
+            }
         }
-
-        val error = configure(algorithm, report)
-        if (error != null) {
-            val rollbackError = configure(previousAlgorithm) { _, _ -> }
-            return failure(if (rollbackError == null) error else "$error | rollback: $rollbackError")
-        }
-
-        onChanged(previousAlgorithm)
-        report(ZramApplyStage.VERIFYING, 98)
-        report(ZramApplyStage.DONE, 100)
-        return RootManager.CmdResult(0, algorithm, "", used = COMP_PATH)
-    }
-
-    /** Формат рядка: Filename Type Size Used Priority. */
-    private fun readSwapState(): SwapState {
-        val columns = backend.read(SWAPS_PATH).orEmpty()
-            .lineSequence()
-            .map { it.trim().split(WHITESPACE) }
-            .firstOrNull { it.first().substringAfterLast('/') == "zram0" }
-            ?: return SwapState(active = false, usedKb = 0L, priority = null)
-        return SwapState(
-            active = true,
-            usedKb = columns.getOrNull(3)?.toLongOrNull() ?: 0L,
-            priority = columns.getOrNull(4)?.toIntOrNull()
-        )
-    }
-
-    /** Команда могла пережити тайм-аут. Якщо swap зник, операцію треба довести до кінця й увімкнути його знову. */
-    private suspend fun awaitSwapOff() {
-        repeat(SWAPOFF_POLLS) {
-            if (!readSwapState().active) return
-            delay(swapOffPollMs)
-        }
-    }
 
     private fun readMemAvailableKb(): Long? = backend.read(MEMINFO_PATH).orEmpty()
         .lineSequence()
@@ -212,42 +254,85 @@ class ZramManager internal constructor(
         private const val SWAPOFF_POLLS = 30
         /** Код, з яким утиліта `timeout` завершується, коли перервала команду. */
         private const val TIMEOUT_EXIT_CODE = 124
-        private val DEVICE_CANDIDATES = listOf("/dev/block/zram0", "/dev/zram0")
+        internal data class Swap(val path: String, val usedKb: Long, val priority: Int) {
+            val name get() = path.substringAfterLast('/')
+        }
+
+        private val ALGORITHM = Regex("[a-zA-Z0-9_-]+")
+        private val UNSUPPORTED_OPTION = Regex("unknown option|invalid option|unrecognized option|unsupported option|bad option|usage:", RegexOption.IGNORE_CASE)
+        private val DEVICE = Regex("/dev/(block/)?zram[0-9]+")
+        internal fun parseSwaps(raw: String?): List<Swap>? {
+            val lines = raw?.lineSequence()?.filter { it.isNotBlank() }?.toList() ?: return null
+            if (lines.firstOrNull()?.trim()?.split(WHITESPACE) != listOf("Filename", "Type", "Size", "Used", "Priority")) return null
+            val result = mutableListOf<Swap>()
+            for (line in lines.drop(1)) {
+                val f = line.trim().split(WHITESPACE)
+                if (f.size != 5) return null
+                if (!DEVICE.matches(f[0])) continue
+                val size = f[2].toLongOrNull() ?: return null
+                val used = f[3].toLongOrNull() ?: return null
+                val priority = f[4].toIntOrNull() ?: return null
+                if (f[1] != "partition" || size <= 0 || used !in 0..size || priority > 32767) return null
+                result += Swap(f[0], used, priority)
+            }
+            return result
+        }
+
+        internal fun active(raw: String?) = parseSwaps(raw)?.singleOrNull()
+
+        internal fun sysPath(root: String = ""): String? =
+            active(RootManager.readNode("$root/proc/swaps", true))?.let { "$root/sys/block/${it.name}" }
+
+        internal fun alignSize(bytes: Long, page: Long): Long? {
+            if (page !in listOf(4096L, 16384L, 65536L) || bytes < page || bytes > Long.MAX_VALUE - page + 1) return null
+            return (bytes + page - 1) / page * page
+        }
+
+
         private val WHITESPACE = Regex("\\s+")
 
         /** Спільний для всіх екземплярів: сервіс і екран не мають перебудовувати zram0 одночасно. */
         private val operationLock = Mutex()
 
-        val default: ZramManager by lazy { ZramManager(RootZramBackend) { StockValues.default?.remember(COMP_PATH, it) } }
+        val default: ZramManager by lazy { ZramManager(RootZramBackend) { path, value -> StockValues.default?.remember(path, value) } }
 
         private const val GUARD_POLL_SEC = 5
         private const val GUARD_POLLS = 60
 
-        internal fun recovery(quotedDevice: String, algorithm: String, diskSize: Long, backingDevice: String?, priority: Int?): String = listOfNotNull(
-            "echo 1 > $RESET_PATH",
-            backingDevice?.let { "echo ${RootManager.shellQuote(it)} > $BACKING_DEV_PATH" },
-            "echo ${RootManager.shellQuote(algorithm)} > $COMP_PATH",
-            "echo $diskSize > $DISKSIZE_PATH",
-            "mkswap $quotedDevice",
-            "swapon ${priority?.takeIf { it >= 0 }?.let { "-p $it " }.orEmpty()}$quotedDevice"
+        internal fun recovery(
+            quotedDevice: String, algorithm: String, diskSize: Long, backingDevice: String?, priority: Int?,
+            sys: String = "/sys/block/zram0", streams: Int? = null, limit: Long? = null
+        ): String = listOfNotNull(
+            "echo 1 > $sys/reset || exit 1",
+            backingDevice?.let { "echo ${RootManager.shellQuote(it)} > $sys/backing_dev" },
+            streams?.let { "echo $it > $sys/max_comp_streams" },
+            "echo ${RootManager.shellQuote(algorithm)} > $sys/comp_algorithm",
+            limit?.takeIf { it > 0 }?.let { "echo $it > $sys/mem_limit" },
+            "echo $diskSize > $sys/disksize || exit 1",
+            "timeout 20 mkswap $quotedDevice || exit 1",
+            priority?.takeIf { it >= 0 }?.let { "timeout 20 swapon -p $it $quotedDevice || timeout 20 swapon $quotedDevice" } ?: "timeout 20 swapon $quotedDevice"
         ).joinToString("\n")
 
         /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
         internal fun guardScript(
             token: String, id: String, pid: Int, recovery: String,
-            swaps: String = SWAPS_PATH, pollSec: Int = GUARD_POLL_SEC, polls: Int = GUARD_POLLS
+            swaps: String = SWAPS_PATH, pollSec: Int = GUARD_POLL_SEC, polls: Int = GUARD_POLLS, name: String = "zram0"
         ): String = """
-            mine() { [ "${'$'}(cat $token 2>/dev/null)" = $id ]; }
+            mine() { [ "${'$'}(cat ${RootManager.shellQuote(token)} 2>/dev/null)" = ${RootManager.shellQuote(id)} ]; }
             n=0
             while mine && [ ${'$'}n -lt $polls ] && [ -d /proc/$pid ]; do sleep $pollSec; n=${'$'}((n+1)); done
             n=0
-            while mine && [ ${'$'}n -lt $polls ] && grep -q zram0 $swaps; do sleep $pollSec; n=${'$'}((n+1)); done
+            while mine && [ ${'$'}n -lt $polls ] && grep -Eq ${RootManager.shellQuote("^/dev/(block/)?$name[[:space:]]")} ${RootManager.shellQuote(swaps)}; do sleep $pollSec; n=${'$'}((n+1)); done
             mine || exit 0
-            rm -f $token
-            grep -q zram0 $swaps && exit 0
+            grep -Eq '^Filename[[:space:]]+Type[[:space:]]+Size[[:space:]]+Used[[:space:]]+Priority' ${RootManager.shellQuote(swaps)} || exit 1
+            [ "${'$'}(cat ${RootManager.shellQuote("$token.armed")} 2>/dev/null)" = ${RootManager.shellQuote(id)} ] || exit 0
+            mine || exit 0
+            rm -f ${RootManager.shellQuote(token)} ${RootManager.shellQuote("$token.armed")}
+            grep -Eq ${RootManager.shellQuote("^/dev/(block/)?$name[[:space:]]")} ${RootManager.shellQuote(swaps)}
+            [ ${'$'}? -eq 1 ] || exit 0
         """.trimIndent() + "\n" + recovery
 
         fun parseCurrentAlgorithm(raw: String): String =
-            if ('[' in raw) NodeValues.selected(raw) else NodeValues.options(raw).firstOrNull().orEmpty()
+            if ('[' in raw) NodeValues.selected(raw) else NodeValues.options(raw).singleOrNull().orEmpty()
     }
 }

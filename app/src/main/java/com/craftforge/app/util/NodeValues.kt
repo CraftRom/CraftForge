@@ -29,12 +29,23 @@ object NodeValues {
     /** `null`, якщо значення не схоже на булеве. */
     fun toBooleanOrNull(raw: String?): Boolean? {
         val clean = raw?.trim()?.lowercase() ?: return null
-        parseHex(clean)?.let { return it != 0L }
+        parseHex(clean)?.let { return it and 1L != 0L }
         return when (clean) {
             in TRUE_VALUES -> true
             in FALSE_VALUES -> false
             else -> null
         }
+    }
+
+    private val BYTE_UNIT = Regex("""(\d+)\s*([kmgt]?)(?:i?b)?""", RegexOption.IGNORE_CASE)
+
+    /** sysfs використовує двійкові множники K, M, G. Не допускаємо переповнення Long. */
+    fun bytes(raw: String): Long? {
+        val match = BYTE_UNIT.matchEntire(raw.trim()) ?: return null
+        val value = match.groupValues[1].toLongOrNull() ?: return null
+        val power = listOf("", "k", "m", "g", "t").indexOf(match.groupValues[2].lowercase())
+        val factor = 1L shl (power * 10)
+        return value.takeIf { it <= Long.MAX_VALUE / factor }?.times(factor)
     }
 
     /** Чи означає прочитане з вузла [readBack], що запис [written] справді застосовано. */
@@ -44,6 +55,10 @@ object NodeValues {
         val actual = normalize(readBack)
         if (target == actual) return true
         if (BRACKETED.containsMatchIn(actual)) return selected(actual) == target
+        if (target.any(Char::isLetter) || actual.any(Char::isLetter)) {
+            bytes(target)?.let { expected -> if (bytes(actual) == expected) return true }
+        }
+        if (target.startsWith("0x") && actual.startsWith("0x")) return parseHex(target)?.let { it == parseHex(actual) } == true
         if ('.' in actual || actual == "max") sameShare(target, actual)?.let { return it }
         val targetBool = toBooleanOrNull(target) ?: return false
         return targetBool == toBooleanOrNull(actual)

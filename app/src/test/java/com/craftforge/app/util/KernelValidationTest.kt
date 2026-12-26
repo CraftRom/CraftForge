@@ -1,0 +1,51 @@
+package com.craftforge.app.util
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class KernelValidationTest {
+    @Test
+    fun normalizeAndVerifyUnits() {
+        assertEquals(listOf("lzo", "lz4", "zstd"), NodeValues.options("lzo\t[lz4] zstd\n"))
+        assertEquals("lz4", ZramManager.parseCurrentAlgorithm("lzo [lz4] zstd"))
+        assertTrue(NodeValues.matches("1048576", " 1 MiB\n"))
+        assertTrue(NodeValues.matches("1G", " 1073741824 "))
+        assertFalse(NodeValues.matches("0x01", "0x07"))
+        assertNull(NodeValues.bytes("9223372036854775807K"))
+        assertNull(compressionSummary("0 bad 3"))
+        assertTrue(compressionSummary("4096 2048 1048576 0")!!.endsWith("× · 1 MiB"))
+    }
+
+    @Test
+    fun checksBothFrequencyBounds() {
+        val table = listOf(300L, 600L, 900L)
+        assertTrue(KernelValidation.frequencies(table, 300, 900))
+        assertFalse(KernelValidation.frequencies(table, 450, null))
+        assertFalse(KernelValidation.frequencies(table, 900, 600))
+        assertFalse(KernelValidation.frequencies(emptyList(), null, -1))
+    }
+
+    @Test
+    fun checksQueueAndNetworkAgainstLiveLists() {
+        assertNull(KernelValidation.target("/queue/scheduler", "bfq") { "[none] mq-deadline" })
+        assertEquals("bbr", KernelValidation.target("/tcp_congestion_control", "bbr") { "reno bbr" })
+        assertNull(KernelValidation.target("/tcp_congestion_control", "foo") { null })
+        assertEquals("1027", KernelValidation.target("/tcp_fastopen", "3") { "1025" })
+        assertTrue(NodeTarget(TweakGroup.NODES, "/tcp_fastopen", "3").isMetBy("1027"))
+    }
+
+    @Test
+    fun rejectsUnsafeMemoryAndTaskGroups() {
+        assertNull(KernelValidation.target("/swappiness", "201"))
+        assertEquals("20", KernelValidation.target("/dev/cpuctl/foreground/cpu.uclamp.min", "20") { "max" })
+        assertNull(KernelValidation.target("/dev/cpuctl/dex2oat/cpu.uclamp.min", "20") { "max" })
+        assertNull(KernelValidation.target("/dev/cpuctl/system/cpu.uclamp.min", "20") { "max" })
+        assertNull(KernelValidation.target("/proc/sys/vm/min_free_kbytes", "131072") { "MemTotal: 1048576 kB" })
+        assertNull(KernelValidation.target("/vm/dirty_background_ratio", "20") { "10" })
+        assertNull(KernelValidation.target("/dev/cpuset/background/cpus", "0-8") { "0-7" })
+        assertEquals("0-3", KernelValidation.target("/dev/cpuset/background/cpuset.cpus", "0-3") { "0-7" })
+        assertNull(KernelValidation.target("/dev/cpuset/system/cpus", "1") { "0-7" })
+        assertEquals("512", KernelValidation.target("/foreground/cpu.uclamp.min", "50") { "1024" })
+        assertNull(KernelValidation.target("/foreground/cpu.uclamp.min", "90") { "80.00" })
+    }
+}

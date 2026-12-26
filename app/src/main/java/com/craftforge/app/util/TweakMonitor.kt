@@ -15,7 +15,11 @@ data class NodeTarget(
     val columns: Int? = null
 ) {
     fun isMetBy(actual: String): Boolean =
-        if (columns != null) NodeValues.leadingColumnsMatch(value, actual, columns) else NodeValues.matches(value, actual)
+        when {
+            columns != null -> NodeValues.leadingColumnsMatch(value, actual, columns)
+            path.endsWith("/tcp_fastopen") -> actual.toIntOrNull()?.and(3)?.toString() == value
+            else -> NodeValues.matches(value, actual)
+        }
 }
 
 /** Твіки, які застосовуються разом: порядок записів усередині групи має значення. */

@@ -87,13 +87,19 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
     }
 
     private fun stop(node: Node, resumeAt: Int): Boolean {
+        val wasHeld = isHeld || hasToken
         val id = System.nanoTime().toString()
         if (runCatching { token.writeText(id) }.isFailure) return false
+        if (!startWatchdog(node, id, resumeAt)) {
+            if (wasHeld) release() else runCatching { token.writeText("") }
+            return false
+        }
         if (!write(node, node.stop.orEmpty())) {
             release()
             return false
         }
-        return startWatchdog(node, id, resumeAt).also { if (it) isHeld = true else release() }
+        isHeld = true
+        return true
     }
 
     private fun value(node: Node) = RootManager.readNode(root + node.path, forceRefresh = true)?.trim()
@@ -110,11 +116,15 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
         val on = "printf %s ${RootManager.shellQuote(node.run)} > ${RootManager.shellQuote(root + node.path)}"
         return RootManager.execDetached(
             """
+            resume() {
+              $on || return 1
+              ${if (node.isReadable) "[ \"\$(cat ${RootManager.shellQuote(root + node.path)})\" = ${RootManager.shellQuote(node.run)} ]" else "true"}
+            }
             while sleep $watchSec; do
-              [ -e $file ] || { $on; exit 0; }
+              [ -e $file ] || { resume && exit 0; continue; }
               [ "${'$'}(cat $file)" = $id ] || exit 0
               level=${'$'}(cat ${RootManager.shellQuote("$root$CAPACITY")})
-              [ "${'$'}{level:-0}" -gt $resumeAt ] || { $on; exit 0; }
+              [ "${'$'}{level:-0}" -gt $resumeAt ] || { resume && exit 0; }
             done
             """.trimIndent(),
             root = root

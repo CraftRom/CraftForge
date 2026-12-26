@@ -98,6 +98,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 LoadingCards(styles)
                 return@Column
             }
+            if (isRooted) ExtraControls("Net", styles)
             val showCongestionSection = ((tcpPath != null && availableTcps.isNotEmpty()) || !isRooted)
             if (showCongestionSection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.net_congestion_section)) {

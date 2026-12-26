@@ -35,6 +35,17 @@ class SavedNodeTweaksTest {
         writeText(value)
     }
 
+    @Test
+    fun unsafeSavedOptionCannotReachTheNode() {
+        val pressure = node("proc/sys/vm/vfs_cache_pressure", "100")
+        prefs.edit { putString("saved_vfs", "9000") }
+        val rejected = mutableListOf<String>()
+        val result = SavedNodeTweaks(tmp.root.path).apply(prefs) { rejected += it }
+        assertTrue(!result.single().ok)
+        assertEquals(listOf("saved_vfs"), rejected)
+        assertEquals("100", pressure.readText())
+    }
+
     private fun apply() = SavedNodeTweaks(tmp.root.path).apply(prefs)
 
     /** Шифрований /data на другому LUN: dm-0 -> sdc14 -> sdc. */

@@ -166,11 +166,125 @@ class ZramManagerTest {
         kernel.assertIntact("lz4")
     }
 
+    @Test
+    fun parsesActiveSwapAndRefusesAmbiguousDevices() {
+        val header = "Filename Type Size Used Priority\n"
+        val entry = "/dev/zram3 partition 30000 404 -2\n"
+        assertEquals(ZramManager.Companion.Swap("/dev/zram3", 404, -2), ZramManager.active(header + entry))
+        assertEquals(null, ZramManager.active(header + entry + entry.replace("3 ", "4 ")))
+        assertEquals(null, ZramManager.active(header + entry.replace("404", "40000")))
+        assertEquals(null, ZramManager.active(entry))
+        assertEquals(null, ZramManager.active(header + entry.replace("zram3", "zram3;id")))
+    }
+
+    @Test
+    fun refusesMissingMemoryOrWatchdogBeforeSwapoff() = runBlocking {
+        val fake = FakeKernel()
+        val missing = object : ZramBackend by fake {
+            override fun read(path: String) = if (path == ZramManager.MEMINFO_PATH) null else fake.read(path)
+        }
+        val unsafe = object : ZramBackend by fake {
+            override fun startGuard(recovery: String, name: String) = false
+        }
+        for (backend in listOf(missing, unsafe)) assertFalse(ZramManager(backend).rebuild("zstd").ok)
+        assertTrue(fake.commands.isEmpty())
+        fake.assertIntact("lz4")
+    }
+
+    @Test
+    fun alignsToVendorPagesAndRetriesUnsupportedPriorityOnly() = runBlocking {
+        val fake = FakeKernel(priority = 9)
+        val backend = object : ZramBackend by fake {
+            override fun pageSize() = 16384L
+            override fun exec(cmd: String, timeoutSec: Long) =
+                if (cmd.startsWith("swapon -p")) RootManager.CmdResult(1, "", "unknown option -p")
+                else fake.exec(cmd, timeoutSec)
+        }
+        val result = ZramManager(backend).rebuild("zstd", 1073741825L) { _, _ -> error("Activity closed") }
+        assertTrue(result.ok)
+        assertEquals(1073758208L, fake.diskSize)
+        assertEquals("swapon '/dev/block/zram0'", fake.commands.last())
+        assertTrue(fake.swapOn)
+        assertEquals(null, ZramManager.alignSize(Long.MAX_VALUE, 16384))
+    }
+
+    @Test
+    fun failedFormatRestoresSwapAndOriginalSize() = runBlocking {
+        val fake = FakeKernel()
+        var failed = false
+        val backend = object : ZramBackend by fake {
+            override fun exec(cmd: String, timeoutSec: Long): RootManager.CmdResult {
+                if (!failed && cmd.startsWith("mkswap")) {
+                    failed = true
+                    return RootManager.CmdResult(1, "", "EBUSY")
+                }
+                return fake.exec(cmd, timeoutSec)
+            }
+        }
+        assertFalse(ZramManager(backend).rebuild("zstd", 1073741824L).ok)
+        fake.assertIntact("lz4")
+    }
+
+    @Test
+    fun dynamicDevicePreservesMemoryLimitAndStreams() = runBlocking {
+        val fake = FakeKernel()
+        var limit = "536870912"
+        var streams = "4"
+        val backend = object : ZramBackend by fake {
+            override fun exists(path: String) = path in listOf("/dev/zram3", "/sys/block/zram3/mem_limit", "/sys/block/zram3/max_comp_streams")
+            override fun read(path: String): String? = when (path) {
+                "/sys/block/zram3/mm_stat" -> "0 0 0 $limit 0"
+                "/sys/block/zram3/max_comp_streams" -> streams
+                ZramManager.SWAPS_PATH -> fake.read(path)?.replace("/dev/block/zram0", "/dev/zram3")
+                else -> fake.read(path.replace("zram3", "zram0"))
+            }
+            override fun write(path: String, value: String): RootManager.CmdResult {
+                when (path) {
+                    "/sys/block/zram3/mem_limit" -> limit = value
+                    "/sys/block/zram3/max_comp_streams" -> streams = value
+                    else -> {
+                        if (path == "/sys/block/zram3/reset") {
+                            limit = "0"
+                            streams = "1"
+                        }
+                        return fake.write(path.replace("zram3", "zram0"), value)
+                    }
+                }
+                return RootManager.CmdResult(0, "", "")
+            }
+        }
+        val result = ZramManager(backend).rebuild("zstd")
+        assertTrue(result.ok)
+        assertEquals("/sys/block/zram3/comp_algorithm", result.used)
+        assertEquals("536870912", limit)
+        assertEquals("4", streams)
+        assertTrue(fake.commands.all { it.endsWith("'/dev/zram3'") })
+        fake.assertIntact("zstd")
+    }
+
+    @Test
+    fun deviceDisappearingBeforeSwapoffDisarmsRecovery() = runBlocking {
+        val fake = FakeKernel()
+        var stopped = false
+        val backend = object : ZramBackend by fake {
+            override fun startGuard(recovery: String, name: String): Boolean {
+                fake.swapOn = false
+                return true
+            }
+            override fun stopGuard() { stopped = true }
+        }
+        assertEquals("zram_device_changed", ZramManager(backend).rebuild("zstd").err)
+        assertTrue(stopped)
+        assertTrue(fake.commands.isEmpty())
+        assertEquals(4_294_967_296L, fake.diskSize)
+    }
+
     /** Виконує сторожа справжньою оболонкою; повертає, чи дійшло до відновлення. */
-    private fun runGuard(swapOn: Boolean, tokenId: String, pid: Int): Boolean {
+    private fun runGuard(swapOn: Boolean, tokenId: String, pid: Int, armed: Boolean = true): Boolean {
         val dir = java.nio.file.Files.createTempDirectory("zram").toFile()
         val token = java.io.File(dir, "token").apply { writeText(tokenId) }
-        val swaps = java.io.File(dir, "swaps").apply { writeText(if (swapOn) "/dev/block/zram0 partition" else "") }
+        if (armed) java.io.File(dir, "token.armed").writeText(tokenId)
+        val swaps = java.io.File(dir, "swaps").apply { writeText("Filename Type Size Used Priority\n" + if (swapOn) "/dev/block/zram0 partition 4000 1 -2" else "") }
         val done = java.io.File(dir, "done")
         val script = ZramManager.guardScript(token.path, "7", pid, "touch ${done.path}", swaps.path, pollSec = 0, polls = 3)
         assertEquals(0, ProcessBuilder("sh", "-c", script).start().waitFor())
@@ -180,6 +294,7 @@ class ZramManagerTest {
     @Test
     fun `guard enables swap only when the app left it off`() {
         val dead = 99_999_999
+        assertFalse(runGuard(swapOn = false, tokenId = "7", pid = dead, armed = false))
         assertTrue(runGuard(swapOn = false, tokenId = "7", pid = dead))
         assertTrue("frozen app", runGuard(swapOn = false, tokenId = "7", pid = 1))
         assertFalse(runGuard(swapOn = true, tokenId = "7", pid = dead))
@@ -190,9 +305,9 @@ class ZramManagerTest {
     @Test
     fun `recovery rebuilds the previous swap in order`() {
         assertEquals(
-            listOf("reset", "backing_dev", "comp_algorithm", "disksize", "mkswap", "swapon -p 5"),
+            listOf("reset", "backing_dev", "comp_algorithm", "disksize", "timeout 20 mkswap", "timeout 20 swapon -p 5"),
             ZramManager.recovery("'/dev/block/zram0'", "lz4", 1024, "/dev/block/loop5", 5).lines()
-                .map { line -> if (" > " in line) line.substringAfterLast('/') else line.substringBefore(" '") }
+                .map { line -> if (" > " in line) line.substringAfterLast('/').substringBefore(" ||") else line.substringBefore(" '") }
         )
     }
 }

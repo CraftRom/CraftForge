@@ -99,6 +99,7 @@ object KernelControlEngine {
 
         writeLocks.getOrPut(path) { Mutex() }.withLock {
             val before = RootManager.readNode(path, forceRefresh = true)
+            if (before == null) return@withLock WriteResult(false, key, path, target, null, null, null, "node_unreadable")
             val result = RootManager.writeNode(path, target, verify = true)
             val noop = result.ok && result.err == "noop_same_value"
             val ok = result.ok || (result.err == RootManager.ERR_READBACK_MISMATCH && accepts(result.out))
@@ -131,7 +132,7 @@ object KernelControlEngine {
 
         val vendor = Build.MANUFACTURER.orEmpty().ifBlank { Build.BRAND.orEmpty() }.ifBlank { "Generic" }
         val fingerprint = Build.FINGERPRINT.orEmpty().lowercase()
-        val kernelVersion = RootManager.readNodeViaRoot("cat /proc/version")?.lowercase().orEmpty()
+        val kernelVersion = RootManager.readNode("/proc/version")?.lowercase().orEmpty()
 
         val romFamily = DeviceFacts.detectRom(SystemProps::get)?.name ?: when {
             vendor.equals("Google", ignoreCase = true) || fingerprint.contains("pixel") -> "Pixel UI"
@@ -200,6 +201,9 @@ object KernelControlEngine {
     suspend fun setClusterGovernor(cluster: CpuCluster, gov: String): WriteResult = withContext(Dispatchers.IO) {
         val p = cluster.govPath
         if (p.isNullOrBlank()) return@withContext WriteResult(false, "cluster.gov", null, gov, null, null, null, "node_missing")
+        if (gov !in readClusterAvailableGovernors(cluster)) {
+            return@withContext WriteResult(false, "cluster.gov", p, gov, null, null, null, "governor_unavailable")
+        }
         writeRaw(p, gov, "cluster.gov").also {
             CpuTopology.invalidate(cluster)
             if (it.method != "noop_same_value") invalidateGovernorTunables()
@@ -218,7 +222,7 @@ object KernelControlEngine {
         if (clusters.isEmpty() || unsupported != null) {
             return@coroutineScope listOf(WriteResult(false, "cluster.gov", unsupported?.govPath, gov, null, null, null, "governor_unavailable"))
         }
-        val results = undoIfFailed(clusters.map { cluster -> async { setClusterGovernor(cluster, gov) } }.awaitAll())
+        val results = undoIfFailed(clusters.map { cluster -> setClusterGovernor(cluster, gov) })
         if (results.any { !it.ok }) {
             clusters.forEach(CpuTopology::invalidate)
             invalidateGovernorTunables()
@@ -237,6 +241,12 @@ object KernelControlEngine {
         val currentMin = current(minPath) ?: return@withContext unavailable(minPath)
         val currentMax = current(maxPath) ?: return@withContext unavailable(maxPath)
         val table = readClusterAvailableFreqsKHz(cluster)
+        val advertised = cluster.availableFreqsPath?.let { RootManager.readNode(it, true) }
+            ?.let(CpuTopology::parseFrequencyTable)?.takeIf { it.isNotEmpty() }
+            ?: table.takeIf { it.size > 2 }.orEmpty()
+        if (!KernelValidation.frequencies(advertised, newMinKHz, newMaxKHz)) {
+            return@withContext listOf(WriteResult(false, "cluster.freq", maxPath, "", null, null, null, "unknown_frequency"))
+        }
         val (savedMin, savedMax) = savedLimits(prefs, cluster)
         val writes = FrequencyLimits.plan(
             currentMin = currentMin,
@@ -266,11 +276,8 @@ object KernelControlEngine {
 
     /** Вузли, у які треба записати твік: один спільний або по одному на кожен кластер. */
     private suspend fun nodesOf(tweak: CpuTweak): List<String> = withContext(Dispatchers.IO) {
-        if (tweak.policyNodes.isNotEmpty()) {
-            val perCluster = detectCpuClusters().mapNotNull { cluster ->
-                tweak.policyNodes.map { "${cluster.policyPath}/$it" }.firstOrNull { RootManager.nodeWritable(it) }
-            }
-            if (perCluster.isNotEmpty()) return@withContext perCluster
+        if (tweak.dependsOnGovernor) {
+            return@withContext tweak.activePaths(detectCpuClusters()).filter { RootManager.nodeWritable(it, true) }
         }
         resolved[tweak]?.let { return@withContext listOf(it).filter(String::isNotEmpty) }
         val node = tweak.nodes.firstOrNull { RootManager.nodeWritable(it) }
@@ -301,6 +308,8 @@ object KernelControlEngine {
 
     /** Записує в усі вузли твіка; якщо один відмовив, повертає решту до попередніх значень. */
     suspend fun writeTweak(tweak: CpuTweak, value: String): WriteResult = withContext(Dispatchers.IO) {
+        if (tweak in setOf(CpuTweak.DOWN_RATE_LIMIT, CpuTweak.UP_RATE_LIMIT) && value.toIntOrNull() !in 0..1000000)
+            return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "EINVAL")
         val columns = if (tweak.isThreshold) activeThresholds() else 0
         val results = undoIfFailed(
             nodesOf(tweak).map { node ->
@@ -341,21 +350,49 @@ object KernelControlEngine {
         (prefs.getString("cluster_${cluster.id}_gov", null) ?: prefs.getString("saved_governor", null))
             ?.trim()?.takeIf { it.isNotEmpty() }
 
-    suspend fun applySavedCpuTweaks(prefs: SharedPreferences): List<WriteResult> = withContext(Dispatchers.IO) {
+    suspend fun applySavedCpuTweaks(
+        prefs: SharedPreferences, onRejected: (String) -> Unit = {}
+    ): List<WriteResult> = withContext(Dispatchers.IO) {
         val results = mutableListOf<WriteResult>()
         detectCpuClusters().forEach { cluster ->
-            savedGovernor(prefs, cluster)?.let { results += setClusterGovernor(cluster, it) }
+            savedGovernor(prefs, cluster)?.let {
+                val result = setClusterGovernor(cluster, it)
+                results += result
+                if (!result.ok) {
+                    onRejected("cluster_${cluster.id}_gov")
+                    onRejected("saved_governor")
+                }
+            }
             val (min, max) = savedLimits(prefs, cluster)
-            if (min != null || max != null) results += setClusterFreqSafe(cluster, prefs, newMinKHz = min, newMaxKHz = max)
+            if (min != null || max != null) {
+                val plan = setClusterFreqSafe(cluster, prefs, newMinKHz = min, newMaxKHz = max)
+                results += plan
+                if (plan.any { !it.ok }) {
+                    for (bound in listOf("min", "max")) {
+                        onRejected("cluster_${cluster.id}_${bound}_khz")
+                        onRejected("saved_${bound}_freq")
+                    }
+                }
+            }
         }
 
         // Після governor-ів: від них залежить, які тюнінги взагалі існують.
-        val saved = supportedTweaks().mapNotNull { tweak -> tweak.saved(prefs)?.let { tweak to it } }.toMap()
+        val saved = CpuTweak.entries.mapNotNull { tweak -> tweak.saved(prefs)?.let { tweak to it } }.toMap()
         val up = saved[CpuTweak.UP_MIGRATE]
         val down = saved[CpuTweak.DOWN_MIGRATE]
         val bothThresholds = up != null && down != null
-        if (bothThresholds) results += setMigrateThresholds(up, down)
-        saved.forEach { (tweak, value) -> if (!(tweak.isThreshold && bothThresholds)) results += writeTweak(tweak, value) }
+        if (bothThresholds) {
+            val pair = setMigrateThresholds(up, down)
+            results += pair
+            if (pair.any { !it.ok }) (CpuTweak.UP_MIGRATE.prefKeys + CpuTweak.DOWN_MIGRATE.prefKeys).forEach(onRejected)
+        }
+        saved.forEach { (tweak, value) ->
+            if (!(tweak.isThreshold && bothThresholds)) {
+                val result = writeTweak(tweak, value)
+                results += result
+                if (!result.ok) tweak.prefKeys.forEach(onRejected)
+            }
+        }
         results
     }
 

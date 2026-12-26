@@ -123,7 +123,7 @@ object RootManager {
             val err = drain(p.errorStream)
 
             if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                p.destroy()
+                p.destroyForcibly()
                 return CmdResult(-1, "", ERR_TIMEOUT, used = cmd.firstOrNull())
             }
             CmdResult(p.exitValue(), out(), err(), used = cmd.firstOrNull())
@@ -208,6 +208,7 @@ object RootManager {
     private fun obtainShell(su: String): RootShell? = synchronized(shellLock) {
         if (persistentShellUnsupported) return null
         shell?.takeIf { it.isAlive }?.let { return it }
+        shell?.close()
         shell = null
         val fresh = runCatching { RootShell(listOf(su)) }.getOrNull() ?: return null
         val probe = fresh.exec("id -u", timeoutSec = 12)
@@ -242,9 +243,7 @@ object RootManager {
             runProcess(listOf(su, "-c", cmd), timeoutSec).also { if (it.isNotStarted) loseRoot("$su: ${describe(it)}") }
         }
         if (!r.ok) {
-            Log.w(TAG, "execRoot FAIL code=${r.code} used=${r.used} cmd=$cmd err=${r.err}")
-        } else {
-            Log.d(TAG, "execRoot OK used=${r.used} cmd=$cmd out=${r.out}")
+            Log.w(TAG, "execRoot FAIL code=${r.code} used=${r.used} err=${r.err.take(512)}")
         }
         return r
     }
@@ -255,7 +254,10 @@ object RootManager {
     /** Окремий процес для довгих операцій (swapoff, mkswap), щоб вони не блокували спільну сесію. */
     fun execRootIsolated(cmd: String, timeoutSec: Long): CmdResult {
         val su = resolveSu() ?: return CmdResult(-1, "", "no_su", used = null)
-        return runProcess(listOf(su, "-c", cmd), timeoutSec).also { if (it.isNotStarted) loseRoot("$su: ${describe(it)}") }
+        return runProcess(listOf(su, "-c", cmd), timeoutSec).also {
+            if (!it.ok) Log.w(TAG, "isolated code=${it.code} err=${it.err.take(512)}")
+            if (it.isNotStarted) loseRoot("$su: ${describe(it)}")
+        }
     }
 
     /** Самого `su` більше немає чи його заборонено запускати: KernelSU так ховає його після відкликання. */
@@ -266,8 +268,11 @@ object RootManager {
      * застосунку, тому скрипт спершу з неї виходить.
      */
     fun execDetached(script: String, prepare: String = "true", root: String = ""): CmdResult {
-        val leave = "for g in $CGROUPS; do [ -e \"$root\$g\" ] && echo \$\$ > \"$root\$g\"; done\n"
-        return execRoot("$prepare\nsetsid sh -c ${shQuote(leave + script)} </dev/null >/dev/null 2>&1 &\ntrue")
+        val leave = "for g in $CGROUPS; do [ -e ${shQuote(root)}\"\$g\" ] && echo \$\$ > ${shQuote(root)}\"\$g\"; done\n"
+        // Відповідь дає саме дочірній sh. Закриває канал до тривалого очікування.
+        val child = leave + "echo ready; exec >/dev/null\n" + script
+        return execRoot("($prepare) && command -v setsid >/dev/null && " +
+            "ready=\$(setsid sh -c ${shQuote(child)} </dev/null 2>/dev/null &) && [ \"\$ready\" = ready ]")
     }
 
     private const val CGROUPS = "/sys/fs/cgroup/cgroup.procs /acct/cgroup.procs"
@@ -297,7 +302,7 @@ object RootManager {
         }
 
         val r = execRoot("[ -e ${shQuote(path)} ] && echo 1 || echo 0")
-        val ok = r.out == "1"
+        val ok = r.ok && r.out == "1"
         // Невдала перевірка (немає root, тайм-аут) не означає, що вузла не існує.
         if (r.ok) cachePut(existsCache, path, ok)
         return ok
@@ -314,7 +319,7 @@ object RootManager {
         val r = execRoot(
             "[ -w $quoted ] && case \"\$(stat -L -c %A $quoted)\" in ??w*|?????w*|????????w*) echo 1;; *) echo 0;; esac || echo 0"
         )
-        val ok = r.out == "1"
+        val ok = r.ok && r.out == "1"
         if (r.ok) {
             if (ok) cachePut(existsCache, path, true)
             cachePut(writableCache, path, ok)
@@ -328,6 +333,11 @@ object RootManager {
         }
         if (!nodeExists(path, forceRefresh = forceRefresh && existsCache[path] == false)) return null
 
+        // mem_limit can be write-only. mm_stat exposes its effective byte value.
+        if (path.endsWith("/mem_limit") && "/block/zram" in path) {
+            readNode(path.substringBeforeLast('/') + "/mm_stat", forceRefresh)
+                ?.let(NodeValues::options)?.getOrNull(3)?.toLongOrNull()?.let { return it.toString() }
+        }
         val value = runCatching {
             val file = File(path)
             if (file.canRead()) file.readText().trim().ifEmpty { null } else null
@@ -344,17 +354,21 @@ object RootManager {
             paths.withIndex().joinToString("\n") { (index, path) ->
                 "[ -e ${shQuote(path)} ] && { echo; echo '$NODE_MARK$index'; cat ${shQuote(path)} 2>/dev/null; }"
             } + "\ntrue"
-        ).out
+        ).takeIf { it.ok }?.out ?: return emptyMap()
         return out.split(NODE_MARK).drop(1).mapNotNull { chunk ->
             val path = chunk.substringBefore('\n').trim().toIntOrNull()?.let(paths::getOrNull)
             val value = chunk.substringAfter('\n', "").trim()
             if (path != null && value.isNotEmpty()) path to value else null
-        }.toMap()
+        }.toMap().toMutableMap().also { values ->
+            paths.filter { it.endsWith("/mem_limit") && "/block/zram" in it }.forEach { path ->
+                readNode(path, true)?.let { values[path] = it }
+            }
+        }
     }
 
     /** Поки діє сильніший рівень підсилення, ядра Qualcomm показують саме його; 0 скидає всі попередні. */
     internal fun writeCommand(path: String, value: String): String {
-        val reset = if (path.endsWith("/sched_boost") && value != "0") "printf %s 0 > ${shQuote(path)}; " else ""
+        val reset = if (path.endsWith("/sched_boost") && value != "0") "printf %s 0 > ${shQuote(path)} && " else ""
         return "${reset}printf %s ${shQuote(value)} > ${shQuote(path)}"
     }
 
@@ -369,19 +383,18 @@ object RootManager {
         timeoutSec: Long = 12,
         skipIfSame: Boolean = true
     ): CmdResult {
-        if (!nodeExists(path)) {
+        if (!nodeExists(path, forceRefresh = true)) {
             return CmdResult(-1, "", "node_missing", used = path)
         }
         val target = value.trim()
         if (verify) {
             val before = readNode(path, forceRefresh = true)
+            if (before == null) return CmdResult(-1, "", "node_unreadable", used = path)
             if (skipIfSame && NodeValues.matches(target, before)) {
-                return CmdResult(0, before.orEmpty(), "noop_same_value", used = path)
+                return CmdResult(0, before, "noop_same_value", used = path)
             }
-            if (before != null) {
-                beforeWrite?.invoke(path, before)
-                onChange?.invoke(path, before, null)
-            }
+            beforeWrite?.invoke(path, before)
+            onChange?.invoke(path, before, null)
         }
 
         val write = execRoot(writeCommand(path, target), timeoutSec)
@@ -463,26 +476,30 @@ object RootManager {
     fun writeGroup(writes: List<Pair<String, String>>): List<CmdResult> {
         val touched = mutableListOf<Pair<String, String>>()
         val results = mutableListOf<CmdResult>()
-        for ((path, value) in writes) {
-            readNode(path, forceRefresh = true)?.let { touched += path to NodeValues.selected(it) }
-            val result = writeNode(path, value)
+        val validated = writes.map { (path, raw) ->
+            val value = KernelValidation.target(path, raw)
+                ?: return listOf(CmdResult(-1, "", "EINVAL", used = path))
+            path to value
+        }
+        for ((path, value) in validated) {
+            val before = readNode(path, forceRefresh = true)
+            val result = if (before == null) {
+                CmdResult(-1, "", "node_unreadable", used = path)
+            } else {
+                touched += path to NodeValues.selected(before)
+                writeNode(path, value)
+            }
             results += result
             if (!result.ok) {
-                touched.asReversed().forEach { (node, original) -> writeNode(node, original) }
+                val restored = touched.asReversed().map { (node, original) -> writeNode(node, original) }
+                if (restored.any { !it.ok }) {
+                    val failure = results.last()
+                    results[results.lastIndex] = failure.copy(err = "rollback_failed: ${failure.err}")
+                }
                 break
             }
         }
         return results
     }
 
-    fun readNodeViaRoot(cmdOrPath: String): String? {
-        val trimmed = cmdOrPath.trim()
-        val cmd = if (trimmed.startsWith("cat ") || trimmed.contains(" ")) {
-            trimmed
-        } else {
-            "cat ${shQuote(trimmed)}"
-        }
-        val r = execRoot(cmd)
-        return if (r.ok) r.out else null
-    }
 }
