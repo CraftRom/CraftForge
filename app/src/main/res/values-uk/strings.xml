@@ -182,8 +182,8 @@
     <string name="cpu_hispeed_subtitle">Частота, на яку governor стрибає під навантаженням. Вище — швидше, але гарячіше.</string>
     <string name="cpu_touchboost_subtitle">Короткочасно підвищує частоту від дотику. Плавніший інтерфейс, трохи більша витрата батареї.</string>
     <string name="cpu_thermal_section">Температура</string>
-    <string name="cpu_thermal">Захист від перегріву</string>
-    <string name="cpu_thermal_subtitle">Знижує частоти, коли чип гарячий. Вимикати небезпечно: пристрій може перегрітися або вимкнутися.</string>
+    <string name="cpu_thermal">Параметр термодрайвера</string>
+    <string name="cpu_thermal_subtitle">Лише перегляд. Охолодженням керує прошивка. Цей параметр не відображає всіх механізмів термозахисту.</string>
     <string name="cpu_boost_0">0 (Вимкнено)</string>
     <string name="cpu_boost_1">1 (Найсильніше: усе на швидких ядрах)</string>
     <string name="cpu_boost_2">2 (Помірне)</string>
@@ -1280,4 +1280,6 @@
     <string name="cpu_shared_rate">Інтервал зміни частоти (мкс)</string>
     <string name="cpu_shared_rate_help">Спільний інтервал schedutil для підвищення та зниження частоти CPU.</string>
     <string name="zram_config_protected">Після скидання неможливо повністю відновити параметри стиснення. Перебудову ZRAM вимкнено.</string>
+    <string name="cpu_offline_protected">CraftForge не вимикає CPU 0 і залишає щонайменше два ядра активними. Перевірте список активних ядер.</string>
+    <string name="storage_changed">Не вдалося підтвердити диск даних. Відкрийте налаштування сховища ще раз.</string>
 </resources>

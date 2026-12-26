@@ -5,6 +5,15 @@ import org.junit.Test
 
 class KernelValidationTest {
     @Test
+    fun offliningRequiresAFreshMaskAndTwoRemainingCpus() {
+        assertFalse(KernelControlEngine.canOffline(0, "0-7"))
+        assertFalse(KernelControlEngine.canOffline(1, "0-1"))
+        assertFalse(KernelControlEngine.canOffline(2, null))
+        assertFalse(KernelControlEngine.canOffline(2, "0-1,3-7"))
+        assertTrue(KernelControlEngine.canOffline(4, "0-1,4"))
+    }
+
+    @Test
     fun normalizeAndVerifyUnits() {
         assertEquals(listOf("lzo", "lz4", "zstd"), NodeValues.options("lzo\t[lz4] zstd\n"))
         assertEquals("lz4", ZramManager.parseCurrentAlgorithm("lzo [lz4] zstd"))
@@ -14,6 +23,14 @@ class KernelValidationTest {
         assertNull(NodeValues.bytes("9223372036854775807K"))
         assertNull(compressionSummary("0 bad 3"))
         assertTrue(compressionSummary("4096 2048 1048576 0")!!.endsWith("× · 1 MiB"))
+    }
+
+    @Test
+    fun sharedHispeedRequiresEvidenceOnAllActivePolicies() {
+        val little = listOf(300L, 600L, 900L)
+        assertEquals(listOf(600L), KernelValidation.commonFrequencies(listOf(little, listOf(600L, 1200L))))
+        assertTrue(KernelValidation.commonFrequencies(listOf(little, emptyList())).isEmpty())
+        assertTrue(KernelValidation.commonFrequencies(emptyList()).isEmpty())
     }
 
     @Test

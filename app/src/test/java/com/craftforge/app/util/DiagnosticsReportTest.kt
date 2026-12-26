@@ -82,7 +82,7 @@ class DiagnosticsReportTest {
         assertTrue(report, "/nonexistent/su: not found" in report)
         assertTrue(report, "data disk: needs root" in report)
         node("sys/block/sda/queue/scheduler", "none\n")
-        assertTrue("data disk: sda" in DiagnosticsReport(root.path).build(app))
+        assertTrue("data disk: needs root" in DiagnosticsReport(root.path).build(app))
         assertFalse("Private name" in report)
     }
 

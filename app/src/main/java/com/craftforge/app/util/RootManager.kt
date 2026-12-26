@@ -368,6 +368,8 @@ object RootManager {
 
     /** Поки діє сильніший рівень підсилення, ядра Qualcomm показують саме його; 0 скидає всі попередні. */
     internal fun writeCommand(path: String, value: String): String {
+        // Old trial journals can still contain thermal switch changes.
+        if (CpuTweak.THERMAL.nodes.any { path.endsWith(it) }) return "false"
         val reset = if (path.endsWith("/sched_boost") && value != "0") "printf %s 0 > ${shQuote(path)} && " else ""
         return "${reset}printf %s ${shQuote(value)} > ${shQuote(path)}"
     }
@@ -383,6 +385,10 @@ object RootManager {
         timeoutSec: Long = 12,
         skipIfSame: Boolean = true
     ): CmdResult {
+        if (CpuTweak.THERMAL.nodes.any { path.endsWith(it) }) return CmdResult(-1, "", "thermal_protected", used = path)
+        if ("/sys/block/" in path && "/queue/" in path && !DataDisk.ownsQueue(path)) {
+            return CmdResult(-1, "", "storage_changed", used = path)
+        }
         if (!nodeExists(path, forceRefresh = true)) {
             return CmdResult(-1, "", "node_missing", used = path)
         }

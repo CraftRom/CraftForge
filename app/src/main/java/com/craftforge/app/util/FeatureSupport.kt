@@ -32,6 +32,11 @@ class FeatureSupport internal constructor(private val root: String) {
     private suspend fun cpu(): FeatureGroup {
         val clusters = CpuTopology.detectCpuClusters()
         val tweaks = CPU_TITLES.map { (tweak, title) ->
+            if (tweak == CpuTweak.THERMAL) {
+                val path = tweak.nodes.map { root + it }.firstOrNull { RootManager.readNode(it) != null }
+                return@map if (path == null) Feature(title, Support.MISSING, null)
+                    else Feature(title, Support.READ_ONLY, shown(path))
+            }
             if (tweak.dependsOnGovernor) return@map feature(title, tweak.activePaths(clusters, root), needsGovernor = true)
             val perPolicy = clusters.flatMap { cluster -> tweak.policyNodes.map { "${cluster.policyPath}/$it" } }
             feature(title, perPolicy + tweak.nodes.map { root + it }, needsGovernor = tweak.dependsOnGovernor)

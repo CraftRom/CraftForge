@@ -60,6 +60,7 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
             return write(node, limit.toString()).also { if (it) thresholdSet = true }
         }
         val owned = hasToken
+        if (!owned) isHeld = false
         val isStopped = if (node.isReadable) value(node) == node.stop else owned
         // Прошивка могла призупинити заряджання через нагрів. Не беремо під контроль чужу паузу.
         if (isStopped && !owned) return true
@@ -77,7 +78,7 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
         val node = find() ?: return false
         val ok = write(node, node.run)
         if (ok) {
-            // Видалення файлу сторож трактує як деінсталяцію й повторно вмикає заряджання.
+            // Порожній файл скасовує сторожа. Зникнення каталогу означає деінсталяцію.
             // Старий сторож не повинен скасовувати пізнішу паузу від прошивки.
             if (hasToken) runCatching { token.writeText("") }.onFailure { token.delete() }
             isHeld = false
@@ -110,7 +111,7 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
         return (result.ok && (!node.isReadable || value(node) == value)).also { if (it) hasWorked = true }
     }
 
-    /** Новий номер у файлі означає, що керує вже інший процес; зниклий файл — що застосунок видалено. */
+    /** Новий номер у файлі означає, що керує вже інший процес; зниклий каталог — що застосунок видалено. */
     private fun startWatchdog(node: Node, id: String, resumeAt: Int): Boolean {
         val file = RootManager.shellQuote(token.path)
         val on = "printf %s ${RootManager.shellQuote(node.run)} > ${RootManager.shellQuote(root + node.path)}"
@@ -120,11 +121,20 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
               $on || return 1
               ${if (node.isReadable) "[ \"\$(cat ${RootManager.shellQuote(root + node.path)})\" = ${RootManager.shellQuote(node.run)} ]" else "true"}
             }
+            mine() { [ "${'$'}(cat $file 2>/dev/null)" = $id ]; }
             while sleep $watchSec; do
-              [ -e $file ] || { resume && exit 0; continue; }
-              [ "${'$'}(cat $file)" = $id ] || exit 0
+              if [ ! -e $file ]; then
+                [ -d ${RootManager.shellQuote(token.absoluteFile.parent.orEmpty())} ] && exit 0
+                resume && exit 0
+                continue
+              fi
+              mine || exit 0
               level=${'$'}(cat ${RootManager.shellQuote("$root$CAPACITY")})
-              [ "${'$'}{level:-0}" -gt $resumeAt ] || { resume && exit 0; }
+              [ "${'$'}{level:-0}" -gt $resumeAt ] && continue
+              mine || exit 0
+              resume || continue
+              mine && rm -f $file
+              exit 0
             done
             """.trimIndent(),
             root = root

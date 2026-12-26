@@ -14,10 +14,10 @@
 ## ✨ Features
 
 - **Smart Probing Engine**: Checks kernel controls on the phone. Device Support distinguishes missing, read-only and unverifiable controls. Availability varies by driver, firmware and root permissions. See the [kernel audit and device checks](docs/KERNEL_AUDIT.md).
-- **CPU Engineering**: Deep control over CPU Governors, Frequencies, Energy Aware Scheduling (EAS), and Governor Tunables.
+- **CPU Engineering**: Adjust governors, frequency limits and supported scheduler tunables. Manual core changes protect CPU 0 and keep at least two cores online. Thermal driver flags are read-only.
 - **GPU Tuning**: Governor and frequency limits for Qualcomm Adreno (KGSL), Google Tensor, Samsung Exynos, MediaTek (upper limit only) and other GPUs exposed through devfreq, plus Adreno Boost and Adreno Idler where the kernel supports them.
 - **Tweak Keeper**: While the screen is on, the background service checks saved tweaks once a minute and restores the ones the system has changed, giving up after three attempts.
-- **Advanced Memory & I/O**: View ZRAM compression and RAM usage, adjust the memory limit and switch algorithms on a single active ZRAM swap device. Tune swappiness, reclaim reserves, MGLRU, dirty ratios and UFS or eMMC queue settings where supported.
+- **Advanced Memory & I/O**: View ZRAM compression and RAM usage, adjust the memory limit and switch algorithms on a single active ZRAM swap device. Tune swappiness, reclaim reserves, MGLRU, dirty ratios and storage queue settings when the data disk can be verified.
 - **Profiles**: Save sets of tweaks, switch between them from the app or a Quick Settings tile, and export or import them as files. *Stock* returns the original values without a reboot, *Economy* limits the performance cores and the GPU.
 - **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, ECN, socket buffer ceilings and IPv6 settings.
 - **Hidden Settings**: Opens stock Android (12–17) screens and, on Xiaomi firmware only, MIUI / HyperOS screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).

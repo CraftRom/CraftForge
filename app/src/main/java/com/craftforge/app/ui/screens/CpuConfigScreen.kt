@@ -24,6 +24,7 @@ import com.craftforge.app.util.CpuTopology
 import com.craftforge.app.util.CpuTweak
 import com.craftforge.app.util.FrequencyLimits
 import com.craftforge.app.util.KernelControlEngine
+import com.craftforge.app.util.KernelValidation
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.TweakPrefs
 import kotlinx.coroutines.Dispatchers
@@ -463,7 +464,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             // =================================================
             // SECTION 2: Планувальник і тюнінги
             // =================================================
-            val anyFreqList = clusters.firstOrNull()?.let { c -> clusterFreqs[c.id] } ?: emptyList()
+            val interactiveFreqs = KernelValidation.commonFrequencies(
+                clusters.filter { clusterGov[it.id] == "interactive" }.map { clusterFreqs[it.id].orEmpty() }
+            )
 
             val schedulerRows = buildList<@Composable () -> Unit> {
                 if (CpuTweak.EAS in tweaks) add { SwitchTweak(CpuTweak.EAS, R.string.cpu_eas, R.string.cpu_eas_subtitle, tweaks, styles, ::setTweak) }
@@ -515,17 +518,17 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 if (CpuTweak.UP_RATE_LIMIT in tweaks) add {
                     LevelTweak(CpuTweak.UP_RATE_LIMIT, R.string.cpu_schedutil_rate, R.string.cpu_schedutil_rate_subtitle, CPU_TIMING_RATES, tweaks, { raw, _ -> raw.ifBlank { "—" } }, styles, ::setTweak)
                 }
-                if (CpuTweak.INTERACTIVE_HISPEED in tweaks && anyFreqList.isNotEmpty()) add {
+                if (CpuTweak.INTERACTIVE_HISPEED in tweaks && interactiveFreqs.isNotEmpty()) add {
                     val title = stringResource(R.string.cpu_hispeed)
                     SettingsDropdownRow(
                         title = title,
                         subtitle = stringResource(R.string.cpu_hispeed_subtitle),
                         currentValue = tweaks[CpuTweak.INTERACTIVE_HISPEED]?.toLongOrNull()?.let { khzLabel(it) } ?: "—",
-                        availableValues = anyFreqList.map(::khzLabel).distinct(),
+                        availableValues = interactiveFreqs.map(::khzLabel).distinct(),
                         isRooted = true,
                         styles = styles,
                         onValueSelected = { selected ->
-                            FrequencyLimits.fromLabel(selected, anyFreqList, KHZ_PER_MHZ)?.let { setTweak(CpuTweak.INTERACTIVE_HISPEED, title, it.toString()) }
+                            FrequencyLimits.fromLabel(selected, interactiveFreqs, KHZ_PER_MHZ)?.let { setTweak(CpuTweak.INTERACTIVE_HISPEED, title, it.toString()) }
                         }
                     )
                 }
@@ -534,7 +537,15 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             TweakCard(R.string.cpu_tunables_section, tunableRows, styles)
 
             val thermalRows = buildList<@Composable () -> Unit> {
-                if (CpuTweak.THERMAL in tweaks) add { SwitchTweak(CpuTweak.THERMAL, R.string.cpu_thermal, R.string.cpu_thermal_subtitle, tweaks, styles, ::setTweak) }
+                if (CpuTweak.THERMAL in tweaks) add {
+                    SettingsBadgeRow(
+                        title = stringResource(R.string.cpu_thermal),
+                        subtitle = stringResource(R.string.cpu_thermal_subtitle),
+                        value = tweaks[CpuTweak.THERMAL].orEmpty().ifBlank { "—" },
+                        isRooted = true,
+                        styles = styles
+                    )
+                }
             }
             TweakCard(R.string.cpu_thermal_section, thermalRows, styles)
         }

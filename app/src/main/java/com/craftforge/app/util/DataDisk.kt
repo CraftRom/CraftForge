@@ -32,22 +32,37 @@ data class DataDisk(val name: String, val layers: List<String>) {
                 R=$base; d=
                 while read -r dev dir rest; do case "${'$'}dir ${'$'}dev" in "/data /dev/"*) d=${'$'}dev; break;; esac; done < "${'$'}R/proc/mounts"
                 [ -n "${'$'}d" ] || d=/dev/block/by-name/userdata
-                n=${'$'}(readlink -f "${'$'}R${'$'}d"); n=${'$'}{n##*/}; i=0
+                [ -e "${'$'}R${'$'}d" ] || exit 1
+                n=${'$'}(readlink -f "${'$'}R${'$'}d") || exit 1
+                n=${'$'}{n##*/}; i=0
                 while [ ${'$'}i -lt 8 ]; do
-                  s=${'$'}(ls "${'$'}R/sys/block/${'$'}n/slaves" 2>/dev/null | head -n 1); [ -n "${'$'}s" ] || break
-                  echo "layer ${'$'}n"; n=${'$'}s; i=${'$'}((i+1))
+                  case "${'$'}n" in dm-*) ;; *) break;; esac
+                  set -- "${'$'}R/sys/block/${'$'}n/slaves/"*
+                  [ "${'$'}#" -eq 1 ] && [ -e "${'$'}1" ] || exit 1
+                  echo "layer ${'$'}n"; n=${'$'}{1##*/}; i=${'$'}((i+1))
                 done
                 p=${'$'}(readlink -f "${'$'}R/sys/class/block/${'$'}n")
                 [ -f "${'$'}p/partition" ] && { p=${'$'}{p%/*}; n=${'$'}{p##*/}; }
                 [ -d "${'$'}R/sys/block/${'$'}n/queue" ] && echo "disk ${'$'}n"
                 """.trimIndent()
-            ).out.lines()
-
-            val disk = found.firstOrNull { it.startsWith("disk ") }?.removePrefix("disk ")
-            if (disk != null) return DataDisk(disk, found.filter { it.startsWith("layer ") }.map { it.removePrefix("layer ") })
-            return FALLBACK.firstOrNull { RootManager.nodeExists("$root/sys/block/$it/queue/scheduler") }?.let { DataDisk(it, emptyList()) }
+            )
+            if (!found.ok) return null
+            val lines = found.out.lines()
+            val disk = lines.singleOrNull { it.startsWith("disk ") }?.removePrefix("disk ") ?: return null
+            val layers = lines.filter { it.startsWith("layer ") }.map { it.removePrefix("layer ") }
+            if (!PHYSICAL.matches(disk) || layers.any { !MAPPER.matches(it) } || layers.distinct() != layers) return null
+            return DataDisk(disk, layers)
         }
 
-        private val FALLBACK = listOf("sda", "mmcblk0", "nvme0n1")
+        private val PHYSICAL = Regex("sd[a-z]+|mmcblk[0-9]+|nvme[0-9]+n[0-9]+")
+        private val MAPPER = Regex("dm-[0-9]+")
+
+        /** A cached UI path or Stock snapshot can outlive a device-mapper mapping. */
+        fun ownsQueue(path: String): Boolean {
+            val root = path.substringBeforeLast("/sys/block/")
+            val disk = detect(root) ?: return false
+            val leaf = path.substringAfterLast('/')
+            return disk.devicesFor(leaf).any { path == "$root/sys/block/$it/queue/$leaf" }
+        }
     }
 }

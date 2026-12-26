@@ -86,11 +86,34 @@ class DataDiskTest {
     }
 
     @Test
-    fun `known names are the last resort`() {
+    fun `a known disk name is insufficient to identify userdata`() {
         node("proc/mounts")
         assertNull(DataDisk.detect(root.path))
         RootManager.clearNodeCaches()
         disk("mmcblk0")
-        assertEquals("mmcblk0", DataDisk.detect(root.path)?.name)
+        assertNull(DataDisk.detect(root.path))
+    }
+
+    @Test
+    fun ambiguousMapperCannotTargetTheFirstDisk() {
+        disk("sda"); disk("sdb"); disk("dm-1")
+        node("dev/block/dm-1")
+        node("sys/block/dm-1/slaves/sda/x")
+        node("sys/block/dm-1/slaves/sdb/x")
+        node("proc/mounts", "/dev/block/dm-1 /data f2fs rw 0 0\n")
+        assertNull(DataDisk.detect(root.path))
+    }
+
+    @Test
+    fun staleQueuePathsAreRejectedEvenWhenTheDeviceExists() {
+        disk("sda"); disk("sdb")
+        partition("sda", "sda1")
+        partition("sdb", "sdb1")
+        val mounts = node("proc/mounts", "/dev/block/sda1 /data ext4 rw 0 0\n")
+        val queue = node("sys/block/sda/queue/read_ahead_kb", "128")
+        assertEquals("sda", DataDisk.detect(root.path)?.name)
+        mounts.writeText("/dev/block/sdb1 /data ext4 rw 0 0\n")
+        assertEquals("storage_changed", RootManager.writeNode(queue.path, "512").err)
+        assertEquals("128", queue.readText())
     }
 }

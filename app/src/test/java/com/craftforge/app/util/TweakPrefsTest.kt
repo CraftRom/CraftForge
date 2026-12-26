@@ -14,6 +14,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class TweakPrefsTest {
+    @Test
+    fun legacyThermalOverridesStayInactive() {
+        val prefs = TweakPrefs.open(RuntimeEnvironment.getApplication() as Context)
+        prefs.edit { putString("saved_thermal", "0") }
+        assertFalse(TweakPrefs.isTweakKey("saved_thermal"))
+        assertEquals(null, CpuTweak.THERMAL.saved(prefs))
+        assertFalse("saved_thermal" in TweakPrefs.saved(prefs))
+        for (path in CpuTweak.THERMAL.nodes) {
+            assertEquals("false", RootManager.writeCommand(path, "0"))
+            assertEquals("thermal_protected", RootManager.writeNode(path, "0").err)
+        }
+    }
+
 
     @Test
     fun `reset forgets tweaks but keeps app settings`() {

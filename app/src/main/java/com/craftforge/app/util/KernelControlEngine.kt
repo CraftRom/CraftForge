@@ -192,9 +192,17 @@ object KernelControlEngine {
         }
     }
 
+    internal fun canOffline(id: Int, mask: String?): Boolean {
+        val online = NodeValues.parseCpuList(mask.orEmpty())
+        return id > 0 && id in online && online.size >= 3
+    }
+
     suspend fun setCoreOnline(core: CpuCore, enabled: Boolean): WriteResult = withContext(Dispatchers.IO) {
         val p = core.onlinePath
         if (p.isNullOrBlank()) return@withContext WriteResult(false, "core.online", null, if (enabled) "1" else "0", null, null, null, "node_missing")
+        if (!enabled && !canOffline(core.id, RootManager.readNode("/sys/devices/system/cpu/online", true))) {
+            return@withContext WriteResult(false, "core.online", p, "0", null, null, null, "cpu_protected")
+        }
         writeRaw(p, if (enabled) "1" else "0", "core.online")
     }
 
@@ -279,6 +287,9 @@ object KernelControlEngine {
         if (tweak.dependsOnGovernor) {
             return@withContext tweak.activePaths(detectCpuClusters()).filter { RootManager.nodeWritable(it, true) }
         }
+        if (tweak == CpuTweak.THERMAL) return@withContext listOfNotNull(
+            tweak.nodes.firstOrNull { RootManager.readNode(it, true) != null }
+        )
         resolved[tweak]?.let { return@withContext listOf(it).filter(String::isNotEmpty) }
         val node = tweak.nodes.firstOrNull { RootManager.nodeWritable(it) }
         // Без root перевірка нічого не доводить — не запам'ятовуємо твік як відсутній.
@@ -308,11 +319,29 @@ object KernelControlEngine {
 
     /** Записує в усі вузли твіка; якщо один відмовив, повертає решту до попередніх значень. */
     suspend fun writeTweak(tweak: CpuTweak, value: String): WriteResult = withContext(Dispatchers.IO) {
+        if (tweak == CpuTweak.THERMAL) {
+            return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "thermal_protected")
+        }
         if (tweak in setOf(CpuTweak.DOWN_RATE_LIMIT, CpuTweak.UP_RATE_LIMIT, CpuTweak.SHARED_RATE_LIMIT) && value.toIntOrNull() !in 0..1000000)
             return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "EINVAL")
+        val nodes = nodesOf(tweak)
+        if (tweak == CpuTweak.INTERACTIVE_HISPEED) {
+            val policies = detectCpuClusters().filter { cluster ->
+                cluster.govPath?.let { RootManager.readNode(it, true) } == "interactive"
+            }
+            val tables = policies.map { cluster ->
+                cluster.availableFreqsPath?.let { RootManager.readNode(it, true) }?.let(CpuTopology::parseFrequencyTable)
+                    ?: readClusterAvailableFreqsKHz(cluster)
+            }
+            val active = tweak.activePaths(policies)
+            if (value.toLongOrNull() !in KernelValidation.commonFrequencies(tables) ||
+                nodes.any { it !in active }) {
+                return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "unknown_frequency")
+            }
+        }
         val columns = if (tweak.isThreshold) activeThresholds() else 0
         val results = undoIfFailed(
-            nodesOf(tweak).map { node ->
+            nodes.map { node ->
                 val target = if (tweak.isThreshold) NodeValues.broadcast(value, read(node)) else value
                 writeRaw(node, target, tweak.name) { tweak.isThreshold && NodeValues.leadingColumnsMatch(target, it, columns) }
             }
