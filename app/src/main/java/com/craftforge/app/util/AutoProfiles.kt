@@ -34,7 +34,7 @@ data class AutoRules(
         val isLow = !state.isCharging && state.batteryPercent != null && state.batteryPercent <= lowLevel
         return sequenceOf(
             AutoTrigger.SCREEN_OFF to screenOff.takeIf { !state.isScreenOn },
-            AutoTrigger.APP to apps[state.app],
+            AutoTrigger.APP to apps[state.app].takeIf { state.isScreenOn },
             AutoTrigger.LOW_BATTERY to lowBattery.takeIf { isLow },
             AutoTrigger.CHARGING to charging.takeIf { state.isCharging }
         ).firstNotNullOfOrNull { (trigger, profile) -> profile?.takeIf(exists)?.let { AutoChoice(trigger, it) } }
