@@ -65,6 +65,17 @@ class DeviceDetailViewModelTest {
         val dynamic = provider.getDynamicDeviceInfo()
         assertEquals(0, dynamic.displayRefreshRate)
         assertNull(dynamic.wifiStandard)
+        val sample = dynamic.copy(cpuFrequencies = listOf(2016, 2304), cpuTemperatureC = 48.2f)
+        val first = LiveStats().next(sample, 100L to 50L, emptyList())
+        assertEquals(0, first.cores.first().maxMhz)
+        val second = first.next(
+            sample.copy(cpuFrequencies = listOf(800, 0), cpuTemperatureC = null),
+            100L to 50L, listOf(2016, 2304)
+        )
+        assertEquals(listOf(2016f, 800f), second.cores.first().frequency.points)
+        assertEquals(2016, second.cores.first().maxMhz)
+        assertNull(second.cores.last().frequency.last)
+        assertNull(second.cpuTemperature.last)
     }
 
     @Test

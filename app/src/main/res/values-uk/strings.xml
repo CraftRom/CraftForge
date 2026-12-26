@@ -308,7 +308,13 @@
     <string name="info_cpu_cores">Ядра CPU</string>
     <string name="info_max_freqs">Максимальні частоти</string>
     <string name="info_cpu_governor">Governor CPU</string>
-    <string name="info_current_freqs">Поточні частоти</string>
+    <string name="info_current_freqs">Частоти за даними драйвера</string>
+    <string name="cpu_frequency_note">Навіть під час простою драйвер може показувати останню запитану частоту. Кілька ядер можуть мати спільну частоту.</string>
+    <string name="cpu_shared_groups">Ядра зі спільним керуванням частотою</string>
+    <string name="cpu_total_usage">Завантаження CPU (усі ядра)</string>
+    <string name="cpu_sleep_since_boot">Системний сон після запуску</string>
+    <string name="cpu_sensor_name">Датчик температури</string>
+    <string name="cpu_unknown_limit">Макс. невідомо</string>
     <string name="info_cpu_temp">Температура CPU</string>
     <string name="info_thermal_status">Тепловий стан</string>
     <string name="info_gpu_renderer">Рендерер GPU</string>
@@ -473,7 +479,6 @@
     <string name="detail_storage">Сховище</string>
     <string name="battery_power">Потужність батареї</string>
     <string name="battery_temperature">Температура батареї</string>
-    <string name="core_offline">Вимкнено</string>
     <string name="core_max">макс. %1$d MHz</string>
     <string name="info_copy">Копіювати</string>
     <string name="info_copied">Скопійовано</string>

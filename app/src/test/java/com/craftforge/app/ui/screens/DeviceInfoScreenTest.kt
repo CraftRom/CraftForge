@@ -57,9 +57,9 @@ class DeviceInfoScreenTest {
     }
 
     @Test
-    fun `offline core is named, not shown as zero`() {
+    fun `unreadable frequency does not imply offline`() {
         show(InfoTab.CPU_GPU, emptyList(), LiveStats(cores = listOf(CoreLoad(0, 3200, LiveSeries(listOf(0f, 0f), 2)))))
-        rule.onNodeWithContentDescription("CPU 0, Вимкнено, макс. 3200 MHz").assertIsDisplayed()
+        rule.onNodeWithContentDescription("CPU 0, Недоступно, макс. 3200 MHz").assertIsDisplayed()
     }
 
     @Test

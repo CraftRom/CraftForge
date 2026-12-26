@@ -67,13 +67,14 @@ fun LiveChart(
     series: LiveSeries,
     color: Color,
     modifier: Modifier = Modifier,
-    range: ClosedFloatingPointRange<Float> = PERCENT_RANGE
+    range: ClosedFloatingPointRange<Float> = PERCENT_RANGE,
+    animateSlide: Boolean = true
 ) {
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
     val low by animateFloatAsState(range.start, tween(GAUGE_MS), label = "low")
     val high by animateFloatAsState(range.endInclusive, tween(GAUGE_MS), label = "high")
-    val slide = remember(series.tick) { Animatable(if (series.points.size < 2) 1f else 0f) }
-    LaunchedEffect(slide) { slide.animateTo(1f, tween(SLIDE_MS, easing = LinearEasing)) }
+    val slide = if (animateSlide) remember(series.tick) { Animatable(if (series.points.size < 2) 1f else 0f) } else null
+    if (slide != null) LaunchedEffect(slide) { slide.animateTo(1f, tween(SLIDE_MS, easing = LinearEasing)) }
 
     Spacer(
         modifier = modifier.fillMaxWidth().drawWithCache {
@@ -107,7 +108,7 @@ fun LiveChart(
                     val y = top + (bottom - top) * part / 2f
                     drawLine(gridColor, Offset(0f, y), Offset(size.width, y), gridStroke)
                 }
-                val progress = slide.value
+                val progress = slide?.value ?: 1f
                 val last = points.lastOrNull() ?: return@onDrawBehind
                 clipRect(right = plotWidth) {
                     translate(left = (1f - progress) * step) {

@@ -16,11 +16,11 @@ data class LiveSeries(val points: List<Float> = emptyList(), val tick: Int = 0) 
     }
 }
 
-/** @param load частка від найвищої частоти саме цього ядра, 0..100. */
+/** @param frequency історія частот у МГц. */
 @Immutable
-data class CoreLoad(val mhz: Int, val maxMhz: Int, val load: LiveSeries)
+data class CoreLoad(val mhz: Int, val maxMhz: Int, val frequency: LiveSeries)
 
-/** Те, що змінюється щосекунди й показується графіками та шкалами. */
+/** Те, що змінюється періодично й показується графіками та шкалами. */
 @Immutable
 data class LiveStats(
     val ramUsedMb: Long = 0,
@@ -34,6 +34,7 @@ data class LiveStats(
     val batteryTemperature: LiveSeries = LiveSeries(),
     val batteryPower: LiveSeries = LiveSeries(),
     val cpuTemperature: LiveSeries = LiveSeries(),
+    val cpuSensor: String? = null,
     val cores: List<CoreLoad> = emptyList(),
     val gpuLoad: LiveSeries = LiveSeries(),
     val gpuMhz: Int? = null
@@ -53,12 +54,12 @@ data class LiveStats(
         batteryPercent = percent,
         isCharging = charging,
         batteryTemperature = batteryTemperature.next(batteryC),
-        cpuTemperature = cpuTemperature.next(cpuC)
+        cpuTemperature = if (cpuC == null) LiveSeries() else cpuTemperature.next(cpuC)
     )
 
     /**
      * @param storage усього й вільно, у байтах.
-     * @param coreMaxMhz найвища частота кожного ядра; поки її не прочитано, орієнтуємося на найвищу побачену.
+     * @param coreMaxMhz найвища частота кожного ядра за cpuinfo_max_freq.
      */
     fun next(dynamic: DynamicDeviceInfo, storage: Pair<Long, Long>, coreMaxMhz: List<Int>): LiveStats {
         val totalMb = dynamic.ramUsedMb + dynamic.ramFreeMb
@@ -71,11 +72,12 @@ data class LiveStats(
         ).copy(
             batteryStatus = dynamic.batteryStatus,
             batteryPower = batteryPower.next(watts?.takeIf { it > 0f || batteryPower.points.isNotEmpty() }),
+            cpuSensor = dynamic.cpuSensor,
             cores = dynamic.cpuFrequencies.mapIndexed { index, mhz ->
                 val before = cores.getOrNull(index)
                 val known = coreMaxMhz.takeIf { it.size == dynamic.cpuFrequencies.size }?.get(index) ?: 0
-                val max = maxOf(known, before?.maxMhz ?: 0, mhz)
-                CoreLoad(mhz, max, (before?.load ?: LiveSeries()).next(if (max > 0) mhz * 100f / max else 0f))
+                val history = if (mhz > 0) (before?.frequency ?: LiveSeries()).next(mhz.toFloat()) else LiveSeries()
+                CoreLoad(mhz, known, history)
             },
             gpuLoad = gpuLoad.next(dynamic.gpuLoad?.percent?.toFloat()),
             gpuMhz = dynamic.gpuLoad?.mhz

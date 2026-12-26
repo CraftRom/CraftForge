@@ -99,6 +99,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             cpuCoreCount = cpu.coreCount,
             cpuCores = cpu.coreNames(),
             cpuMaxFrequencies = cpu.maxFrequencies(),
+            sharedFrequencyGroups = cpu.sharedFrequencyGroups(),
             supportedAbis = Build.SUPPORTED_ABIS.toList(),
             ramTotalMb = memory.totalMem / MIB,
             ramInstalled = advertised?.let { "%.1f GiB".format(it / 1073741824.0) }
@@ -222,6 +223,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         val battery = battery.snapshot()
         val connectivity = network.snapshot()
         val cpuRuntime = cpu.snapshot()
+        val elapsed = SystemClock.elapsedRealtime()
+        val awake = SystemClock.uptimeMillis()
 
         return DynamicDeviceInfo(
             ramUsedMb = memory.usedMb,
@@ -257,7 +260,10 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             cpuTemperatureC = cpuRuntime.temperatureC,
             gpuLoad = gpuDevice?.let(GpuController.default::readLoad) ?: publicClock.mhz()?.let { GpuLoad(it, null) },
             thermalThrottlingStatus = cpuRuntime.thermalStatus,
-            systemUptimeMs = SystemClock.elapsedRealtime()
+            systemUptimeMs = elapsed,
+            suspendMs = suspendedMs(elapsed, awake),
+            cpuSensor = cpuRuntime.sensor,
+            cpuUsagePercent = cpuRuntime.usagePercent
         )
     }
 
