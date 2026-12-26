@@ -5,7 +5,7 @@ import com.craftforge.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class Support { AVAILABLE, READ_ONLY, MISSING, UNVERIFIED }
+enum class Support { AVAILABLE, READ_ONLY, MISSING, UNVERIFIED, PROTECTED }
 
 /** @param node вузол, за яким це визначено; у відсутнього твіка — null. */
 data class Feature(@param:StringRes val title: Int, val support: Support, val node: String?, val needsGovernor: Boolean = false)
@@ -88,7 +88,11 @@ class FeatureSupport internal constructor(private val root: String) {
                 queue(R.string.io_queue_depth_title, "nr_requests"),
                 queue(R.string.io_add_random_title, "add_random"),
                 queue(R.string.io_iostats_title, "iostats"),
-                feature(R.string.io_zram_title, ZramManager.sysPath(root)?.let { "$it/comp_algorithm" })
+                ZramManager.sysPath(root).let { sys ->
+                    if (sys != null && !ZramManager.canRebuild(sys)) {
+                        Feature(R.string.io_zram_title, Support.PROTECTED, shown(sys))
+                    } else feature(R.string.io_zram_title, sys?.let { "$it/comp_algorithm" })
+                }
             ) + STORAGE_TITLES.map { (key, title) -> saved(key, title) } + extra("Io")
         )
     }
@@ -107,6 +111,7 @@ class FeatureSupport internal constructor(private val root: String) {
             CpuTweak.INIT_TASK_UTIL to R.string.cpu_init_util,
             CpuTweak.AUTOGROUP to R.string.cpu_autogroup,
             CpuTweak.CAPACITY_MARGIN to R.string.cpu_capacity_margin,
+            CpuTweak.SHARED_RATE_LIMIT to R.string.cpu_shared_rate,
             CpuTweak.DOWN_RATE_LIMIT to R.string.probe_down_rate,
             CpuTweak.UP_RATE_LIMIT to R.string.cpu_schedutil_rate,
             CpuTweak.INTERACTIVE_HISPEED to R.string.cpu_hispeed,

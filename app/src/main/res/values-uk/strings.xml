@@ -1277,4 +1277,7 @@
     <string name="probe_guard_unavailable">Процес відновлення недоступний. Налаштування ZRAM залишилися без змін.</string>
     <string name="probe_timeout">Час очікування вичерпано. Перевірте поточний стан перед повторною спробою.</string>
     <string name="probe_swap_unavailable">Не вдалося підтвердити наявність одного активного пристрою ZRAM.</string>
+    <string name="cpu_shared_rate">Інтервал зміни частоти (мкс)</string>
+    <string name="cpu_shared_rate_help">Спільний інтервал schedutil для підвищення та зниження частоти CPU.</string>
+    <string name="zram_config_protected">Після скидання неможливо повністю відновити параметри стиснення. Перебудову ZRAM вимкнено.</string>
 </resources>

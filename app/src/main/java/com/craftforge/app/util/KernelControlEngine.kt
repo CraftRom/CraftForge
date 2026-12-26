@@ -308,7 +308,7 @@ object KernelControlEngine {
 
     /** Записує в усі вузли твіка; якщо один відмовив, повертає решту до попередніх значень. */
     suspend fun writeTweak(tweak: CpuTweak, value: String): WriteResult = withContext(Dispatchers.IO) {
-        if (tweak in setOf(CpuTweak.DOWN_RATE_LIMIT, CpuTweak.UP_RATE_LIMIT) && value.toIntOrNull() !in 0..1000000)
+        if (tweak in setOf(CpuTweak.DOWN_RATE_LIMIT, CpuTweak.UP_RATE_LIMIT, CpuTweak.SHARED_RATE_LIMIT) && value.toIntOrNull() !in 0..1000000)
             return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "EINVAL")
         val columns = if (tweak.isThreshold) activeThresholds() else 0
         val results = undoIfFailed(

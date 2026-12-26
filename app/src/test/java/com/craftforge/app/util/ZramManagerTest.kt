@@ -226,6 +226,40 @@ class ZramManagerTest {
     }
 
     @Test
+    fun onlineCpuCountChangingDuringResetIsNotAStreamSetting() = runBlocking {
+        val fake = FakeKernel()
+        var writes = 0
+        val backend = object : ZramBackend by fake {
+            override fun read(path: String) = when (path) {
+                "/sys/block/zram0/max_comp_streams" -> if (fake.swapOn) "8" else "4"
+                "/sys/devices/system/cpu/online" -> if (fake.swapOn) "0-7" else "0-3"
+                else -> fake.read(path)
+            }
+            override fun write(path: String, value: String): RootManager.CmdResult {
+                if (path.endsWith("max_comp_streams")) {
+                    writes++
+                    return RootManager.CmdResult(0, "", "")
+                }
+                return fake.write(path, value)
+            }
+        }
+        assertTrue(ZramManager(backend).rebuild("zstd").ok)
+        assertEquals(0, writes)
+        fake.assertIntact("zstd")
+    }
+
+    @Test
+    fun protectedCompressionStateIsNeverReset() = runBlocking {
+        val fake = FakeKernel()
+        val backend = object : ZramBackend by fake {
+            override fun canReset(sys: String) = false
+        }
+        assertEquals("zram_config_protected", ZramManager(backend).rebuild("zstd").err)
+        assertTrue(fake.commands.isEmpty())
+        fake.assertIntact("lz4")
+    }
+
+    @Test
     fun dynamicDevicePreservesMemoryLimitAndStreams() = runBlocking {
         val fake = FakeKernel()
         var limit = "536870912"

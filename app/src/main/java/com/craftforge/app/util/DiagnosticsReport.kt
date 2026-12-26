@@ -223,7 +223,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
             ),
             "Memory" to listOf(
                 "/sys/block/zram*/comp_algorithm", "/sys/block/zram*/disksize", "/sys/block/zram*/mm_stat",
-                "/sys/block/zram*/backing_dev", "/proc/swaps", "/proc/meminfo", "/sys/kernel/mm/lru_gen/enabled",
+                "/sys/block/zram*/recomp_algorithm", "/sys/block/zram*/algorithm_params",
+                "/sys/block/zram*/writeback_limit*", "/sys/block/zram*/backing_dev", "/proc/swaps", "/proc/meminfo", "/sys/kernel/mm/lru_gen/enabled",
                 "/proc/sys/vm/swappiness", "/proc/sys/vm/page-cluster", "/proc/sys/vm/vfs_cache_pressure",
                 "/proc/sys/vm/watermark_scale_factor", "/proc/sys/vm/dirty_*"
             ),

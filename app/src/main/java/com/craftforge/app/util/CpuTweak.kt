@@ -50,11 +50,13 @@ enum class CpuTweak(
     ),
     UP_RATE_LIMIT(
         prefKeys = listOf("saved_schedutil_up_rate", "saved_sched_uprate"),
-        nodes = listOf(
-            "/sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us",
-            "/sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us"
-        ),
-        policyNodes = listOf("schedutil/up_rate_limit_us", "schedutil/rate_limit_us", "walt/up_rate_limit_us")
+        nodes = listOf("/sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us"),
+        policyNodes = listOf("schedutil/up_rate_limit_us", "walt/up_rate_limit_us")
+    ),
+    SHARED_RATE_LIMIT(
+        prefKeys = listOf("saved_schedutil_shared_rate"),
+        nodes = listOf("/sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us"),
+        policyNodes = listOf("schedutil/rate_limit_us")
     ),
     DOWN_RATE_LIMIT(
         prefKeys = listOf("saved_schedutil_down_rate"),
@@ -95,7 +97,7 @@ enum class CpuTweak(
     val isThreshold: Boolean get() = this == UP_MIGRATE || this == DOWN_MIGRATE
 
     /** Існує, лише поки активний відповідний governor. */
-    val dependsOnGovernor: Boolean get() = this == UP_RATE_LIMIT || this == DOWN_RATE_LIMIT || this == INTERACTIVE_HISPEED
+    val dependsOnGovernor: Boolean get() = policyNodes.isNotEmpty() || this == INTERACTIVE_HISPEED
 
     internal fun activePaths(clusters: List<CpuCluster>, root: String = ""): List<String> {
         val active = clusters.mapNotNull { cluster ->
@@ -103,7 +105,7 @@ enum class CpuTweak(
             val candidates = if (this == INTERACTIVE_HISPEED) listOf("interactive/hispeed_freq") else policyNodes
             val matching = candidates.filter { it.substringBefore('/') == governor }
             if (matching.isEmpty()) return@mapNotNull null
-            val local = matching.map { "${cluster.policyPath}/$it" }.firstOrNull { RootManager.nodeWritable(it, true) }
+            val local = matching.map { "${cluster.policyPath}/$it" }.firstOrNull { RootManager.nodeExists(it, true) }
             local ?: matching.map { "$root/sys/devices/system/cpu/cpufreq/$it" }.firstOrNull { RootManager.nodeExists(it) }
         }
         return active.distinct()
