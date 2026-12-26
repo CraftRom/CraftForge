@@ -24,11 +24,11 @@ class SavedNodeTweaks internal constructor(private val root: String) {
 
     private data class Entry(val key: String, val name: String, val paths: List<String>, val value: String)
 
-    private var disk: DataDisk? = null
 
     private fun entries(prefs: SharedPreferences): List<Entry> {
         fun saved(key: String) = prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() }
 
+        var disk: DataDisk? = null
         val queue = QUEUE_TWEAKS.mapNotNull { (key, leaf) ->
             val value = saved(key) ?: return@mapNotNull null
             if (disk == null) disk = DataDisk.detect(root)

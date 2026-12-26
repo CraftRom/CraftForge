@@ -65,8 +65,15 @@ class ChargeLimiterTest {
         assertEquals("1", node.readText())
         capacity.writeText("75")
         val deadline = System.nanoTime() + 10_000_000_000
-        while (node.readText() != "0" && System.nanoTime() < deadline) Thread.sleep(50)
+        while (token.exists() && System.nanoTime() < deadline) Thread.sleep(50)
         assertEquals("0", node.readText())
+        assertFalse(limiter().isActive)
+        // The next pause belongs to firmware, even if the app restarts below the limit.
+        node.writeText("1")
+        val restarted = limiter()
+        assertTrue(restarted.update(72, 80))
+        assertTrue(restarted.release())
+        assertEquals("1", node.readText())
     }
 
     @Test

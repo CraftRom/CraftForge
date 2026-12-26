@@ -112,7 +112,7 @@ enum class CpuTweak(
     }
 
     fun saved(prefs: SharedPreferences): String? =
-        prefKeys.firstNotNullOfOrNull { key -> prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() } }
+        if (this == THERMAL) null else prefKeys.firstNotNullOfOrNull { key -> prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() } }
 
     fun save(editor: SharedPreferences.Editor, value: String) {
         editor.putString(prefKeys.first(), value)

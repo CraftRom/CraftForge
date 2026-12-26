@@ -221,8 +221,8 @@
     <string name="cpu_touchboost" translatable="false">TouchBoost</string>
     <string name="cpu_touchboost_subtitle">Raises the frequency briefly on touch. Smoother UI, slightly more battery use.</string>
     <string name="cpu_thermal_section">Thermal</string>
-    <string name="cpu_thermal">Thermal throttling</string>
-    <string name="cpu_thermal_subtitle">Lowers frequencies when the chip is hot. Turning it off is dangerous: the device may overheat or shut down.</string>
+    <string name="cpu_thermal">Thermal driver flag</string>
+    <string name="cpu_thermal_subtitle">Read only. Firmware manages cooling. This flag does not describe all thermal protections.</string>
     <string name="cpu_boost_0">0 (Disabled)</string>
     <string name="cpu_boost_1">1 (Strongest: everything on fast cores)</string>
     <string name="cpu_boost_2">2 (Moderate)</string>
@@ -1335,4 +1335,6 @@
     <string name="cpu_shared_rate">Frequency update interval (µs)</string>
     <string name="cpu_shared_rate_help">One schedutil interval for both increasing and decreasing CPU frequency.</string>
     <string name="zram_config_protected">Compression settings cannot be fully restored after reset. ZRAM rebuild is disabled.</string>
+    <string name="cpu_offline_protected">CraftForge keeps CPU 0 and at least two cores online. Check the online CPU list.</string>
+    <string name="storage_changed">Cannot verify the data disk. Reopen storage settings.</string>
 </resources>

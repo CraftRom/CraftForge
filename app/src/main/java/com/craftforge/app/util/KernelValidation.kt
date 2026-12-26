@@ -9,6 +9,10 @@ internal object KernelValidation {
         "tcp_ecn" to 0..2, "tcp_window_scaling" to 0..1, "disable_ipv6" to 0..1
     )
 
+    /** One shared interactive target must be valid on every active policy. */
+    fun commonFrequencies(tables: List<List<Long>>): List<Long> =
+        tables.firstOrNull().orEmpty().distinct().filter { hz -> hz > 0 && tables.all { hz in it } }
+
     fun frequencies(table: List<Long>, min: Long?, max: Long?): Boolean =
         listOfNotNull(min, max).all { it > 0 && (table.isEmpty() || it in table) } &&
             (min == null || max == null || min <= max)

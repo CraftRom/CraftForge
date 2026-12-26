@@ -27,7 +27,7 @@ object TweakPrefs {
     }
 
     /** Лишилися від старих версій і при старті не застосовуються, тож їх не рахуємо. */
-    private val OBSOLETE_KEY = Regex("core_.+|saved_mc|saved_mc_power|saved_pc|saved_power_collapse")
+    private val OBSOLETE_KEY = Regex("core_.+|saved_thermal|saved_mc|saved_mc_power|saved_pc|saved_power_collapse")
 
     fun savedCount(prefs: SharedPreferences): Int = tweakKeys(prefs).count(::isTweakKey)
 
