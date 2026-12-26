@@ -1050,6 +1050,12 @@
     <string name="battery_alert_hot_note">Від\'єднайте зарядку, закрийте вимогливі застосунки й дайте телефону охолонути.</string>
     <string name="battery_alert_channel">Сповіщення про батарею</string>
     <string name="battery_watch">Стеження за батареєю</string>
+    <string name="widget_memory_name">Доступна RAM</string>
+    <string name="widget_memory_description">Обсяг і частка доступної оперативної пам’яті</string>
+    <string name="widget_storage_name">Вільне місце</string>
+    <string name="widget_storage_description">Вільне місце в розділі даних внутрішнього накопичувача</string>
+    <string name="widget_sleep_name">Сон системи</string>
+    <string name="widget_sleep_description">Тривалість і частка системного сну з моменту запуску</string>
     <string name="widget_name">Стан телефона</string>
     <string name="widget_description">Батарея, її температура та пам\'ять</string>
     <string name="widget_battery">Батарея</string>

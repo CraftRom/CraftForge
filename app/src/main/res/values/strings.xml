@@ -1104,6 +1104,12 @@
     <string name="battery_alert_hot_note">Unplug the charger, close demanding apps and let the phone cool down.</string>
     <string name="battery_alert_channel">Battery alerts</string>
     <string name="battery_watch">Battery watch</string>
+    <string name="widget_memory_name">Available RAM</string>
+    <string name="widget_memory_description">Available memory as a share of total RAM</string>
+    <string name="widget_storage_name">Free storage</string>
+    <string name="widget_storage_description">Free space on the internal data partition</string>
+    <string name="widget_sleep_name">System sleep</string>
+    <string name="widget_sleep_description">Time in system sleep as a share of time since boot</string>
     <string name="widget_name">Phone status</string>
     <string name="widget_description">Battery, its temperature and memory</string>
     <string name="widget_battery">Battery</string>

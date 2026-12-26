@@ -304,6 +304,42 @@
         </receiver>
 
         <receiver
+            android:name=".widget.MemoryWidget"
+            android:exported="false"
+            android:label="@string/widget_memory_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_memory" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.StorageWidget"
+            android:exported="false"
+            android:label="@string/widget_storage_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_storage" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SleepWidget"
+            android:exported="false"
+            android:label="@string/widget_sleep_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_sleep" />
+        </receiver>
+
+        <receiver
             android:name=".update.InstallReceiver"
             android:exported="false" />
 
