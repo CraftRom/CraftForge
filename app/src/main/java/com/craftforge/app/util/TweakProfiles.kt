@@ -62,8 +62,10 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, i
 
     /** Обмежує продуктивні ядра та GPU. Енергоощадний кластер не чіпаємо: на ньому тримається плавність. */
     suspend fun createEconomy(): Map<String, String>? {
-        val clusters = CpuTopology.detectCpuClusters().associate { it.id to CpuTopology.readClusterAvailableFreqsKHz(it) }
-        val tweaks = economyLimits(clusters).toMutableMap()
+        val detected = CpuTopology.detectCpuClusters()
+        val clusters = detected.associate { it.id to CpuTopology.readClusterAvailableFreqsKHz(it) }
+        val ranks = detected.map { it.id }.zip(CpuTopology.clusterSpeeds(detected)).toMap()
+        val tweaks = economyLimits(clusters, ranks).toMutableMap()
         GpuController.default.read()?.let { gpu -> economyCap(gpu.frequencies)?.let { tweaks[GpuController.KEY_MAX] = it.toString() } }
         if (tweaks.isEmpty()) return null
         prefs.edit { putString(KEY_ECONOMY, JSONObject(tweaks.toMap()).toString()) }
@@ -144,8 +146,11 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, i
         fun open(context: Context): TweakProfiles =
             TweakProfiles(context.getSharedPreferences("TweakProfiles", Context.MODE_PRIVATE))
 
-        fun economyLimits(clusters: Map<Int, List<Long>>): Map<String, String> {
-            val tops = clusters.mapValues { (_, frequencies) -> frequencies.maxOrNull() ?: 0L }.filterValues { it > 0L }
+        fun economyLimits(
+            clusters: Map<Int, List<Long>>,
+            tops: Map<Int, Long> = clusters.mapValues { (_, frequencies) -> frequencies.maxOrNull() ?: 0L }
+        ): Map<String, String> {
+            if (tops.keys != clusters.keys || tops.values.any { it <= 0 }) return emptyMap()
             val lowest = tops.values.minOrNull() ?: return emptyMap()
             val allEqual = tops.values.all { it == lowest }
             return tops.filterValues { allEqual || it > lowest }.keys.mapNotNull { id ->

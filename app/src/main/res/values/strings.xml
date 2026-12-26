@@ -1292,4 +1292,5 @@
     <string name="hw_wifi_frequency">Connection frequency</string>
     <string name="hw_wifi_rssi">Signal strength (RSSI)</string>
     <string name="hw_channel">Firmware channel or hardware region</string>
+    <string name="advice_stale">Skipped %1$s because device settings changed. Check the refreshed recommendations.</string>
 </resources>

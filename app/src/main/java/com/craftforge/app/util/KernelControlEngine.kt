@@ -207,7 +207,18 @@ object KernelControlEngine {
     }
 
     suspend fun setAllClustersGovernor(clusters: List<CpuCluster>, gov: String): List<WriteResult> = coroutineScope {
-        val results = undoIfFailed(clusters.filter { it.govPath != null }.map { cluster -> async { setClusterGovernor(cluster, gov) } }.awaitAll())
+        // Спочатку перевіряємо всі кластери, щоб вимкнений кластер не призвів до часткового успіху.
+        val unsupported = withContext(Dispatchers.IO) {
+            clusters.firstOrNull { cluster ->
+                val path = cluster.govPath
+                path == null || gov !in readClusterAvailableGovernors(cluster) ||
+                    !RootManager.nodeWritable(path, forceRefresh = true) || RootManager.readNode(path, forceRefresh = true) == null
+            }
+        }
+        if (clusters.isEmpty() || unsupported != null) {
+            return@coroutineScope listOf(WriteResult(false, "cluster.gov", unsupported?.govPath, gov, null, null, null, "governor_unavailable"))
+        }
+        val results = undoIfFailed(clusters.map { cluster -> async { setClusterGovernor(cluster, gov) } }.awaitAll())
         if (results.any { !it.ok }) {
             clusters.forEach(CpuTopology::invalidate)
             invalidateGovernorTunables()
@@ -218,10 +229,13 @@ object KernelControlEngine {
     suspend fun setClusterFreqSafe(
         cluster: CpuCluster, prefs: SharedPreferences, newMinKHz: Long? = null, newMaxKHz: Long? = null
     ): List<WriteResult> = withContext(Dispatchers.IO) {
-        cluster.minFreqPath?.let { RootManager.invalidateNodeCache(it) }
-        cluster.maxFreqPath?.let { RootManager.invalidateNodeCache(it) }
-        val currentMin = readClusterMinFreqKHz(cluster)
-        val currentMax = readClusterMaxFreqKHz(cluster)
+        if (newMinKHz == null && newMaxKHz == null) return@withContext emptyList()
+        fun unavailable(path: String?) = listOf(WriteResult(false, "cluster.freq", path, "", null, null, null, "node_unreadable"))
+        val minPath = cluster.minFreqPath ?: return@withContext unavailable(null)
+        val maxPath = cluster.maxFreqPath ?: return@withContext unavailable(null)
+        fun current(path: String) = RootManager.readNode(path, forceRefresh = true)?.toLongOrNull()?.takeIf { it > 0 }
+        val currentMin = current(minPath) ?: return@withContext unavailable(minPath)
+        val currentMax = current(maxPath) ?: return@withContext unavailable(maxPath)
         val table = readClusterAvailableFreqsKHz(cluster)
         val (savedMin, savedMax) = savedLimits(prefs, cluster)
         val writes = FrequencyLimits.plan(
@@ -232,31 +246,22 @@ object KernelControlEngine {
             ownMin = savedMin ?: table.minOrNull() ?: currentMin,
             ownMax = savedMax ?: table.maxOrNull() ?: currentMax
         )
-        val results = writes.map { writeClusterFreq(cluster, it) }
+        val results = RootManager.writeFrequencyPlan(writes, minPath, maxPath, table, currentMin, currentMax)
         CpuTopology.invalidate(cluster)
-        results
-    }
-
-    private suspend fun writeClusterFreq(cluster: CpuCluster, write: FreqWrite): WriteResult {
-        val key = if (write.isMax) "cluster.maxfreq" else "cluster.minfreq"
-        val value = write.value.toString()
-        val minPath = cluster.minFreqPath
-        val maxPath = cluster.maxFreqPath
-        if (minPath == null || maxPath == null) return WriteResult(false, key, null, value, null, null, null, "node_missing")
-        val path = if (write.isMax) maxPath else minPath
-        val before = read(path)
-        val result = RootManager.writeFrequency(write, minPath, maxPath, readClusterAvailableFreqsKHz(cluster))
-        return WriteResult(
-            ok = result.ok,
-            key = key,
-            path = path,
-            value = value,
-            before = before,
-            after = result.out,
-            method = "root_write",
-            reason = if (result.ok) null else result.err,
-            limited = result.limited
-        )
+        results.mapIndexed { index, result ->
+            val write = writes[index]
+            WriteResult(
+                ok = result.ok,
+                key = if (write.isMax) "cluster.maxfreq" else "cluster.minfreq",
+                path = if (write.isMax) maxPath else minPath,
+                value = write.value.toString(),
+                before = (if (write.isMax) currentMax else currentMin).toString(),
+                after = result.out,
+                method = "root_write",
+                reason = if (result.ok) null else result.err,
+                limited = result.limited
+            )
+        }
     }
 
     /** Вузли, у які треба записати твік: один спільний або по одному на кожен кластер. */

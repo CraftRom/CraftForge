@@ -180,4 +180,29 @@ class RootManagerTest {
         assertEquals("0", boost.readText())
         assertEquals(listOf("0", "3", "0"), log.readLines().filterNot { it.startsWith("__") })
     }
+
+    @Test
+    fun `rejected second frequency restores the first and reports failure`() {
+        val min = node("1200")
+        val max = node("1800")
+        // Імітуємо відмову драйвера без stderr зі збереженням старої межі.
+        RootManager.resetForTests(listOf(fakeSu("printf() { if [ \"\$2\" = 900 ]; then builtin printf 1800; return 1; fi; builtin printf \"\$@\"; }; export -f printf")))
+        val writes = FrequencyLimits.plan(1200, 1800, 300, 900)
+        val results = RootManager.writeFrequencyPlan(writes, min.path, max.path, listOf(300, 900, 1200, 1800), 1200, 1800)
+        assertFalse(results.last().ok)
+        assertEquals("1200", min.readText())
+        assertEquals("1800", max.readText())
+    }
+
+    @Test
+    fun `a failed first frequency cannot be mistaken for a thermal cap`() {
+        val min = node("300")
+        val max = node("900")
+        RootManager.resetForTests(listOf(fakeSu("printf() { if [ \"\$2\" = 1800 ]; then builtin printf 900; return 1; fi; builtin printf \"\$@\"; }; export -f printf")))
+        val results = RootManager.writeFrequencyPlan(FrequencyLimits.plan(300, 900, 1200, 1800),
+            min.path, max.path, listOf(300, 900, 1200, 1800), 300, 900)
+        assertFalse(results.single().ok)
+        assertEquals("300", min.readText())
+        assertEquals("900", max.readText())
+    }
 }

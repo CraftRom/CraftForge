@@ -29,7 +29,13 @@ data class Recommendation(val advice: Advice, val current: String, val value: St
  * Порівнює налаштування телефона з типовими для Android і радить лише там, де різниця шкодить.
  * Усе, що лежить у розумних межах, вважаємо вибором користувача чи виробника й не чіпаємо.
  */
-class Recommendations internal constructor(private val root: String) {
+class Recommendations internal constructor(
+    private val root: String,
+    private val coreOptions: suspend () -> List<String> = {
+        val clusters = CpuTopology.detectCpuClusters()
+        coreSets(clusters.map { cluster -> cluster.cores.map { it.id } }, CpuTopology.clusterSpeeds(clusters))
+    }
+) {
 
     private fun nodesOf(advice: Advice): List<String> =
         (if (advice == Advice.SCHED_BOOST) CpuTweak.SCHED_BOOST.nodes else SavedNodeTweaks.nodesOf(advice.key)).map { root + it }
@@ -37,26 +43,45 @@ class Recommendations internal constructor(private val root: String) {
     private fun nodeOf(advice: Advice): String? = nodesOf(advice).firstOrNull { RootManager.nodeWritable(it) }
 
     suspend fun find(prefs: SharedPreferences): List<Recommendation> = withContext(Dispatchers.IO) {
-        val clusters = CpuTopology.detectCpuClusters()
-        val cores = coreSets(clusters.map { cluster -> cluster.cores.map { it.id } }, CpuTopology.clusterSpeeds(clusters))
-        find(prefs, cores)
+        find(prefs, coreOptions())
     }
 
-    /** @param cores набори ядер від найощаднішого кластера до всіх. */
-    internal fun find(prefs: SharedPreferences, cores: List<String>): List<Recommendation> {
-        val hasZram = "zram" in RootManager.readNode("$root/proc/swaps", forceRefresh = true).orEmpty()
-        return Advice.entries.mapNotNull { advice ->
-            val node = nodeOf(advice) ?: return@mapNotNull null
-            // Прискорення система вмикає й сама на мить, тож радимо прибрати лише те, що тримаємо ми.
-            val current = if (advice == Advice.SCHED_BOOST) CpuTweak.SCHED_BOOST.saved(prefs) else RootManager.readNode(node, forceRefresh = true)?.trim()
-            if (current.isNullOrEmpty()) return@mapNotNull null
-            better(advice, current, cores, hasZram)?.let { Recommendation(advice, current, it) }
+    private fun onlyZram(): Boolean {
+        val swaps = RootManager.readNode("$root/proc/swaps", forceRefresh = true) ?: return false
+        val rows = swaps.lineSequence().drop(1).filter { it.isNotBlank() }.toList()
+        return rows.isNotEmpty() && rows.all { row ->
+            val fields = NodeValues.options(row)
+            fields.size >= 5 && fields[1] == "partition" && fields[0].matches(ZRAM_DEVICE) &&
+                (fields[2].toLongOrNull() ?: 0) > 0
         }
     }
 
-    /** Записує пораду й зберігає її лише тоді, коли ядро її прийняло. Викликати через TweakTrial.guarded. */
+    private fun check(prefs: SharedPreferences, advice: Advice, node: String, cores: List<String>): Recommendation? {
+        val actual = RootManager.readNode(node, forceRefresh = true)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val current = if (advice == Advice.SCHED_BOOST) CpuTweak.SCHED_BOOST.saved(prefs) ?: return null else actual
+        val target = better(advice, current, cores, advice == Advice.PAGE_CLUSTER && onlyZram()) ?: return null
+        if (advice == Advice.BACKGROUND_CORES || advice == Advice.SYSTEM_CORES) {
+            val online = RootManager.readNode("$root/sys/devices/system/cpu/online", forceRefresh = true)
+            val active = NodeValues.parseCpuList(online ?: return null)
+            if (NodeValues.parseCpuList(target).count { it in active } < 2) return null
+        }
+        return Recommendation(advice, current, target)
+    }
+
+    internal fun find(prefs: SharedPreferences, cores: List<String>): List<Recommendation> =
+        Advice.entries.mapNotNull { advice -> nodeOf(advice)?.let { check(prefs, advice, it, cores) } }
+
+    /** Після відкриття екрана умови могли змінитися. Перевіряємо ще раз усередині черги записів. */
     suspend fun apply(prefs: SharedPreferences, item: Recommendation): RootManager.CmdResult = withContext(Dispatchers.IO) {
-        val node = nodeOf(item.advice) ?: return@withContext RootManager.CmdResult(-1, "", "node_missing")
+        val node = nodesOf(item.advice).firstOrNull { RootManager.nodeWritable(it, forceRefresh = true) }
+            ?: return@withContext RootManager.CmdResult(-1, "", "node_missing")
+        val cores = when (item.advice) {
+            Advice.BACKGROUND_CORES, Advice.SYSTEM_CORES -> coreOptions()
+            else -> emptyList()
+        }
+        if (check(prefs, item.advice, node, cores) != item) {
+            return@withContext RootManager.CmdResult(-1, "", STALE, used = node)
+        }
         RootManager.writeNode(node, item.value).also { result ->
             if (!result.ok) return@also
             prefs.edit {
@@ -67,6 +92,8 @@ class Recommendations internal constructor(private val root: String) {
     }
 
     companion object {
+        const val STALE = "recommendation_changed"
+        private val ZRAM_DEVICE = Regex("/dev/(block/)?zram[0-9]+")
         val default = Recommendations(root = "")
 
         /** @return значення, яке варто поставити, або null, якщо змінювати нічого не треба. */

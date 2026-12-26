@@ -40,12 +40,12 @@
 - **Before and After**: A 15 second test of the CPU, memory, storage and wake-up delay. Differences within the measurement error are not presented as gains.
 - **Battery History**: Charge level for up to 7 days and the drain of each profile with the screen on and off. Recorded by its own service, without root. Stored only on the phone.
 - **Charge Limit** (root): Stops charging at the chosen level where the kernel allows it. If the app is closed while charging is off, a separate guard process switches it back on.
-- **Recommended Settings** (root): Finds kernel values on this phone that are far from the usual Android ones, explains the harm and fixes them one by one or all at once.
+- **Recommended Settings** (root): Checks the current kernel settings again before applying each recommendation. Background CPU suggestions require a distinct lower-performance tier with at least two online cores. The swap read-ahead suggestion requires all active swap devices to be ZRAM.
 - **Task Groups** (root): Processor share (uclamp) and cores (cpuset) for the visible app and the background.
 - **Battery Use by Apps**: What each app has drained since the last full charge, as calculated by Android, and a reversible ban on its background work. Needs Shizuku or root; apps the phone needs are locked.
 - **Refresh Rate for Apps**: Its own screen refresh rate for each chosen app through Shizuku or root, with a check of whether the firmware obeys. Some HyperOS versions may ignore it.
 - **Restarts and Kernel Log**: Why the phone restarted, recent system failures (Shizuku or root) and the kernel log (root).
-- **Verified Writes**: Every change is read back from the kernel. Rejected values are reverted in the UI and never saved for boot.
+- **Verified Writes**: Every change is read back from the kernel. For paired CPU and GPU frequency limits, CraftForge stops on the first error and attempts to restore previous limits in reverse order. A rollback can fail if the driver stops responding or another service changes the limits.
 
 ## ⚠️ Disclaimer
 
