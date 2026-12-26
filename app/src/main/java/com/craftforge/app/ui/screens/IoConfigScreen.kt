@@ -221,7 +221,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 nrRequestsPaths = nrReqProbe?.first.orEmpty()
                 currentNrRequests = displayForRaw(nrReqProbe?.second, nrRequestsLevels)
 
-                val zramCompProbe = probeNode("/sys/block/zram0/comp_algorithm")
+                val zramCompProbe = ZramManager.sysPath()?.let { probeNode("$it/comp_algorithm") }
                 zramCompPath = zramCompProbe?.first
                 if (zramCompProbe != null) {
                     val raw = zramCompProbe.second
@@ -404,7 +404,12 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
                                     else -> R.string.zram_toast_failure
                                 }
-                                withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, text, Toast.LENGTH_SHORT).show() }
+                                withContext(Dispatchers.Main) {
+                                    val message = if (text == R.string.zram_toast_failure) {
+                                        resources.getString(text) + " " + context.kernelFailure(result.err)
+                                    } else resources.getString(text)
+                                    Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
+                                }
                             } }
                         }
                     }
@@ -459,6 +464,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 }
             }
 
+            if (isRooted) ExtraControls("Io", styles)
             val showAdvVmSection = mglruPath != null || watermarkPath != null || !isRooted
             if (showAdvVmSection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.io_section_adv_vm)) {

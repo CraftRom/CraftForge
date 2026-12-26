@@ -5,7 +5,7 @@ import com.craftforge.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class Support { AVAILABLE, READ_ONLY, MISSING }
+enum class Support { AVAILABLE, READ_ONLY, MISSING, UNVERIFIED }
 
 /** @param node вузол, за яким це визначено; у відсутнього твіка — null. */
 data class Feature(@param:StringRes val title: Int, val support: Support, val node: String?, val needsGovernor: Boolean = false)
@@ -32,6 +32,7 @@ class FeatureSupport internal constructor(private val root: String) {
     private suspend fun cpu(): FeatureGroup {
         val clusters = CpuTopology.detectCpuClusters()
         val tweaks = CPU_TITLES.map { (tweak, title) ->
+            if (tweak.dependsOnGovernor) return@map feature(title, tweak.activePaths(clusters, root), needsGovernor = true)
             val perPolicy = clusters.flatMap { cluster -> tweak.policyNodes.map { "${cluster.policyPath}/$it" } }
             feature(title, perPolicy + tweak.nodes.map { root + it }, needsGovernor = tweak.dependsOnGovernor)
         }
@@ -41,11 +42,24 @@ class FeatureSupport internal constructor(private val root: String) {
                 feature(R.string.cpu_governor, clusters.map { it.govPath }),
                 feature(R.string.common_max_frequency, clusters.map { it.maxFreqPath }),
                 feature(R.string.support_core_switch, clusters.flatMap { it.cores }.map { it.onlinePath })
-            ) + tweaks
+            ) + tweaks + extra("Cpu")
         )
     }
 
-    private fun tasks() = FeatureGroup(R.string.tasks_title, TASK_TITLES.map { (key, title) -> saved(key, title) })
+    private fun extra(group: String) = kernelOptions.filter { it.group == group }.map { option ->
+        val paths = option.paths(root)
+        val path = paths.firstOrNull { RootManager.nodeExists(it) } ?: return@map feature(option.title, paths)
+        val raw = RootManager.readNode(path)
+        val status = when {
+            option.readOnly -> if (raw?.let(::compressionSummary) != null) Support.AVAILABLE else Support.UNVERIFIED
+            !RootManager.nodeWritable(path) -> Support.READ_ONLY
+            raw == null || option.choicesFor(path).isEmpty() -> Support.UNVERIFIED
+            else -> Support.AVAILABLE
+        }
+        Feature(option.title, status, shown(path))
+    }
+
+    private fun tasks() = FeatureGroup(R.string.tasks_title, TASK_TITLES.map { (key, title) -> saved(key, title) } + extra("Tasks"))
 
     private fun gpu(): FeatureGroup {
         val device = GpuController(root).detect()
@@ -74,12 +88,12 @@ class FeatureSupport internal constructor(private val root: String) {
                 queue(R.string.io_queue_depth_title, "nr_requests"),
                 queue(R.string.io_add_random_title, "add_random"),
                 queue(R.string.io_iostats_title, "iostats"),
-                feature(R.string.io_zram_title, root + ZramManager.COMP_PATH)
-            ) + STORAGE_TITLES.map { (key, title) -> saved(key, title) }
+                feature(R.string.io_zram_title, ZramManager.sysPath(root)?.let { "$it/comp_algorithm" })
+            ) + STORAGE_TITLES.map { (key, title) -> saved(key, title) } + extra("Io")
         )
     }
 
-    private fun network() = FeatureGroup(R.string.tweaks_net_config, NETWORK_TITLES.map { (key, title) -> saved(key, title) })
+    private fun network() = FeatureGroup(R.string.tweaks_net_config, NETWORK_TITLES.map { (key, title) -> saved(key, title) } + extra("Net"))
 
     private fun saved(key: String, @StringRes title: Int) = feature(title, SavedNodeTweaks.nodesOf(key).map { root + it })
 
@@ -93,6 +107,7 @@ class FeatureSupport internal constructor(private val root: String) {
             CpuTweak.INIT_TASK_UTIL to R.string.cpu_init_util,
             CpuTweak.AUTOGROUP to R.string.cpu_autogroup,
             CpuTweak.CAPACITY_MARGIN to R.string.cpu_capacity_margin,
+            CpuTweak.DOWN_RATE_LIMIT to R.string.probe_down_rate,
             CpuTweak.UP_RATE_LIMIT to R.string.cpu_schedutil_rate,
             CpuTweak.INTERACTIVE_HISPEED to R.string.cpu_hispeed,
             CpuTweak.TOUCH_BOOST to R.string.cpu_touchboost,

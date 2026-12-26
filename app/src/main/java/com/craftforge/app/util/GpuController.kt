@@ -198,10 +198,14 @@ class GpuController internal constructor(private val root: String) {
     ): List<RootManager.CmdResult> =
         withContext(Dispatchers.IO) {
             if (newMin == null && newMax == null) return@withContext emptyList()
+            if (device.limitIsIndex && newMin != null) return@withContext listOf(RootManager.CmdResult(-1, "", "minimum_unsupported"))
             if (device.limitIsIndex) return@withContext listOfNotNull(newMax?.let { setMaxByIndex(device, it) })
             fun unavailable(path: String?) = listOf(RootManager.CmdResult(-1, "", "node_unreadable", used = path))
             val minPath = device.minPath ?: return@withContext unavailable(null)
             val table = frequencyTable(device)
+            if (!KernelValidation.frequencies(table, newMin, newMax)) {
+                return@withContext listOf(RootManager.CmdResult(-1, "", "unknown_frequency", used = device.maxPath))
+            }
             // devfreq допускає 0 як відсутність обмеження. Помилка читання — інший стан.
             val currentMin = readLong(minPath) ?: return@withContext unavailable(minPath)
             val currentMax = readLong(device.maxPath) ?: return@withContext unavailable(device.maxPath)
@@ -242,15 +246,36 @@ class GpuController internal constructor(private val root: String) {
     }
 
     /** Повертає результати лише тих записів, для яких є збережене значення. */
-    suspend fun applySaved(prefs: SharedPreferences): List<RootManager.CmdResult> = withContext(Dispatchers.IO) {
+    suspend fun applySaved(
+        prefs: SharedPreferences, onRejected: (String) -> Unit = {}
+    ): List<RootManager.CmdResult> = withContext(Dispatchers.IO) {
         if (KEYS.none(prefs::contains)) return@withContext emptyList()
         // Вибір є, а GPU не знайдено: мовчати не можна, інакше служба звітувала б про повний успіх.
         val state = read() ?: return@withContext listOf(RootManager.CmdResult(-1, "", "node_missing", used = "gpu"))
         val saved = saved(prefs, state)
         buildList {
-            saved.governor?.let { add(RootManager.writeNode(state.device.governorPath!!, it)) }
-            addAll(setFrequencies(state.device, newMin = saved.min, newMax = saved.max))
-            saved.nodes.forEach { (path, value) -> add(RootManager.writeNode(path, value)) }
+            saved.governor?.let {
+                val path = state.device.governorPath!!
+                val result = if (it in state.governors) RootManager.writeNode(path, it)
+                    else RootManager.CmdResult(-1, "", "governor_unavailable", used = path)
+                add(result)
+                if (!result.ok) onRejected(KEY_GOVERNOR)
+            }
+            val plan = setFrequencies(state.device, newMin = saved.min, newMax = saved.max)
+            addAll(plan)
+            if (plan.any { !it.ok }) {
+                onRejected(KEY_MIN)
+                onRejected(KEY_MAX)
+            }
+            saved.nodes.forEach { (path, value) ->
+                val result = RootManager.writeNode(path, value)
+                add(result)
+                if (!result.ok) onRejected(when (path) {
+                    state.device.adrenoBoostPath -> KEY_BOOST
+                    state.device.adrenoIdlerPath -> KEY_IDLER
+                    else -> KEY_IDLE_TIMER
+                })
+            }
         }
     }
 
@@ -302,7 +327,7 @@ class GpuController internal constructor(private val root: String) {
             if (isOppTable) {
                 MediaTekOpp.parse(raw).values.toList()
             } else {
-                NodeValues.options(raw).mapNotNull { it.toLongOrNull() }
+                NodeValues.options(raw).mapNotNull { it.toLongOrNull()?.takeIf { hz -> hz > 0 } }
             }
     }
 }

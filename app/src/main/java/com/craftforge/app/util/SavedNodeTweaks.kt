@@ -6,16 +6,23 @@ import android.content.SharedPreferences
 class SavedNodeTweaks internal constructor(private val root: String) {
 
     /** Один результат на кожен збережений твік, щоб служба чесно показала, що не застосувалося. */
-    fun apply(prefs: SharedPreferences): List<RootManager.CmdResult> {
-        return entries(prefs).map { writeToNodes(it.name, it.paths, it.value) }
+    fun apply(prefs: SharedPreferences, onRejected: (String) -> Unit = {}): List<RootManager.CmdResult> {
+        return entries(prefs).map {
+            val result = writeToNodes(it.name, it.paths, it.value)
+            if (!result.ok && result.err != "node_missing") onRejected(it.key)
+            result
+        }
     }
 
     /** Вузли, за якими стежить служба. */
     fun targets(prefs: SharedPreferences): List<NodeTarget> = entries(prefs).flatMap { entry ->
-        entry.paths.map { NodeTarget(TweakGroup.NODES, it, entry.value) }
+        entry.paths.mapNotNull { path ->
+            val value = if ("cpu.uclamp." in path) KernelValidation.target(path, entry.value) else entry.value
+            value?.let { NodeTarget(TweakGroup.NODES, path, it) }
+        }
     }
 
-    private data class Entry(val name: String, val paths: List<String>, val value: String)
+    private data class Entry(val key: String, val name: String, val paths: List<String>, val value: String)
 
     private var disk: DataDisk? = null
 
@@ -25,16 +32,27 @@ class SavedNodeTweaks internal constructor(private val root: String) {
         val queue = QUEUE_TWEAKS.mapNotNull { (key, leaf) ->
             val value = saved(key) ?: return@mapNotNull null
             if (disk == null) disk = DataDisk.detect(root)
-            Entry(leaf, disk?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/queue/$leaf" }, value)
+            Entry(key, leaf, disk?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/queue/$leaf" }, value)
         }
         val nodes = NODE_TWEAKS.mapNotNull { (key, paths) ->
-            saved(key)?.let { Entry(paths.first(), paths.map { path -> root + path }, it) }
+            saved(key)?.let { Entry(key, paths.first(), paths.map { path -> root + path }, it) }
         }
-        return queue + nodes
+        val extra = kernelOptions.filterNot { it.readOnly }.mapNotNull { option ->
+            saved(option.key)?.let { Entry(option.key, option.path, option.paths(root), it) }
+        }
+        val ratio = nodes.find { it.name.endsWith("/dirty_ratio") }?.value?.toIntOrNull()
+        val background = nodes.find { it.name.endsWith("/dirty_background_ratio") }
+        val ordered = if (ratio != null && background != null &&
+            (RootManager.readNode(background.paths.first(), true)?.toIntOrNull() ?: 0) >= ratio
+        ) nodes.sortedBy { it != background } else nodes
+        return queue + ordered + extra
     }
 
     private fun writeToNodes(name: String, paths: List<String>, value: String): RootManager.CmdResult {
-        val existing = paths.filter { RootManager.nodeExists(it) }
+        val found = paths.filter { RootManager.nodeExists(it) }
+        val existing = if (name.startsWith("/dev/cpuset/")) {
+            listOfNotNull(found.firstOrNull { RootManager.nodeWritable(it, true) } ?: found.firstOrNull())
+        } else found
         if (existing.isEmpty()) return failure(name, "node_missing")
         val results = RootManager.writeGroup(existing.map { it to value })
         return results.firstOrNull { !it.ok } ?: results.first()
@@ -70,9 +88,9 @@ class SavedNodeTweaks internal constructor(private val root: String) {
             "saved_uclamp_top_min" to listOf("/dev/cpuctl/top-app/cpu.uclamp.min"),
             "saved_uclamp_fg_min" to listOf("/dev/cpuctl/foreground/cpu.uclamp.min"),
             "saved_uclamp_bg_max" to listOf("/dev/cpuctl/background/cpu.uclamp.max"),
-            "saved_cpuset_fg" to listOf("/dev/cpuset/foreground/cpus"),
-            "saved_cpuset_bg" to listOf("/dev/cpuset/background/cpus"),
-            "saved_cpuset_sysbg" to listOf("/dev/cpuset/system-background/cpus"),
+            "saved_cpuset_fg" to listOf("/dev/cpuset/foreground/cpus", "/dev/cpuset/foreground/cpuset.cpus"),
+            "saved_cpuset_bg" to listOf("/dev/cpuset/background/cpus", "/dev/cpuset/background/cpuset.cpus"),
+            "saved_cpuset_sysbg" to listOf("/dev/cpuset/system-background/cpus", "/dev/cpuset/system-background/cpuset.cpus"),
             "saved_tcp" to listOf("/proc/sys/net/ipv4/tcp_congestion_control"),
             "saved_tcp_fastopen" to listOf("/proc/sys/net/ipv4/tcp_fastopen"),
             "saved_tcp_ecn" to listOf("/proc/sys/net/ipv4/tcp_ecn"),

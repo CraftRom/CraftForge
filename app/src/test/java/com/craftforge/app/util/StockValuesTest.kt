@@ -37,6 +37,16 @@ class StockValuesTest {
         RootManager.resetForTests(emptyList())
     }
 
+    @Test
+    fun boundsAreRestoredWithoutCrossing() {
+        val min = node("scaling_min_freq", "900").path
+        val max = node("scaling_max_freq", "1200").path
+        val up = listOf(min to "1500", max to "2000")
+        val down = listOf(max to "600", min to "300")
+        assertEquals(up.reversed(), orderedRestore(up))
+        assertEquals(down.reversed(), orderedRestore(down))
+    }
+
     private fun node(name: String, value: String) = File(tmp.root, name).apply { writeText(value) }
     private fun StockValues.restoreNow() = runBlocking { restore() }
 

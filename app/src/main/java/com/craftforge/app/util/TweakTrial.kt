@@ -235,7 +235,7 @@ class TweakTrial internal constructor(
     private fun startWatchdog(log: Journal, delayMs: Long) {
         // Без файлу (диск заповнено) лишається відлік у самому застосунку.
         if (runCatching { token.writeText(log.id) }.isFailure) return
-        val writes = log.nodes.toList().asReversed().joinToString("\n") { (path, value) ->
+        val writes = orderedRestore(log.nodes.toList().asReversed()).joinToString("\n") { (path, value) ->
             val node = RootManager.shellQuote(path)
             "[ -e $node ] && { ${RootManager.writeCommand(path, value)}; }"
         }
@@ -244,7 +244,8 @@ class TweakTrial internal constructor(
             [ "${'$'}(cat ${RootManager.shellQuote(token.path)})" = ${log.id} ] || exit 0
             for pass in 1 2; do
             """.trimIndent() + "\n$writes\ndone"
-        RootManager.execDetached(script, root = root)
+        val result = RootManager.execDetached(script, root = root)
+        if (!result.ok) Log.w(TAG, "Trial watchdog unavailable: ${result.err.take(256)}")
     }
 
     private fun save(log: Journal) {
@@ -285,7 +286,8 @@ class TweakTrial internal constructor(
         private val RISKY = listOf(
             "/sys/devices/system/cpu/", "/proc/sys/kernel/", "/proc/sys/walt/", "/sys/module/",
             "/sys/class/kgsl/", "/sys/class/devfreq/", "/sys/class/misc/mali0/", "/sys/kernel/gpu/", "/sys/kernel/ged/",
-            "/dev/cpuset/", "/dev/cpuctl/"
+            "/dev/cpuset/", "/dev/cpuctl/", "/proc/sys/vm/min_free_kbytes", "/proc/sys/vm/extra_free_kbytes",
+            "/sys/kernel/mm/lru_gen/min_ttl_ms", "/sys/block/zram"
         )
 
         @Volatile

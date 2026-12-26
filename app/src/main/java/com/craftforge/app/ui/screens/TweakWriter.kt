@@ -98,7 +98,7 @@ class TweakWriter(
                 onSuccess()
             } else {
                 onFailure()
-                val reason = failed?.err.orEmpty().ifBlank { context.getString(R.string.common_unknown) }
+                val reason = context.kernelFailure(failed?.err.orEmpty())
                 Toast.makeText(context, context.getString(R.string.tweak_apply_failed, label, reason), Toast.LENGTH_LONG).show()
             }
         }
@@ -111,4 +111,25 @@ fun rememberTweakWriter(): TweakWriter {
     return remember(context) {
         TweakWriter(context.applicationContext, tweakScope, TweakPrefs.open(context))
     }
+}
+
+internal fun Context.kernelFailure(reason: String): String {
+    val error = reason.lowercase()
+    val id = when {
+        error.startsWith("swap_recovery_failed") -> R.string.probe_swap_recovery_failed
+        error.startsWith("rollback_failed") || "rollback:" in error -> R.string.probe_restore_failed
+        error == "guard_unavailable" -> R.string.probe_guard_unavailable
+        error == "timeout" || error == "swapoff_timeout" -> R.string.probe_timeout
+        error == "algorithm_not_supported" -> R.string.probe_invalid_node
+        error in setOf("no_unique_active_zram", "zram_device_changed", "zram_device_missing") -> R.string.probe_swap_unavailable
+        error == "no_su" || error == "shell_dead" || "shell_closed" in error -> R.string.probe_lost_root
+        "enoent" in error || "no such file" in error || "node_missing" in error || "node_unreadable" in error -> R.string.probe_lost_node
+        listOf("eacces", "erofs", "permission denied", "read-only", "operation not permitted").any { it in error } -> R.string.probe_locked_node
+        "ebusy" in error || "busy" in error -> R.string.probe_busy_node
+        "einval" in error || "invalid argument" in error || "unknown_frequency" in error -> R.string.probe_invalid_node
+        "readback_mismatch" in error -> R.string.probe_failed_verify
+        error.isBlank() -> R.string.common_unknown
+        else -> return reason.take(256)
+    }
+    return getString(id)
 }

@@ -13,13 +13,13 @@
 
 ## ✨ Features
 
-- **Smart Probing Engine**: Dynamically detects supported kernel features (EAS, MGLRU, Adreno Idler) without hardcoding paths, making it universally compatible across different kernels (v4.9 to v6.1+).
+- **Smart Probing Engine**: Checks kernel controls on the phone. Device Support distinguishes missing, read-only and unverifiable controls. Availability varies by driver, firmware and root permissions. See the [kernel audit and device checks](docs/KERNEL_AUDIT.md).
 - **CPU Engineering**: Deep control over CPU Governors, Frequencies, Energy Aware Scheduling (EAS), and Governor Tunables.
 - **GPU Tuning**: Governor and frequency limits for Qualcomm Adreno (KGSL), Google Tensor, Samsung Exynos, MediaTek (upper limit only) and other GPUs exposed through devfreq, plus Adreno Boost and Adreno Idler where the kernel supports them.
 - **Tweak Keeper**: While the screen is on, the background service checks saved tweaks once a minute and restores the ones the system has changed, giving up after three attempts.
-- **Advanced Memory & I/O**: Manage ZRAM algorithms, Swappiness, Multi-Gen LRU (MGLRU), Dirty Cache Ratios, and Storage I/O Queues (supports both UFS and eMMC).
+- **Advanced Memory & I/O**: View ZRAM compression and RAM usage, adjust the memory limit and switch algorithms on a single active ZRAM swap device. Tune swappiness, reclaim reserves, MGLRU, dirty ratios and UFS or eMMC queue settings where supported.
 - **Profiles**: Save sets of tweaks, switch between them from the app or a Quick Settings tile, and export or import them as files. *Stock* returns the original values without a reboot, *Economy* limits the performance cores and the GPU.
-- **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, and IPv6 settings.
+- **Network Optimization**: Fine-tune TCP Congestion Algorithms (BBR, Westwood), TCP Fast Open, ECN, socket buffer ceilings and IPv6 settings.
 - **Hidden Settings**: Opens stock Android (12–17) screens and, on Xiaomi firmware only, MIUI / HyperOS screens that the system menus do not show. Each screen is looked up on the device itself and listed as *No root needed* or *Root only*. See [docs/HIDDEN_SETTINGS.md](docs/HIDDEN_SETTINGS.md).
 - **HyperOS Flags** (root): Advanced textures, flagship visual level, stacked recents and the gesture bar, with the previous values restored when switched off.
 - **In-App Updates**: Checks GitHub releases once a day (can be switched off), shows what changed since your version, downloads the APK and installs it. The checksum, package name, version and signing key are verified first. The app connects to nothing else.
@@ -30,7 +30,7 @@
 - **Diagnostics Export**: Shares a text report about the kernel nodes of the device, without personal data, so that new chips can be supported.
 - **Silent Boot Service**: A lightweight, invisible background service that seamlessly reapplies your custom configurations on every device reboot.
 - **Bootloop Guard**: If the device restarts repeatedly right after tweaks are applied, *Apply on Boot* is switched off automatically and you get a notification.
-- **Risky Change Timer**: CPU and GPU changes are undone unless you confirm them within 15 seconds, even if the app is closed. An unconfirmed change is also dropped when the phone freezes and restarts.
+- **Risky Change Timer**: CPU, GPU, task group and selected memory changes are undone unless you confirm them within 15 seconds, even if the app is closed. An unconfirmed change is also dropped when the phone freezes and restarts.
 - **Device details without root**: Inspect CPU instructions, graphics driver limits, memory, storage, display modes, Camera2 capabilities and battery counters. The app reads camera metadata without opening cameras. Available details depend on the firmware. RAM estimates carry an ≈ mark, and the data partition is shown separately from total storage.
 - **Device Support Page**: Lists every tweak and explains why the kernel of your phone does not offer some of them.
 - **Local Crash Log**: Crashes stay on the phone and are added to the diagnostics file, which only you can share.

@@ -1,0 +1,59 @@
+package com.craftforge.app.util
+
+import androidx.annotation.StringRes
+import com.craftforge.app.R
+import java.util.Locale
+
+internal data class KernelOption(
+    val group: String,
+    val path: String,
+    @param:StringRes val title: Int,
+    @param:StringRes val help: Int,
+    val choices: List<Long>
+) {
+    val leaf = path.substringAfterLast('/')
+    val key = "saved_probe_" + (if (group == "Tasks") path.substringAfter("/dev/cpuctl/").replace('/', '_') else leaf).replace('.', '_')
+    val readOnly get() = choices.isEmpty()
+
+    fun choicesFor(path: String) = choices.map { it.toString() }.filter { KernelValidation.target(path, it) != null }
+
+    fun paths(root: String): List<String> = when {
+        path.startsWith("queue/") -> DataDisk.detect(root)?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/$path" }
+        path.startsWith("zram/") -> listOfNotNull(ZramManager.sysPath(root)?.let { "$it/$leaf" })
+        else -> listOf(root + path)
+    }
+}
+
+internal fun compressionSummary(raw: String): String? {
+    val fields = NodeValues.options(raw).take(3).map { it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: return null }
+    if (fields.size != 3) return null
+    val ratio = if (fields[1] == 0L) "—" else String.format(Locale.getDefault(), "%.2f×", fields[0].toDouble() / fields[1])
+    return "$ratio · ${fields[2] / 1048576} MiB"
+}
+
+internal val kernelOptions = listOf(
+    KernelOption("Io", "/proc/sys/vm/min_free_kbytes", R.string.probe_min_free_kbytes, R.string.probe_min_free_kbytes_help,
+        listOf(32768L, 65536L, 98304L, 131072L)),
+    KernelOption("Io", "/proc/sys/vm/extra_free_kbytes", R.string.probe_extra_free_kbytes, R.string.probe_extra_free_kbytes_help,
+        listOf(0L, 8192L, 16384L, 32768L)),
+    KernelOption("Io", "/sys/kernel/mm/lru_gen/min_ttl_ms", R.string.probe_min_ttl_ms, R.string.probe_min_ttl_ms_help,
+        listOf(0L, 100L, 250L, 500L)),
+    KernelOption("Io", "queue/nomerges", R.string.probe_nomerges, R.string.probe_nomerges_help,
+        listOf(0L, 1L, 2L)),
+    KernelOption("Io", "queue/rq_affinity", R.string.probe_rq_affinity, R.string.probe_rq_affinity_help,
+        listOf(0L, 1L, 2L)),
+    KernelOption("Io", "zram/mem_limit", R.string.probe_mem_limit, R.string.probe_mem_limit_help,
+        listOf(0L, 536870912L, 1073741824L, 2147483648L, 4294967296L)),
+    KernelOption("Io", "zram/mm_stat", R.string.probe_mm_stat, R.string.probe_mm_stat_help,
+        listOf()),
+    KernelOption("Cpu", "/proc/sys/kernel/sched_migration_cost_ns", R.string.probe_sched_migration_cost_ns, R.string.probe_sched_migration_cost_ns_help,
+        listOf(100000L, 250000L, 500000L, 1000000L)),
+    KernelOption("Tasks", "/dev/cpuctl/dex2oat/cpu.uclamp.min", R.string.probe_dex_min, R.string.probe_dex_min_help,
+        listOf(0L, 5L, 10L, 15L)),
+    KernelOption("Tasks", "/dev/cpuctl/foreground/cpu.uclamp.max", R.string.probe_cpu_uclamp_max, R.string.probe_cpu_uclamp_max_help,
+        listOf(60L, 75L, 90L, 100L)),
+    KernelOption("Net", "/proc/sys/net/core/rmem_max", R.string.probe_rmem_max, R.string.probe_rmem_max_help,
+        listOf(212992L, 524288L, 1048576L, 2097152L, 4194304L)),
+    KernelOption("Net", "/proc/sys/net/core/wmem_max", R.string.probe_wmem_max, R.string.probe_wmem_max_help,
+        listOf(212992L, 524288L, 1048576L, 2097152L, 4194304L))
+)

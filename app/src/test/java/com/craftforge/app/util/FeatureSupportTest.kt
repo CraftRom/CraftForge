@@ -31,10 +31,15 @@ class FeatureSupportTest {
         node("proc/sys/vm/swappiness")
         node("proc/sys/net/ipv4/tcp_ecn").setReadOnly()
 
+        node("proc/sys/net/core/rmem_max")
+        node("proc/sys/vm/min_free_kbytes")
         val features = runBlocking { FeatureSupport(root.path).check() }.flatMap { it.features }
         fun of(title: Int) = features.single { it.title == title }
         assertEquals(Feature(R.string.io_zram_swappiness_title, Support.AVAILABLE, "/proc/sys/vm/swappiness"), of(R.string.io_zram_swappiness_title))
         assertEquals(Feature(R.string.net_ecn, Support.READ_ONLY, "/proc/sys/net/ipv4/tcp_ecn"), of(R.string.net_ecn))
+        assertEquals(Support.AVAILABLE, of(R.string.probe_rmem_max).support)
+        assertEquals(Support.UNVERIFIED, of(R.string.probe_min_free_kbytes).support)
+        assertEquals(Support.MISSING, of(R.string.probe_dex_min).support)
         assertEquals(Support.MISSING, of(R.string.net_tcp).support)
         assertEquals(Support.MISSING, of(R.string.gpu_governor).support)
     }

@@ -207,14 +207,23 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "/sys/class/misc/mali0/device/*clock*", "/sys/class/misc/mali0/device/*freq*",
                 "/sys/class/misc/mali0/device/power_policy"
             ),
+            "Additional controls" to (kernelOptions.flatMap {
+                when {
+                    it.path.startsWith("queue/") -> listOf("/sys/block/sd*/${it.path}", "/sys/block/mmcblk*/${it.path}")
+                    it.path.startsWith("zram/") -> listOf("/sys/block/zram*/${it.leaf}")
+                    else -> listOf(it.path)
+                }
+            } + listOf("$CPU/cpufreq/schedutil/*rate_limit_us", "/sys/block/zram*/max_comp_streams",
+                "/sys/kernel/debug/zsmalloc/zram*/classes", "/sys/block/zram*/bd_stat",
+                "/proc/sys/net/ipv6/conf/*/disable_ipv6", "/dev/cpuset/*/cpuset.cpus")),
             "Storage queues" to listOf(
                 "/sys/block/sd*/queue/scheduler", "/sys/block/sd*/queue/read_ahead_kb", "/sys/block/sd*/queue/nr_requests",
                 "/sys/block/mmcblk*/queue/scheduler", "/sys/block/mmcblk*/queue/read_ahead_kb",
                 "/sys/block/mmcblk*/queue/nr_requests", "/sys/block/dm-*/queue/read_ahead_kb"
             ),
             "Memory" to listOf(
-                "/sys/block/zram0/comp_algorithm", "/sys/block/zram0/disksize", "/sys/block/zram0/mm_stat",
-                "/sys/block/zram0/backing_dev", "/proc/swaps", "/proc/meminfo", "/sys/kernel/mm/lru_gen/enabled",
+                "/sys/block/zram*/comp_algorithm", "/sys/block/zram*/disksize", "/sys/block/zram*/mm_stat",
+                "/sys/block/zram*/backing_dev", "/proc/swaps", "/proc/meminfo", "/sys/kernel/mm/lru_gen/enabled",
                 "/proc/sys/vm/swappiness", "/proc/sys/vm/page-cluster", "/proc/sys/vm/vfs_cache_pressure",
                 "/proc/sys/vm/watermark_scale_factor", "/proc/sys/vm/dirty_*"
             ),

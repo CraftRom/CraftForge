@@ -52,6 +52,8 @@ internal fun shareOf(raw: String): String =
 @Composable
 fun TasksConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val styles = infoCardStyles()
+    var paths by remember { mutableStateOf(emptyMap<String, String>()) }
+    var scales by remember { mutableStateOf(emptyMap<String, Int>()) }
     val writer = rememberTweakWriter()
     val resources = LocalResources.current
     var values by remember { mutableStateOf<Map<String, String>?>(null) }
@@ -63,7 +65,9 @@ fun TasksConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             val clusters = CpuTopology.detectCpuClusters()
             cores = coreSets(clusters.map { cluster -> cluster.cores.map { it.id } }, CpuTopology.clusterSpeeds(clusters))
             values = TASK_TWEAKS.mapNotNull { tweak ->
-                val path = SavedNodeTweaks.nodesOf(tweak.key).first()
+                val path = SavedNodeTweaks.nodesOf(tweak.key).firstOrNull { RootManager.nodeWritable(it) } ?: return@mapNotNull null
+                paths = paths + (tweak.key to path)
+                if (tweak.isShare) scales = scales + (tweak.key to com.craftforge.app.util.KernelValidation.scale(path))
                 if (RootManager.nodeWritable(path)) RootManager.readNode(path, forceRefresh = true)?.let { tweak.key to it } else null
             }.toMap()
         }
@@ -73,13 +77,14 @@ fun TasksConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             if (!isRooted) return@Column RootRequiredCard(styles)
             val found = values ?: return@Column LoadingCards(styles)
-            if (found.isEmpty()) return@Column NothingSupportedCard(styles)
+            if (isRooted) ExtraControls("Tasks", styles)
             TASK_TWEAKS.filter { it.key in found }.groupBy { it.isShare }.forEach { (isShare, tweaks) ->
                 StyledBlockCard(stringResource(if (isShare) R.string.tasks_power else R.string.tasks_cores), styles = styles) {
                     tweaks.forEachIndexed { index, tweak ->
                         if (index > 0) SettingsDivider(styles)
                         val title = stringResource(tweak.title)
-                        val raw = found.getValue(tweak.key)
+                        val actualValue = found.getValue(tweak.key)
+                        val raw = if (scales[tweak.key] == 1024) actualValue.toIntOrNull()?.let { ((it * 100 + 512) / 1024).toString() } ?: actualValue else actualValue
                         SettingsDropdownRow(
                             title = title,
                             subtitle = stringResource(tweak.subtitle),
@@ -88,7 +93,7 @@ fun TasksConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = true,
                             styles = styles
                         ) { chosen ->
-                            writer.write(resources.getString(tweak.title), SavedNodeTweaks.nodesOf(tweak.key), chosen.removeSuffix("%"), tweak.key) { actual ->
+                            writer.write(resources.getString(tweak.title), listOf(paths.getValue(tweak.key)), chosen.removeSuffix("%"), tweak.key) { actual ->
                                 values = values.orEmpty() + (tweak.key to actual)
                             }
                         }

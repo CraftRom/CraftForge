@@ -118,7 +118,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     fun known(value: String): String = if (value in UNKNOWN_FAMILIES) resources.getString(R.string.common_unknown) else value
 
     suspend fun reportFailure(label: String, result: KernelControlEngine.WriteResult?) = withContext(Dispatchers.Main) {
-        val reason = result?.reason ?: resources.getString(R.string.common_unknown)
+        val reason = context.kernelFailure(result?.reason.orEmpty())
         Toast.makeText(context, resources.getString(R.string.tweak_apply_failed, label, reason), Toast.LENGTH_LONG).show()
     }
 
@@ -307,6 +307,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 styles = styles
             )
 
+            ExtraControls("Cpu", styles)
             StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_clusters_section)) {
                 SettingsBadgeRow(
                     title = stringResource(R.string.cpu_topology),
@@ -505,6 +506,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             TweakCard(R.string.cpu_scheduler_section, schedulerRows, styles)
 
             val tunableRows = buildList<@Composable () -> Unit> {
+                if (CpuTweak.DOWN_RATE_LIMIT in tweaks) add {
+                    LevelTweak(CpuTweak.DOWN_RATE_LIMIT, R.string.probe_down_rate, R.string.probe_down_rate_help, CPU_TIMING_RATES, tweaks, { raw, _ -> raw.ifBlank { "—" } }, styles, ::setTweak)
+                }
                 if (CpuTweak.UP_RATE_LIMIT in tweaks) add {
                     LevelTweak(CpuTweak.UP_RATE_LIMIT, R.string.cpu_schedutil_rate, R.string.cpu_schedutil_rate_subtitle, CPU_TIMING_RATES, tweaks, { raw, _ -> raw.ifBlank { "—" } }, styles, ::setTweak)
                 }
