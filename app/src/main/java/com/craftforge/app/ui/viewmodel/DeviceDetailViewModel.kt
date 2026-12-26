@@ -119,6 +119,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 R.string.info_sec_rom,
                 item(R.string.info_android_version, info.androidVersion),
                 item(R.string.info_api_level, info.apiLevel.toString()),
+                info.firstApi?.let { item(R.string.hw_first_api, it.toString()) },
+                info.mediaClass?.let { item(R.string.hw_media_class, it.toString()) },
                 item(R.string.info_rom, info.miuiVersion),
                 item(R.string.info_rom_family, info.romFamily),
                 item(R.string.info_rom_version, info.romVersion),
@@ -193,6 +195,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_cpu_arch, static.cpuArchitecture),
                 item(R.string.info_cpu_cores, static.cpuCoreCount.toString()),
                 item(R.string.info_core_models, static.cpuCores),
+                static.instructions?.let { item(R.string.hw_instructions, it) },
                 item(R.string.info_max_freqs, static.cpuMaxFrequencies.joinToString(", ") { if (it > 0) "$it MHz" else "—" }.ifEmpty { str(R.string.common_unknown) })
             ),
             section(
@@ -207,7 +210,10 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_gpu_renderer, static.gpuRenderer),
                 item(R.string.info_gpu_vendor, static.gpuVendor),
                 item(R.string.info_opengl, static.gpuOpenGlVersion),
-                item(R.string.info_vulkan, static.gpuVulkanVersion ?: str(R.string.common_not_supported)),
+                static.glInfo?.shading?.let { item(R.string.hw_shading, it) },
+                static.glInfo?.maxTexture?.let { item(R.string.hw_texture, "$it × $it px") },
+                static.glInfo?.compression?.let { item(R.string.hw_compression, it) },
+                item(R.string.info_vulkan, static.gpuVulkanVersion ?: str(R.string.common_unknown_or_unsupported)),
                 item(R.string.info_gpu_clock, dynamic.gpuLoad?.mhz?.let { "$it MHz" } ?: str(R.string.common_unavailable)),
                 item(R.string.info_gpu_load, dynamic.gpuLoad?.percent?.let { "$it%" } ?: str(R.string.common_unavailable))
             )
@@ -217,6 +223,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_ram,
                 item(R.string.info_ram_installed, static.ramInstalled),
+                static.ramType?.let { item(R.string.hw_ram_type, it) },
+                static.swapMiB?.let { item(R.string.hw_swap, "$it MiB") },
                 item(R.string.info_ram_total, formatMb(static.ramTotalMb)),
                 item(R.string.info_ram_used, formatMb(dynamic.ramUsedMb)),
                 item(R.string.info_ram_free, formatMb(dynamic.ramFreeMb)),
@@ -227,6 +235,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_storage,
                 item(R.string.info_storage_type, static.storageType),
+                static.dataFs?.let { item(R.string.hw_filesystem, it) },
+                static.dataSize?.let { item(R.string.hw_data_size, "%.1f GB".format(it / 1e9)) },
                 item(R.string.info_storage_total, "${static.internalTotalGb} GB"),
                 item(R.string.info_storage_used, "$storageUsedGb GB"),
                 item(R.string.info_storage_free, "${dynamic.internalFreeGb} GB"),
@@ -238,6 +248,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_display,
                 item(R.string.info_resolution, static.displayResolution),
+                static.modes?.takeIf { it.isNotBlank() }?.let { item(R.string.hw_modes, it) },
+                static.hdrFormats?.let { item(R.string.hw_hdr_formats, it) },
                 item(R.string.info_refresh_rate, dynamic.displayRefreshRate.takeIf { it > 0 }?.let { "$it Hz" } ?: str(R.string.common_unknown)),
                 item(R.string.info_density, "${static.displayDensityDpi} DPI"),
                 item(R.string.info_hdr, yesNo(static.isHdrSupported)),
@@ -251,7 +263,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_camera_level, static.cameraHardwareLevel),
                 item(R.string.info_concurrent_cameras, yesNo(static.isConcurrentCameraSupported, R.string.common_supported, R.string.common_not_supported))
             ),
-            static.cameras.takeIf { it.isNotEmpty() }?.let { DeviceInfoSection(str(R.string.info_sec_lenses), it.map(::lensItem)) }
+            *static.cameras.map(::lensSection).toTypedArray()
         )
 
         connectivityData.value = listOfNotNull(
@@ -277,6 +289,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_bluetooth_version, static.bluetoothVersion ?: str(R.string.common_unknown)),
                 item(R.string.info_nfc, yesNo(static.isNfcSupported)),
                 item(R.string.info_uwb, yesNo(static.isUwbSupported)),
+                static.features?.let { item(R.string.hw_features, it) },
                 item(R.string.info_fingerprint, yesNo(static.hasFingerprintSensor, R.string.value_present, R.string.value_absent)),
                 item(R.string.info_sensors, static.sensors.size.toString())
             ),
@@ -289,9 +302,11 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_battery_state,
                 item(R.string.info_battery_level, dynamic.batteryPercent?.let { "$it%" } ?: str(R.string.common_unknown)),
+                dynamic.remainingMah?.let { item(R.string.hw_charge, "$it mAh") },
+                dynamic.remainingMwh?.let { item(R.string.hw_energy, "$it mWh") },
                 item(R.string.info_battery_status, dynamic.batteryStatus),
                 item(R.string.info_power_source, dynamic.chargingSource),
-                item(R.string.info_fast_charging, yesNo(dynamic.isFastCharging)),
+                if (dynamic.isCharging && dynamic.batteryPowerWatts > 0) item(R.string.hw_power_threshold, yesNo(dynamic.isFastCharging)) else null,
                 item(R.string.info_time_to_full, timeRemainingText)
             ),
             section(
@@ -315,8 +330,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
 
     private fun str(@StringRes id: Int, vararg args: Any): String = appContext.getString(id, *args)
 
-    private fun section(@StringRes title: Int, vararg items: DeviceInfoItem) =
-        DeviceInfoSection(title = str(title), items = items.filter { it.value.isNotBlank() })
+    private fun section(@StringRes title: Int, vararg items: DeviceInfoItem?) =
+        DeviceInfoSection(title = str(title), items = items.filterNotNull().filter { it.value.isNotBlank() })
 
     private fun item(@StringRes label: Int, value: String) =
         DeviceInfoItem(str(label), value.ifBlank { str(R.string.common_unknown) })
@@ -324,14 +339,20 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private fun yesNo(value: Boolean, @StringRes yes: Int = R.string.common_yes, @StringRes no: Int = R.string.common_no) =
         str(if (value) yes else no)
 
-    private fun lensItem(lens: CameraLens) = DeviceInfoItem(
-        str(if (lens.isFront) R.string.info_front_camera else R.string.info_rear_camera),
-        listOfNotNull(
+    private fun lensSection(lens: CameraLens): DeviceInfoSection {
+        val name = str(if (lens.isFront) R.string.info_front_camera else R.string.info_rear_camera)
+        val optics = listOfNotNull(
             lens.megapixels.takeIf { it > 0 }?.let { "$it MP" },
             lens.aperture?.let { "f/$it" },
-            lens.equivalentFocalMm?.let { "$it mm" }
-        ).joinToString(" · ").ifEmpty { str(R.string.common_unknown) }
-    )
+            lens.equivalentFocalMm?.let { "$it mm" },
+            lens.sensitivity
+        )
+        return DeviceInfoSection("$name · ID ${lens.id}", listOfNotNull(
+            item(R.string.info_sec_lenses, optics.joinToString(" · ")),
+            lens.resolution?.let { item(R.string.hw_sensor_size, it) },
+            lens.capabilities.takeIf { it.isNotEmpty() }?.let { item(R.string.hw_camera_features, it.joinToString(" · ")) }
+        ))
+    }
 
     private fun fullCapacityText(fullMah: Int?, designMah: Int?): String = when {
         fullMah == null -> str(R.string.common_unknown)

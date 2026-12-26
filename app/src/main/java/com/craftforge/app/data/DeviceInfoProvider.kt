@@ -20,7 +20,9 @@ import android.view.WindowManager
 import com.craftforge.app.R
 import com.craftforge.app.util.DataDisk
 import com.craftforge.app.util.GpuController
+import com.craftforge.app.util.GpuLoad
 import com.craftforge.app.util.RootManager
+import java.io.File
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
@@ -39,6 +41,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     private val cpu = CpuReader(appContext, isDeviceRooted)
     private val network = NetworkReader(appContext, networkMonitor)
     private val platform = PlatformReader(appContext)
+    private val publicClock = PublicGpuClock(read = ::readFirstLine)
     private val gpuDevice by lazy { if (isDeviceRooted) GpuController.default.detect() else null }
 
     private val activityManager by lazy(LazyThreadSafetyMode.NONE) {
@@ -57,7 +60,13 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     fun getStaticDeviceInfo(storage: Pair<Long, Long> = getStorageBytes()): StaticDeviceInfo {
         val memory = memoryInfo()
 
-        val gpu = getGpuInfo()
+        val driver = runCatching { GlInfoReader.read() }.getOrNull()
+        val gpu = getGpuInfo(driver)
+        val chip = HardwareFacts.model(Build.SOC_MODEL, prop("ro.vendor.soc.model"), prop("ro.board.platform"))
+        val maker = HardwareFacts.valid(Build.SOC_MANUFACTURER) ?: HardwareFacts.valid(prop("ro.vendor.soc.manufacturer"))
+        val family = DeviceFacts.socFamily(maker.orEmpty(), Build.HARDWARE.orEmpty(), chip.orEmpty() + " " + Build.BOARD)
+        val display = defaultDisplay()
+        val advertised = if (Build.VERSION.SDK_INT >= 34) memory.advertisedMem.takeIf { it > 0 } else null
         val displayInfo = getDisplayDetails()
         val romInfo = platform.detectRomInfo()
         val widevineInfo = readWidevineInfo()
@@ -79,10 +88,10 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             buildFingerprint = Build.FINGERPRINT.orUnknown(),
             buildId = Build.ID.orUnknown(),
             buildType = Build.TYPE.orUnknown(),
-            socManufacturer = Build.SOC_MANUFACTURER.orUnknown(),
-            socModel = Build.SOC_MODEL.orUnknown(),
-            hardwareSku = Build.SKU.orUnknown(),
-            odmSku = Build.ODM_SKU.orUnknown(),
+            socManufacturer = maker ?: family.takeUnless { it == "Generic" }.orUnknown(),
+            socModel = chip.orUnknown(),
+            hardwareSku = HardwareFacts.valid(Build.SKU).orUnknown(),
+            odmSku = HardwareFacts.valid(Build.ODM_SKU).orUnknown(),
             board = Build.BOARD,
             hardware = Build.HARDWARE,
             cpuArchitecture = Build.SUPPORTED_ABIS.firstOrNull().orUnknown(System.getProperty("os.arch").orUnknown()),
@@ -91,7 +100,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             cpuMaxFrequencies = cpu.maxFrequencies(),
             supportedAbis = Build.SUPPORTED_ABIS.toList(),
             ramTotalMb = memory.totalMem / MIB,
-            ramInstalled = DeviceFacts.installedRamGb(memory.totalMem)?.let { "≈ $it GB" } ?: unknown,
+            ramInstalled = advertised?.let { "%.1f GiB".format(it / 1073741824.0) }
+                ?: DeviceFacts.installedRamGb(memory.totalMem)?.let { "≈ $it GiB" } ?: unknown,
             isLowRamDevice = activityManager.isLowRamDevice,
             internalTotalGb = storage.first / BYTES_IN_GB,
             storageType = getStorageType(),
@@ -148,7 +158,42 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             gkiStatus = gkiInfo.status,
             gkiEvidence = gkiInfo.evidence,
             isGsiDevice = gsiInfo.detected,
-            isGkiDevice = gkiInfo.detected
+            isGkiDevice = gkiInfo.detected,
+            firstApi = prop("ro.product.first_api_level").toIntOrNull()?.takeIf { it in 1..Build.VERSION.SDK_INT },
+            mediaClass = Build.VERSION.MEDIA_PERFORMANCE_CLASS.takeIf { it > 0 },
+            instructions = cpu.instructions(),
+            glInfo = driver,
+            swapMiB = runCatching { File("/proc/meminfo").useLines { HardwareFacts.swapMiB(it) } }.getOrNull(),
+            ramType = listOf("ro.boot.ddr_type", "ro.vendor.ddr.type", "ro.boot.ddr").firstNotNullOfOrNull {
+                Regex("LPDDR[3-6]X?").find(prop(it).uppercase())?.value
+            },
+            dataFs = runCatching { File("/proc/self/mounts").useLines { HardwareFacts.dataFs(it) } }.getOrNull(),
+            dataSize = runCatching { appContext.filesDir.totalSpace }.getOrNull()?.takeIf { it > 0 },
+            modes = runCatching {
+                display?.supportedModes?.groupBy { "${it.physicalWidth}×${it.physicalHeight}" }?.entries
+                    ?.joinToString("\n") { (size, modes) ->
+                        val rates = modes.map { it.refreshRate }.filter { it.isFinite() && it > 0 }.sorted()
+                            .map { "%.2f".format(Locale.ROOT, it).trimEnd('0').trimEnd('.') }.distinct()
+                        "$size · ${rates.joinToString(", ")} Hz"
+                    }
+            }.getOrNull(),
+            hdrFormats = runCatching {
+                @Suppress("DEPRECATION")
+                display?.hdrCapabilities?.supportedHdrTypes?.let(HardwareFacts::hdr)
+            }.getOrNull(),
+            features = listOf(
+                PackageManager.FEATURE_USB_HOST to "USB Host (OTG)",
+                PackageManager.FEATURE_USB_ACCESSORY to "USB Accessory",
+                PackageManager.FEATURE_WIFI_DIRECT to "Wi-Fi Direct",
+                PackageManager.FEATURE_WIFI_AWARE to "Wi-Fi Aware",
+                PackageManager.FEATURE_WIFI_RTT to "Wi-Fi RTT",
+                PackageManager.FEATURE_BLUETOOTH_LE to "Bluetooth LE",
+                PackageManager.FEATURE_LOCATION_GPS to "GPS",
+                PackageManager.FEATURE_CONSUMER_IR to "IR",
+                PackageManager.FEATURE_NFC_HOST_CARD_EMULATION to "NFC HCE",
+                PackageManager.FEATURE_STRONGBOX_KEYSTORE to "StrongBox"
+            ).filter { runCatching { packageManager.hasSystemFeature(it.first) }.getOrDefault(false) }
+                .joinToString(" · ") { it.second }.ifEmpty { null }
         )
     }
 
@@ -187,6 +232,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             batteryCycleCount = battery.cycleCount,
             batteryFullMah = battery.fullMah,
             chargeTimeRemainingMs = battery.chargeTimeRemainingMs,
+            remainingMah = battery.remainingMah,
+            remainingMwh = battery.remainingMwh,
             networkOperator = connectivity.networkOperator,
             networkType = connectivity.networkType,
             ipv4Address = connectivity.ipv4Address,
@@ -197,7 +244,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             cpuFrequencies = cpuRuntime.frequencies,
             cpuGovernor = cpuRuntime.governor,
             cpuTemperatureC = cpuRuntime.temperatureC,
-            gpuLoad = gpuDevice?.let(GpuController.default::readLoad),
+            gpuLoad = gpuDevice?.let(GpuController.default::readLoad) ?: publicClock.mhz()?.let { GpuLoad(it, null) },
             thermalThrottlingStatus = cpuRuntime.thermalStatus,
             systemUptimeMs = SystemClock.elapsedRealtime()
         )
@@ -323,8 +370,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         stats.getTotalBytes(StorageManager.UUID_DEFAULT) to stats.getFreeBytes(StorageManager.UUID_DEFAULT)
     }.getOrElse { appContext.filesDir.totalSpace to appContext.filesDir.freeSpace }
 
-    private fun getGpuInfo(): Triple<String, String, String> {
-        val driver = runCatching { GlInfoReader.read() }.getOrNull()
+    private fun getGpuInfo(driver: GlInfo?): Triple<String, String, String> {
         if (driver != null) {
             return Triple(
                 driver.renderer,
@@ -332,9 +378,9 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
                 driver.version.orUnknown()
             )
         }
-        val names = listOf("ro.hardware.egl", "ro.hardware.vulkan", "ro.board.platform").map { prop(it) }
+        val names = listOf("ro.hardware.egl", "ro.hardware.vulkan").mapNotNull { HardwareFacts.valid(prop(it)) }
         return Triple(
-            names.firstOrNull { it.isNotBlank() }.orUnknown(),
+            unknown,
             DeviceFacts.gpuVendor(names.joinToString(" ")) ?: unknown,
             runCatching { activityManager.deviceConfigurationInfo?.glEsVersion }.getOrNull().orUnknown()
         )

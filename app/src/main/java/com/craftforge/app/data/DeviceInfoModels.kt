@@ -86,7 +86,18 @@ data class StaticDeviceInfo(
     val gkiStatus: String,
     val gkiEvidence: String,
     val isGsiDevice: Boolean,
-    val isGkiDevice: Boolean
+    val isGkiDevice: Boolean,
+    val firstApi: Int? = null,
+    val mediaClass: Int? = null,
+    val instructions: String? = null,
+    val glInfo: GlInfo? = null,
+    val swapMiB: Long? = null,
+    val ramType: String? = null,
+    val dataFs: String? = null,
+    val dataSize: Long? = null,
+    val modes: String? = null,
+    val hdrFormats: String? = null,
+    val features: String? = null
 )
 
 data class DynamicDeviceInfo(
@@ -107,6 +118,8 @@ data class DynamicDeviceInfo(
     val batteryCycleCount: Int,
     val batteryFullMah: Int?,
     val chargeTimeRemainingMs: Long,
+    val remainingMah: Int? = null,
+    val remainingMwh: Long? = null,
     val networkOperator: String?,
     val networkType: String?,
     val ipv4Address: String,
@@ -150,7 +163,11 @@ data class CameraLens(
     val megapixels: Int,
     val aperture: Float?,
     /** Фокусна відстань у перерахунку на повний кадр. */
-    val equivalentFocalMm: Int?
+    val equivalentFocalMm: Int?,
+    val id: String = "",
+    val resolution: String? = null,
+    val capabilities: List<String> = emptyList(),
+    val sensitivity: String? = null
 )
 
 data class SensorInfo(val type: String, val name: String)
@@ -175,7 +192,9 @@ data class BatteryRealtimeSnapshot(
     val isFastCharging: Boolean,
     val cycleCount: Int,
     val fullMah: Int?,
-    val chargeTimeRemainingMs: Long
+    val chargeTimeRemainingMs: Long,
+    val remainingMah: Int? = null,
+    val remainingMwh: Long? = null
 )
 
 data class ConnectivitySnapshot(

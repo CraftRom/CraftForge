@@ -4,7 +4,7 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES20
 
-data class GlInfo(val renderer: String, val vendor: String, val version: String)
+data class GlInfo(val renderer: String, val vendor: String, val version: String, val shading: String?, val maxTexture: Int?, val compression: String?)
 
 /**
  * Модель GPU знає лише сам драйвер (`GL_RENDERER`), а властивості на кшталт `ro.hardware.egl` містять
@@ -38,7 +38,18 @@ object GlInfoReader {
             if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return null
             val renderer = GLES20.glGetString(GLES20.GL_RENDERER)?.trim().orEmpty()
             if (renderer.isEmpty()) return null
+            val maxTexture = IntArray(1)
+            GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, maxTexture, 0)
+            val extensions = GLES20.glGetString(GLES20.GL_EXTENSIONS).orEmpty().split(' ').toSet()
             return GlInfo(
+                shading = GLES20.glGetString(GLES20.GL_SHADING_LANGUAGE_VERSION),
+                maxTexture = maxTexture[0].takeIf { it > 0 },
+                compression = listOfNotNull(
+                    "ASTC LDR".takeIf { "GL_KHR_texture_compression_astc_ldr" in extensions },
+                    "ETC1".takeIf { "GL_OES_compressed_ETC1_RGB8_texture" in extensions },
+                    "S3TC".takeIf { "GL_EXT_texture_compression_s3tc" in extensions },
+                    "PVRTC".takeIf { "GL_IMG_texture_compression_pvrtc" in extensions }
+                ).joinToString(" · ").ifEmpty { null },
                 renderer = renderer,
                 vendor = GLES20.glGetString(GLES20.GL_VENDOR)?.trim().orEmpty(),
                 version = GLES20.glGetString(GLES20.GL_VERSION)?.trim().orEmpty()

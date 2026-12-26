@@ -403,7 +403,6 @@
     <string name="info_battery_level">Battery Level</string>
     <string name="info_battery_status">Battery Status</string>
     <string name="info_power_source">Power Source</string>
-    <string name="info_fast_charging">Fast Charging</string>
     <string name="info_time_to_full">Time to Full</string>
     <string name="info_health">Health</string>
     <string name="info_technology">Technology</string>
@@ -1261,4 +1260,26 @@
         <item quantity="one">%1$d setting is worth changing</item>
         <item quantity="other">%1$d settings are worth changing</item>
     </plurals>
+    <string name="hw_instructions">CPU instruction sets</string>
+    <string name="hw_shading">Shader language</string>
+    <string name="hw_texture">Maximum texture size</string>
+    <string name="hw_compression">Texture compression extensions</string>
+    <string name="hw_ram_type">RAM type</string>
+    <string name="hw_swap">Configured swap</string>
+    <string name="hw_filesystem">File system (/data)</string>
+    <string name="hw_data_size">Data partition</string>
+    <string name="hw_modes">Supported display modes</string>
+    <string name="hw_hdr_formats">HDR formats</string>
+    <string name="hw_features">Additional features reported by Android</string>
+    <string name="hw_charge">Remaining charge</string>
+    <string name="hw_energy">Remaining energy</string>
+    <string name="hw_manual">Manual exposure</string>
+    <string name="hw_high_speed">High-speed video</string>
+    <string name="hw_logical">Logical camera</string>
+    <string name="hw_flash">Flash</string>
+    <string name="hw_power_threshold">Battery charging power ≥ 10 W</string>
+    <string name="hw_sensor_size">Maximum reported array or JPEG</string>
+    <string name="hw_camera_features">Camera2 features</string>
+    <string name="hw_first_api">Android API at launch</string>
+    <string name="hw_media_class">Media performance class</string>
 </resources>
