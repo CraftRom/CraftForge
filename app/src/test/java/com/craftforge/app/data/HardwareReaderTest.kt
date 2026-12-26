@@ -22,6 +22,16 @@ class HardwareReaderTest {
     private val app get() = RuntimeEnvironment.getApplication()
 
     @Test
+    fun `adapter support is reported even without a connected network`() {
+        val wifi = shadowOf(app.getSystemService(android.net.wifi.WifiManager::class.java))
+        wifi.setIs5GHzBandSupported(true)
+        wifi.setWpa3SaeSupported(true)
+        val features = NetworkReader(app, null).capabilities().orEmpty()
+        assertTrue("5 GHz" in features)
+        assertTrue("WPA3-SAE" in features)
+    }
+
+    @Test
     fun `identical camera modules remain distinct without camera access`() {
         val cameras = shadowOf(app.getSystemService(CameraManager::class.java))
         for (id in listOf("10", "11")) {

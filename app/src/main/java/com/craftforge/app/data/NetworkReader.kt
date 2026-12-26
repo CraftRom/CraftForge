@@ -9,7 +9,9 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.ScanResult
 import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import android.os.SystemClock
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyDisplayInfo
@@ -43,6 +45,27 @@ class NetworkReader(context: Context, private val monitor: NetworkMonitor?) : In
         }.getOrNull() ?: unknown
     }
 
+    /** Можливості адаптера доступні й без активного підключення. Збій одного запиту не приховує решту. */
+    fun capabilities(): String? {
+        val wifi = runCatching { appContext.getSystemService(WifiManager::class.java) }.getOrNull() ?: return null
+        return buildList {
+            fun check(name: String, supported: () -> Boolean) {
+                if (runCatching(supported).getOrDefault(false)) add(name)
+            }
+            check("2.4 GHz") { wifi.is24GHzBandSupported }
+            check("5 GHz") { wifi.is5GHzBandSupported }
+            check("6 GHz") { wifi.is6GHzBandSupported }
+            check("60 GHz") { wifi.is60GHzBandSupported }
+            check("Wi-Fi 5") { wifi.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11AC) }
+            check("Wi-Fi 6") { wifi.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11AX) }
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                check("Wi-Fi 7") { wifi.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11BE) }
+            }
+            check("WPA3-SAE") { wifi.isWpa3SaeSupported }
+            check("Enhanced Open") { wifi.isEnhancedOpenSupported }
+        }.joinToString(" · ").ifEmpty { null }
+    }
+
     fun snapshot(maxAgeMs: Long = 4_500L): ConnectivitySnapshot {
         val now = SystemClock.elapsedRealtime()
         cachedConnectivitySnapshot?.let { if (now - cachedConnectivitySnapshotAtMs <= maxAgeMs) return it }
@@ -55,7 +78,9 @@ class NetworkReader(context: Context, private val monitor: NetworkMonitor?) : In
             ipv4Address = ipv4Address,
             ipv6Address = ipv6Address,
             wifiLinkSpeedMbps = runCatching { wifi?.linkSpeed }.getOrNull()?.takeIf { it > 0 },
-            wifiStandard = wifi?.let(::getWifiStandard)
+            wifiStandard = wifi?.let(::getWifiStandard),
+            wifiFrequency = runCatching { wifi?.frequency }.getOrNull()?.takeIf { it > 0 },
+            wifiRssi = runCatching { wifi?.rssi }.getOrNull()?.takeIf { it in -126..-1 }
         ).also {
             cachedConnectivitySnapshot = it
             cachedConnectivitySnapshotAtMs = now

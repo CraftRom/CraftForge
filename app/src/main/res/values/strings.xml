@@ -385,7 +385,7 @@
     <string name="info_camera_level">Camera Hardware Level</string>
     <string name="info_concurrent_cameras">Concurrent Cameras</string>
     <string name="info_sim">SIM Supported</string>
-    <string name="info_sim_slots">Active SIM Slots</string>
+    <string name="info_sim_slots">Active modems</string>
     <string name="info_esim">eSIM Support</string>
     <string name="info_operator">Network Operator</string>
     <string name="info_data_network">Data Network Type</string>
@@ -1282,4 +1282,14 @@
     <string name="hw_camera_features">Camera2 features</string>
     <string name="hw_first_api">Android API at launch</string>
     <string name="hw_media_class">Media performance class</string>
+    <string name="hw_vendor_patch">Vendor security patch</string>
+    <string name="hw_build_number">Incremental build number</string>
+    <string name="hw_platform">Board platform</string>
+    <string name="hw_vendor_model">Vendor-reported model</string>
+    <string name="hw_vendor_device">Vendor device codename</string>
+    <string name="hw_modem_capacity">Maximum supported modems</string>
+    <string name="hw_wifi_capabilities">Wi-Fi adapter capabilities</string>
+    <string name="hw_wifi_frequency">Connection frequency</string>
+    <string name="hw_wifi_rssi">Signal strength (RSSI)</string>
+    <string name="hw_channel">Firmware channel or hardware region</string>
 </resources>

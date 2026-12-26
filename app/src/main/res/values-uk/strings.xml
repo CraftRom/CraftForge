@@ -334,7 +334,7 @@
     <string name="info_camera_level">Апаратний рівень камери</string>
     <string name="info_concurrent_cameras">Одночасна робота камер</string>
     <string name="info_sim">Підтримка SIM</string>
-    <string name="info_sim_slots">Активні слоти SIM</string>
+    <string name="info_sim_slots">Активні модеми</string>
     <string name="info_esim">Підтримка eSIM</string>
     <string name="info_operator">Оператор мережі</string>
     <string name="info_data_network">Тип мобільної мережі</string>
@@ -1227,4 +1227,14 @@
     <string name="hw_camera_features">Можливості Camera2</string>
     <string name="hw_first_api">API Android на момент випуску</string>
     <string name="hw_media_class">Клас продуктивності мультимедіа</string>
+    <string name="hw_vendor_patch">Патч безпеки постачальника</string>
+    <string name="hw_build_number">Номер збірки прошивки</string>
+    <string name="hw_platform">Платформа плати</string>
+    <string name="hw_vendor_model">Модель за даними постачальника</string>
+    <string name="hw_vendor_device">Кодова назва за даними постачальника</string>
+    <string name="hw_modem_capacity">Максимальна кількість модемів</string>
+    <string name="hw_wifi_capabilities">Можливості адаптера Wi-Fi</string>
+    <string name="hw_wifi_frequency">Частота з’єднання</string>
+    <string name="hw_wifi_rssi">Рівень сигналу (RSSI)</string>
+    <string name="hw_channel">Канал прошивки або регіон обладнання</string>
 </resources>
