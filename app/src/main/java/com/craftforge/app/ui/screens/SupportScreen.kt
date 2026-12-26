@@ -73,6 +73,7 @@ internal fun SupportList(groups: List<FeatureGroup>, styles: InfoCardStyles = in
 private fun FeatureRow(feature: Feature, styles: InfoCardStyles) {
     val explanation = when (feature.support) {
         Support.AVAILABLE -> feature.node.orEmpty()
+        Support.PROTECTED -> stringResource(R.string.zram_config_protected)
         Support.UNVERIFIED -> stringResource(R.string.probe_unverified, feature.node.orEmpty())
         Support.READ_ONLY -> stringResource(R.string.support_read_only, feature.node.orEmpty())
         Support.MISSING -> stringResource(if (feature.needsGovernor) R.string.support_needs_governor else R.string.support_missing)
@@ -86,7 +87,7 @@ private fun FeatureRow(feature: Feature, styles: InfoCardStyles) {
         val (icon, color, text) = when (feature.support) {
             Support.AVAILABLE -> Triple(AppIcons.Available, MaterialTheme.colorScheme.tertiary, R.string.common_supported)
             Support.READ_ONLY -> Triple(AppIcons.Lock, styles.mutedTextColor, R.string.common_locked)
-            Support.UNVERIFIED, Support.MISSING -> Triple(AppIcons.Missing, styles.mutedTextColor, R.string.common_not_supported)
+            Support.PROTECTED, Support.UNVERIFIED, Support.MISSING -> Triple(AppIcons.Missing, styles.mutedTextColor, R.string.common_not_supported)
         }
         Icon(icon, contentDescription = stringResource(text), tint = color)
     }

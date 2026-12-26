@@ -1332,4 +1332,7 @@
     <string name="probe_guard_unavailable">Recovery process unavailable. ZRAM was left unchanged.</string>
     <string name="probe_timeout">The operation timed out. Check the current state before retrying.</string>
     <string name="probe_swap_unavailable">A single active ZRAM device could not be confirmed.</string>
+    <string name="cpu_shared_rate">Frequency update interval (µs)</string>
+    <string name="cpu_shared_rate_help">One schedutil interval for both increasing and decreasing CPU frequency.</string>
+    <string name="zram_config_protected">Compression settings cannot be fully restored after reset. ZRAM rebuild is disabled.</string>
 </resources>

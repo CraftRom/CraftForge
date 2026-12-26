@@ -33,6 +33,8 @@ interface ZramBackend {
      */
     fun startGuard(recovery: String, name: String): Boolean = true
     fun pageSize(): Long = 4096L
+    fun canReset(sys: String): Boolean =
+        !exists("$sys/algorithm_params") && (!exists("$sys/recomp_algorithm") || read("$sys/recomp_algorithm")?.isBlank() == true)
     fun stopGuard() = Unit
 }
 
@@ -58,6 +60,14 @@ private object RootZramBackend : ZramBackend {
                 "timeout $timeoutSec swapoff ${RootManager.shellQuote(device)}",
             timeoutSec + CLIENT_MARGIN_SEC
         )
+    }
+
+    // An empty recompression list is valid. A failed read is not evidence of an empty list.
+    override fun canReset(sys: String): Boolean {
+        val params = RootManager.shellQuote("$sys/algorithm_params")
+        val secondary = RootManager.shellQuote("$sys/recomp_algorithm")
+        val check = RootManager.execRoot("if [ -e $params ]; then echo protected; elif [ -e $secondary ]; then cat $secondary; fi")
+        return check.ok && check.out.isBlank()
     }
 
     override fun pageSize() = android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
@@ -132,6 +142,7 @@ class ZramManager internal constructor(
                 try { onProgress(stage, percent) } catch (_: Exception) { /* UI не перериває відновлення. */ }
             }
             progress(ZramApplyStage.PREPARING, 10)
+            if (!backend.canReset(sys)) return@withLock failure("zram_config_protected")
             val backing = backend.read("$sys/backing_dev")?.trim()
             if (backing.isNullOrBlank() && backend.exists("$sys/backing_dev")) return@withLock failure("backing_dev_unreadable")
             val device = backing?.takeUnless { it.isBlank() || it == "none" }
@@ -139,13 +150,18 @@ class ZramManager internal constructor(
             if (streams == null && backend.exists("$sys/max_comp_streams")) return@withLock failure("streams_unreadable")
             fun limit() = backend.read("$sys/mem_limit")?.let(NodeValues::bytes)
                 ?: backend.read("$sys/mm_stat")?.let(NodeValues::options)?.getOrNull(3)?.toLongOrNull()
+            // Android Common reports num_online_cpus() here and ignores writes. Some vendor
+            // drivers still have a real tunable. Do not replay a snapshot of the online mask.
+            val streamSetting = streams?.takeUnless {
+                it == NodeValues.parseCpuList(backend.read("/sys/devices/system/cpu/online").orEmpty()).size
+            }
             val mem = if (backend.exists("$sys/mem_limit")) {
                 limit()?.takeIf { it >= 0 } ?: return@withLock failure("mem_limit_unreadable")
             } else null
             val free = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
             if (swap.usedKb >= free - 65536L) return@withLock failure(REASON_LOW_MEMORY)
             if (bytes / 1024 <= swap.usedKb) return@withLock failure("invalid_disksize")
-            val rescue = recovery(quoted, before, size, device, swap.priority, sys, streams, mem)
+            val rescue = recovery(quoted, before, size, device, swap.priority, sys, streamSetting, mem)
             if (!backend.startGuard(rescue, swap.name)) return@withLock failure("guard_unavailable")
             fun enabled(): Boolean? = parseSwaps(backend.read(SWAPS_PATH))?.any { it.name == swap.name }
             suspend fun configure(algo: String, disk: Long, rollback: Boolean): String? {
@@ -161,8 +177,11 @@ class ZramManager internal constructor(
                     return rollback
                 }
                 if (!rollback) progress(ZramApplyStage.SETTING_ALGO, 60)
-                if (streams != null && backend.read("$sys/max_comp_streams")?.trim() != streams.toString() &&
-                    !restore("max_comp_streams", "$streams") { backend.read("$sys/max_comp_streams")?.trim() == "$streams" }) return degraded
+                if (streamSetting != null && backend.read("$sys/max_comp_streams")?.trim() != streamSetting.toString() &&
+                    !restore("max_comp_streams", "$streamSetting") {
+                        val current = backend.read("$sys/max_comp_streams")?.trim()?.toIntOrNull()
+                        current == streamSetting || current == NodeValues.parseCpuList(backend.read("/sys/devices/system/cpu/online").orEmpty()).size
+                    }) return degraded
                 if (!restore("comp_algorithm", algo) { parseCurrentAlgorithm(backend.read("$sys/comp_algorithm").orEmpty()) == algo }) return degraded
                 if (device != null && !restore("backing_dev", device) { backend.read("$sys/backing_dev")?.trim() == device }) return degraded
                 if (mem != null && mem > 0 && !restore("mem_limit", "$mem") { limit() == mem }) return degraded
@@ -279,6 +298,8 @@ class ZramManager internal constructor(
         }
 
         internal fun active(raw: String?) = parseSwaps(raw)?.singleOrNull()
+
+        internal fun canRebuild(sys: String) = RootZramBackend.canReset(sys)
 
         internal fun sysPath(root: String = ""): String? =
             active(RootManager.readNode("$root/proc/swaps", true))?.let { "$root/sys/block/${it.name}" }

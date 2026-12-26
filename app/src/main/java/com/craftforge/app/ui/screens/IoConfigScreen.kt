@@ -221,7 +221,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 nrRequestsPaths = nrReqProbe?.first.orEmpty()
                 currentNrRequests = displayForRaw(nrReqProbe?.second, nrRequestsLevels)
 
-                val zramCompProbe = ZramManager.sysPath()?.let { probeNode("$it/comp_algorithm") }
+                val zramCompProbe = ZramManager.sysPath()?.takeIf(ZramManager::canRebuild)?.let { probeNode("$it/comp_algorithm") }
                 zramCompPath = zramCompProbe?.first
                 if (zramCompProbe != null) {
                     val raw = zramCompProbe.second

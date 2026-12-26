@@ -20,6 +20,35 @@ class FeatureSupportTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    @Test
+    fun emptyAndConfiguredSecondaryCompressorsAreDistinct() {
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        val sys = tmp.newFolder("zram0")
+        assertTrue(ZramManager.canRebuild(sys.path))
+        val secondary = File(sys, "recomp_algorithm")
+        secondary.writeText("")
+        assertTrue(ZramManager.canRebuild(sys.path))
+        secondary.writeText("#1: lzo [zstd]")
+        assertTrue(!ZramManager.canRebuild(sys.path))
+        secondary.writeText("")
+        File(sys, "algorithm_params").writeText("")
+        assertTrue(!ZramManager.canRebuild(sys.path))
+    }
+
+    @Test
+    fun sharedRateIsNeverUsedAsAnUpOnlyRate() {
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        val policy = tmp.newFolder("policy0")
+        val gov = File(policy, "scaling_governor").apply { writeText("schedutil") }
+        val cluster = CpuCluster(0, policy.path, emptyList(), null, null, gov.path, null, null)
+        val rate = File(policy, "schedutil/rate_limit_us").apply { parentFile!!.mkdirs(); writeText("500") }
+        fun paths(tweak: CpuTweak) = tweak.activePaths(listOf(cluster), tmp.root.path)
+        assertEquals(listOf(rate.path), paths(CpuTweak.SHARED_RATE_LIMIT))
+        assertTrue(paths(CpuTweak.UP_RATE_LIMIT).isEmpty())
+        gov.writeText("performance")
+        assertTrue(paths(CpuTweak.SHARED_RATE_LIMIT).isEmpty())
+    }
+
     @After
     fun tearDown() = RootManager.resetForTests(emptyList())
 

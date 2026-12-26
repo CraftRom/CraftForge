@@ -32,3 +32,38 @@ The root screens, support report and diagnostic export share the additional cont
 ZRAM rebuilds require exactly one active ZRAM device. Other swap types can coexist. The app checks available memory with a 64 MiB reserve before swapoff. It refuses an ambiguous device or unreadable required state. The algorithm control preserves the original disk size. The internal resize path rounds up to the kernel page size. The recovery process checks its ownership token, a separate marker set by the swapoff shell, and the live swap status before acting. A device that disappears before swapoff must not be reset. Writeback configuration is restored when present. zsmalloc and writeback statistics are diagnostic only.
 
 The kernel can change between a probe and a write. A device-specific test should include a 4 KiB and a 16 KiB page device, low RAM, a denied root session, an interrupted service, and an OEM charging pause. Verify that background charging resumes after the configured gap, that a firmware pause is left alone, and that an unconfirmed trial is reverted on expiry or restart. Verify non-root screens with root denied. The unit tests use simulated node files and shell processes and do not certify a kernel version or OEM.
+
+## Android Common Kernel compatibility review
+
+The references below are branch snapshots. Vendor kernels may backport individual interfaces. Probe the active policy and the device's own sysfs nodes instead of using the Android API level or release string as a feature test.
+
+### ZRAM
+
+In each of the following drivers, `max_comp_streams_show` returns the online CPU count and `max_comp_streams_store` accepts the input without changing a setting.
+
+| Android Common branch | Driver source |
+|---|---|
+| deprecated/android-4.9-p | [zram_drv.c line 325](https://android.googlesource.com/kernel/common/+/refs/heads/deprecated/android-4.9-p/drivers/block/zram/zram_drv.c#325) |
+| deprecated/android-4.14-p | [zram_drv.c line 625](https://android.googlesource.com/kernel/common/+/refs/heads/deprecated/android-4.14-p/drivers/block/zram/zram_drv.c#625) |
+| deprecated/android-4.19-stable | [zram_drv.c line 980](https://android.googlesource.com/kernel/common/+/refs/heads/deprecated/android-4.19-stable/drivers/block/zram/zram_drv.c#980) |
+| android11-5.4 | [zram_drv.c line 970](https://android.googlesource.com/kernel/common/+/refs/heads/android11-5.4/drivers/block/zram/zram_drv.c#970) |
+| android12-5.10 | [zram_drv.c line 991](https://android.googlesource.com/kernel/common/+/refs/heads/android12-5.10/drivers/block/zram/zram_drv.c#991) |
+| android14-6.1 | [zram_drv.c line 1006](https://android.googlesource.com/kernel/common/+/refs/heads/android14-6.1/drivers/block/zram/zram_drv.c#1006) |
+| android15-6.6 | [zram_drv.c line 981](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/drivers/block/zram/zram_drv.c#981) |
+| android16-6.12 | [zram_drv.c line 1987](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/drivers/block/zram/zram_drv.c#1987) |
+
+CraftForge skips replay when the count matches the online mask. A distinct vendor value still goes through write and readback. This is a heuristic. If a vendor setting happens to equal the online count it may be indistinguishable from the compatibility attribute.
+
+The [4.9 driver](https://android.googlesource.com/kernel/common/+/refs/heads/deprecated/android-4.9-p/drivers/block/zram/zram_drv.c#415) and [6.1 driver](https://android.googlesource.com/kernel/common/+/refs/heads/android14-6.1/drivers/block/zram/zram_drv.c#1094) both expose the limit in bytes in the fourth field of mm_stat. The latter makes mem_limit write-only.
+
+[6.6 resets all compressor slots](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/drivers/block/zram/zram_drv.c#2015). [6.12 also clears compressor parameters](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/drivers/block/zram/zram_drv.c#3262) set via [a write-only attribute](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/drivers/block/zram/zram_drv.c#3445). CraftForge blocks a rebuild when algorithm_params exists or a present recomp_algorithm is nonempty or unreadable. This conservative choice can block changes even when a device uses default parameters. Statistics and independent controls remain available.
+
+### CPU and block queues
+
+[4.9 schedutil](https://android.googlesource.com/kernel/common/+/refs/heads/deprecated/android-4.9-p/kernel/sched/cpufreq_schedutil.c#486) exposes separate up and down limits. [5.10](https://android.googlesource.com/kernel/common/+/refs/heads/android12-5.10/kernel/sched/cpufreq_schedutil.c#655), [6.1](https://android.googlesource.com/kernel/common/+/refs/heads/android14-6.1/kernel/sched/cpufreq_schedutil.c#586) and [6.6](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/kernel/sched/cpufreq_schedutil.c#605) use one interval. A saved up-only value is never silently applied to a bidirectional interval. Select the shared interval explicitly after upgrading.
+
+The [4.9 queue](https://android.googlesource.com/kernel/common/+/refs/heads/deprecated/android-4.9-p/block/elevator.c#1009) and [6.6 queue](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/block/elevator.c#771) can report a bare none or bracketed active scheduler. Keep the live list as the authority for scheduler selection.
+
+### Device checks
+
+With a recoverable test device, inspect Device Support before attempting writes. Confirm that a protected ZRAM device keeps its original swap entry. On a split-rate policy verify that changing one direction leaves the other unchanged. On a shared-rate policy verify that the shared interval is the only setting shown. Recheck after switching governor. Test thermal CPU hotplug during an algorithm change with a simulated backend first.

@@ -118,6 +118,7 @@ internal fun Context.kernelFailure(reason: String): String {
     val id = when {
         error.startsWith("swap_recovery_failed") -> R.string.probe_swap_recovery_failed
         error.startsWith("rollback_failed") || "rollback:" in error -> R.string.probe_restore_failed
+        error == "zram_config_protected" -> R.string.zram_config_protected
         error == "guard_unavailable" -> R.string.probe_guard_unavailable
         error == "timeout" || error == "swapoff_timeout" -> R.string.probe_timeout
         error == "algorithm_not_supported" -> R.string.probe_invalid_node

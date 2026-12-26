@@ -506,6 +506,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             TweakCard(R.string.cpu_scheduler_section, schedulerRows, styles)
 
             val tunableRows = buildList<@Composable () -> Unit> {
+                if (CpuTweak.SHARED_RATE_LIMIT in tweaks) add {
+                    LevelTweak(CpuTweak.SHARED_RATE_LIMIT, R.string.cpu_shared_rate, R.string.cpu_shared_rate_help, CPU_TIMING_RATES, tweaks, { raw, _ -> raw.ifBlank { "—" } }, styles, ::setTweak)
+                }
                 if (CpuTweak.DOWN_RATE_LIMIT in tweaks) add {
                     LevelTweak(CpuTweak.DOWN_RATE_LIMIT, R.string.probe_down_rate, R.string.probe_down_rate_help, CPU_TIMING_RATES, tweaks, { raw, _ -> raw.ifBlank { "—" } }, styles, ::setTweak)
                 }
