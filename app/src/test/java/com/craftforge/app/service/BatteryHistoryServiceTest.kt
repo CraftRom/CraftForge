@@ -158,19 +158,21 @@ class BatteryHistoryServiceTest {
         run()
         val manager = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
         fun shown(field: String) = manager.allNotifications.any { "82%" in it.extras.getString(field).orEmpty() }
-        fun await(field: String, send: Boolean) {
+        // ACTION_BATTERY_CHANGED зберігає останній стан для обох приймачів незалежно від порядку реєстрації.
+        @Suppress("DEPRECATION")
+        app.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED)
+            .putExtra(BatteryManager.EXTRA_LEVEL, 82).putExtra(BatteryManager.EXTRA_PLUGGED, 1))
+        fun await(field: String) {
             val deadline = System.nanoTime() + 5_000_000_000
             while (!shown(field) && System.nanoTime() < deadline) {
-                if (send) app.sendBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED)
-                    .putExtra(BatteryManager.EXTRA_LEVEL, 82).putExtra(BatteryManager.EXTRA_PLUGGED, 1))
                 shadowOf(android.os.Looper.getMainLooper()).idle()
                 Thread.sleep(20)
             }
             assertTrue(shown(field))
         }
-        await(Notification.EXTRA_TEXT, true)
+        await(Notification.EXTRA_TEXT)
         assertFalse(shown(Notification.EXTRA_TITLE))
         BatteryHistoryService.setLimits(app, AlertLimits(chargePercent = 80))
-        await(Notification.EXTRA_TITLE, false)
+        await(Notification.EXTRA_TITLE)
     }
 }
