@@ -85,7 +85,14 @@ class ForegroundApp(private val context: Context) {
 
     private val usage = context.getSystemService(UsageStatsManager::class.java)
     private var last: String? = null
+    private var lastClass: String? = null
     private var checkedAt = 0L
+
+    private fun reset() {
+        last = null
+        lastClass = null
+        checkedAt = 0L
+    }
 
     fun watch(): Flow<String?> = flow {
         while (true) {
@@ -95,13 +102,27 @@ class ForegroundApp(private val context: Context) {
     }
 
     internal fun current(now: Long = System.currentTimeMillis()): String? {
-        if (!hasAccess(context)) return null
+        if (!hasAccess(context)) {
+            reset()
+            return null
+        }
+        if (now < checkedAt) reset()
         // Годинник могли перевести назад; події ж система записує з невеликим запізненням.
-        val from = if (checkedAt in 1..now) checkedAt - OVERLAP_MS else now - FIRST_LOOK_MS
+        val from = if (checkedAt > 0) checkedAt - OVERLAP_MS else now - FIRST_LOOK_MS
         val events = runCatching { usage.queryEvents(from, now) }.getOrNull() ?: return last
         val event = UsageEvents.Event()
         while (events.getNextEvent(event)) {
-            if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) last = event.packageName
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    last = event.packageName
+                    lastClass = event.className
+                }
+                // Стара Activity може закритися вже після відкриття іншої в тому самому застосунку.
+                UsageEvents.Event.ACTIVITY_PAUSED -> if (last == event.packageName && lastClass == event.className) {
+                    last = null
+                    lastClass = null
+                }
+            }
         }
         checkedAt = now
         return last

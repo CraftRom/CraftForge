@@ -1,6 +1,10 @@
 package com.craftforge.app.util
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** Вузол, у якому має лишатися збережене значення. */
 data class NodeTarget(
@@ -36,23 +40,34 @@ class TweakMonitor(
     private var restored = 0
 
     suspend fun check(): Report {
-        if (changed(targets()).isNotEmpty()) {
+        var current = targets()
+        val candidates = changed(current).toSet()
+        if (candidates.isNotEmpty()) {
             // Короткі підсилення під час запуску застосунків — звична робота системи, їх не чіпаємо.
             delay(confirmDelayMs)
-            TweakQueue.run { restore() }
+            TweakQueue.run {
+                current = targets()
+                // Підтверджуємо лише ті самі значення, які відрізнялися до паузи.
+                restore(current.filter { it in candidates })
+            }
         }
-        val current = targets()
         history.keys.retainAll(current.toSet())
         return Report(current.size, restored, current.count(::isAbandoned))
     }
 
-    private suspend fun restore() {
-        val drifted = changed(targets())
+    private suspend fun restore(candidates: List<NodeTarget>) {
+        if (candidates.isEmpty()) return
+        val values = readNodes(candidates.map { it.path }.distinct())
+        val drifted = candidates.filter { target -> values[target.path]?.let(target::isMetBy) == false }
         if (drifted.isEmpty()) return
-        drifted.forEach { history.getOrPut(it) { History() }.attempts++ }
-        reapply(drifted.map { it.group }.toSet())
-        val now = readNodes(drifted.map { it.path })
-        restored += drifted.count { target -> now[target.path]?.let(target::isMetBy) == true }
+        // Вимкнення екрана скасовує очікування й читання, але розпочатий запис завершуємо.
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            drifted.forEach { history.getOrPut(it) { History() }.attempts++ }
+            reapply(drifted.map { it.group }.toSet())
+            val now = readNodes(drifted.map { it.path })
+            restored += drifted.count { target -> now[target.path]?.let(target::isMetBy) == true }
+        }
     }
 
     private fun isAbandoned(target: NodeTarget) = (history[target]?.attempts ?: 0) >= MAX_ATTEMPTS

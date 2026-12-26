@@ -20,6 +20,7 @@ import com.craftforge.app.ui.screens.profileTitle
 import com.craftforge.app.ui.screens.tweakScope
 import com.craftforge.app.util.AutoEngine
 import com.craftforge.app.util.AutoProfiles
+import com.craftforge.app.util.AutoTrigger
 import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.DeviceStateWatcher
@@ -40,7 +41,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -253,8 +253,7 @@ class TweaksService : Service() {
                 if (!isOn) return@transformLatest
                 delay(firstMs)
                 while (true) {
-                    // Вимкнений екран не повинен обірвати запис на півдорозі.
-                    if (withContext(NonCancellable) { check() }) emit(Unit)
+                    if (check()) emit(Unit)
                     delay(everyMs)
                 }
             }
@@ -282,7 +281,8 @@ class TweaksService : Service() {
         val prefs = TweakPrefs.open(this)
         val monitor = TweakMonitor(
             targets = {
-                KernelControlEngine.savedTargets(prefs) + GpuController.default.savedTargets(prefs) + SavedNodeTweaks.default.targets(prefs)
+                if (TweakPrefs.savedCount(prefs) == 0) emptyList()
+                else KernelControlEngine.savedTargets(prefs) + GpuController.default.savedTargets(prefs) + SavedNodeTweaks.default.targets(prefs)
             },
             readNodes = { RootManager.readNodes(it) },
             reapply = { groups ->
@@ -321,7 +321,10 @@ class TweaksService : Service() {
             auto = auto,
             profiles = TweakProfiles.open(this),
             states = DeviceStateWatcher(this, auto.rules) {
-                if (auto.rules.value.run { enabled && screenOff != null }) wakeLock.acquire(HANDOVER_WAKE_MS)
+                val rules = auto.rules.value
+                if ((rules.enabled && rules.screenOff != null) || auto.active.value?.choice?.trigger == AutoTrigger.APP) {
+                    wakeLock.acquire(HANDOVER_WAKE_MS)
+                }
             }.states(),
             isTrialPending = TweakTrial.default?.pending?.map { it != null } ?: flowOf(false),
             onSwitched = { choice ->

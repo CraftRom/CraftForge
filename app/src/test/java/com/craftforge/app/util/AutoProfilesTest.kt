@@ -98,6 +98,14 @@ class AutoProfilesTest {
     }
 
     @Test
+    fun `a sleeping screen ignores the last app even without a usable screen rule`() {
+        val rules = AutoRules(true, screenOff = "deleted", lowBattery = "low", apps = mapOf("x.game" to "game"))
+        val asleep = idle.copy(isScreenOn = false, app = "x.game")
+        assertNull(rules.copy(screenOff = null).choose(asleep))
+        assertEquals("low", rules.choose(asleep.copy(batteryPercent = 5)) { it != "deleted" }?.profile)
+    }
+
+    @Test
     fun `rules survive a restart`() {
         val rules = AutoRules(true, screenOff = night, lowLevel = 30, apps = mapOf("x.game" to game))
         auto.setRules(rules)
@@ -263,8 +271,8 @@ class AutoProfilesTest {
     fun `app on screen is known only with the usage access`() {
         val now = System.currentTimeMillis()
         val usage = shadowOf(app.getSystemService(UsageStatsManager::class.java))
-        fun event(name: String, time: Long, type: Int) =
-            usage.addEvent(EventBuilder.buildEvent().setPackage(name).setTimeStamp(time).setEventType(type).build())
+        fun event(name: String, time: Long, type: Int, activity: String = "Main") =
+            usage.addEvent(EventBuilder.buildEvent().setPackage(name).setClass(activity).setTimeStamp(time).setEventType(type).build())
         event("x.game", now - 60_000, UsageEvents.Event.ACTIVITY_RESUMED)
         event("x.other", now - 50_000, UsageEvents.Event.ACTIVITY_PAUSED)
         fun access(mode: Int) = shadowOf(app.getSystemService(AppOpsManager::class.java))
@@ -279,6 +287,19 @@ class AutoProfilesTest {
         event("x.home", now + 1_000, UsageEvents.Event.ACTIVITY_RESUMED)
         assertEquals("x.home", foreground.current(now + 2_000))
         assertEquals("x.home", foreground.current(now + 60_000))
+        event("x.home", now + 61_000, UsageEvents.Event.ACTIVITY_PAUSED)
+        assertNull(foreground.current(now + 62_000))
+        event("x.game", now + 63_000, UsageEvents.Event.ACTIVITY_RESUMED)
+        assertEquals("x.game", foreground.current(now + 64_000))
+        event("x.game", now + 65_000, UsageEvents.Event.ACTIVITY_RESUMED, "Play")
+        event("x.game", now + 66_000, UsageEvents.Event.ACTIVITY_PAUSED)
+        assertEquals("x.game", foreground.current(now + 67_000))
+        assertNull(foreground.current(now - 120_000))
+        assertEquals("x.game", foreground.current(now + 68_000))
+        access(AppOpsManager.MODE_DEFAULT)
+        assertNull(foreground.current(now + 69_000))
+        access(AppOpsManager.MODE_ALLOWED)
+        assertNull(foreground.current(now + 7_200_000))
     }
 
     @Test
