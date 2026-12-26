@@ -54,7 +54,7 @@ class PlatformReader(context: Context) : InfoReader(context) {
         if (systemFp.isNotBlank() && vendorFp.isNotBlank()) {
             val systemBrand = systemFp.substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
             val vendorBrand = vendorFp.substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
-            if (systemBrand.isNotBlank() && vendorBrand.isNotBlank() && systemBrand != vendorBrand) {
+            if (DeviceFacts.differentVendors(systemBrand, vendorBrand)) {
                 evidence += "system/vendor fingerprint mismatch"
             }
         }
@@ -213,17 +213,11 @@ class PlatformReader(context: Context) : InfoReader(context) {
                 fingerprint.contains("aosp", ignoreCase = true) -> {
                 versioned("AOSP / Custom", "AOSP-like", Build.DISPLAY.orUnknown(Build.VERSION.RELEASE), str(R.string.value_rom_aosp))
             }
-            brandLooksPixel() -> versioned("Pixel UI", "Google Pixel", Build.VERSION.RELEASE.orUnknown(), "OEM")
+            DeviceFacts.isPixel(Build.BRAND, Build.MANUFACTURER, Build.MODEL) -> versioned("Pixel UI", "Google Pixel", Build.VERSION.RELEASE.orUnknown(), "OEM")
             DeviceFacts.isUnofficialAndroid(prop("ro.boot.verifiedbootstate"), prop("ro.product.first_api_level").toIntOrNull(), Build.VERSION.SDK_INT) ->
                 str(R.string.value_rom_custom).let { custom -> versioned(custom, custom, Build.VERSION.RELEASE.orUnknown(), custom) }
             else -> versioned("Android", detectBrandFamily(), Build.VERSION.RELEASE.orUnknown(), str(R.string.value_rom_stock))
         }
-    }
-
-    private fun brandLooksPixel(): Boolean {
-        val manufacturer = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
-        val brand = Build.BRAND.orEmpty().lowercase(Locale.ROOT)
-        return manufacturer == "google" || brand == "google"
     }
 
     private fun detectBrandFamily(): String {

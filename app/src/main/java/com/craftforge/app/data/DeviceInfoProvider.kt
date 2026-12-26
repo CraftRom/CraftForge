@@ -71,16 +71,17 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         val romInfo = platform.detectRomInfo()
         val widevineInfo = readWidevineInfo()
         val cameras = CameraReader(appContext).read()
-        val name = getDeviceName()
+        val identity = DeviceIdentity.read(Build.MODEL, Build.MANUFACTURER, Build.BRAND) { prop(it) }
+        val name = identity.name.orUnknown()
         val gsiInfo = platform.analyzeGsiInfo()
         val gkiInfo = platform.analyzeGkiInfo()
 
         return StaticDeviceInfo(
             deviceName = name,
             customName = getCustomName().takeIf { it != name }.orEmpty(),
-            model = Build.MODEL.orUnknown(),
-            manufacturer = Build.MANUFACTURER.orUnknown(),
-            brand = Build.BRAND.orUnknown(),
+            model = identity.model.orUnknown(),
+            manufacturer = identity.maker.orUnknown(),
+            brand = identity.brand.orUnknown(),
             deviceCodename = Build.DEVICE.orUnknown(),
             androidVersion = Build.VERSION.RELEASE.orUnknown(),
             apiLevel = Build.VERSION.SDK_INT,
@@ -90,7 +91,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             buildType = Build.TYPE.orUnknown(),
             socManufacturer = maker ?: family.takeUnless { it == "Generic" }.orUnknown(),
             socModel = chip.orUnknown(),
-            hardwareSku = HardwareFacts.valid(Build.SKU).orUnknown(),
+            hardwareSku = (HardwareFacts.valid(Build.SKU) ?: HardwareFacts.valid(prop("ro.boot.hardware.sku"))).orUnknown(),
             odmSku = HardwareFacts.valid(Build.ODM_SKU).orUnknown(),
             board = Build.BOARD,
             hardware = Build.HARDWARE,
@@ -106,7 +107,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             internalTotalGb = storage.first / BYTES_IN_GB,
             storageType = getStorageType(),
             simSupported = isSimSupported(),
-            activeSimCount = runCatching { telephonyManager.activeModemCount }.getOrNull(),
+            activeModemCount = runCatching { telephonyManager.activeModemCount }.getOrNull(),
             isEsimSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC),
             displayResolution = getDisplayResolution(),
             displayDensityDpi = getDisplayDensityDpi(),
@@ -159,6 +160,14 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             gkiEvidence = gkiInfo.evidence,
             isGsiDevice = gsiInfo.detected,
             isGkiDevice = gkiInfo.detected,
+            firmwareChannel = identity.firmwareChannel,
+            vendorModel = identity.vendorModel,
+            vendorDevice = identity.vendorDevice?.takeUnless { it.equals(Build.DEVICE, true) },
+            vendorPatch = HardwareFacts.valid(prop("ro.vendor.build.security_patch")),
+            platform = HardwareFacts.valid(prop("ro.board.platform")),
+            buildNumber = HardwareFacts.valid(Build.VERSION.INCREMENTAL),
+            modemCapacity = runCatching { telephonyManager.supportedModemCount }.getOrNull()?.takeIf { it > 0 },
+            wifiCapabilities = network.capabilities(),
             firstApi = prop("ro.product.first_api_level").toIntOrNull()?.takeIf { it in 1..Build.VERSION.SDK_INT },
             mediaClass = Build.VERSION.MEDIA_PERFORMANCE_CLASS.takeIf { it > 0 },
             instructions = cpu.instructions(),
@@ -241,6 +250,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             displayRefreshRate = getDisplayRefreshRateCached(),
             wifiLinkSpeedMbps = connectivity.wifiLinkSpeedMbps,
             wifiStandard = connectivity.wifiStandard,
+            wifiFrequency = connectivity.wifiFrequency,
+            wifiRssi = connectivity.wifiRssi,
             cpuFrequencies = cpuRuntime.frequencies,
             cpuGovernor = cpuRuntime.governor,
             cpuTemperatureC = cpuRuntime.temperatureC,
@@ -251,21 +262,6 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     }
 
     /** Торгова назва від виробника; ім'я, яке дав користувач, показуємо окремо. */
-    private fun getDeviceName(): String {
-        val marketName = listOf(
-            "ro.product.marketname",
-            "ro.product.odm.marketname",
-            "ro.config.marketing_name",
-            "ro.vendor.oplus.market.name",
-            "ro.vivo.market.name"
-        ).firstNotNullOfOrNull { key -> prop(key).takeIf { it.isNotBlank() } }
-        if (marketName != null) return marketName
-
-        val manufacturer = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
-        val model = Build.MODEL.orUnknown()
-        return if (model.startsWith(manufacturer, ignoreCase = true)) model else "$manufacturer $model"
-    }
-
     private fun getCustomName(): String = runCatching {
         Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME)
     }.getOrNull().orEmpty().trim()

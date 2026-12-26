@@ -60,7 +60,7 @@ class DeviceDetailViewModelTest {
         assertTrue(Context.CONNECTIVITY_SERVICE !in calls)
         assertTrue(Context.DISPLAY_SERVICE !in calls)
         val details = provider.getStaticDeviceInfo()
-        assertNull(details.activeSimCount)
+        assertNull(details.activeModemCount)
         assertTrue(details.sensors.isEmpty())
         val dynamic = provider.getDynamicDeviceInfo()
         assertEquals(0, dynamic.displayRefreshRate)

@@ -126,12 +126,17 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_rom_version, info.romVersion),
                 item(R.string.info_rom_type, info.romType),
                 item(R.string.info_security_patch, info.securityPatch),
+                info.firmwareChannel?.let { item(R.string.hw_channel, it) },
+                info.vendorPatch?.let { item(R.string.hw_vendor_patch, it) },
+                info.buildNumber?.let { item(R.string.hw_build_number, it) },
                 item(R.string.info_language, info.language),
                 item(R.string.info_timezone, info.timezone)
             ),
             section(
                 R.string.info_sec_build,
                 item(R.string.info_build_id, info.buildId),
+                info.vendorModel?.let { item(R.string.hw_vendor_model, it) },
+                info.vendorDevice?.let { item(R.string.hw_vendor_device, it) },
                 item(R.string.info_build_type, info.buildType),
                 item(R.string.info_build_fingerprint, info.buildFingerprint),
                 item(R.string.info_abis, info.supportedAbis.joinToString(", ").ifEmpty { str(R.string.common_unknown) })
@@ -191,6 +196,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_hardware_sku, static.hardwareSku),
                 item(R.string.info_odm_sku, static.odmSku),
                 item(R.string.info_board, static.board ?: str(R.string.common_unknown)),
+                static.platform?.let { item(R.string.hw_platform, it) },
                 item(R.string.info_hardware, static.hardware ?: str(R.string.common_unknown)),
                 item(R.string.info_cpu_arch, static.cpuArchitecture),
                 item(R.string.info_cpu_cores, static.cpuCoreCount.toString()),
@@ -270,7 +276,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_telephony,
                 item(R.string.info_sim, yesNo(static.simSupported)),
-                item(R.string.info_sim_slots, static.activeSimCount?.toString() ?: str(R.string.common_unknown)),
+                item(R.string.info_sim_slots, static.activeModemCount?.toString() ?: str(R.string.common_unknown)),
+                static.modemCapacity?.let { item(R.string.hw_modem_capacity, it.toString()) },
                 item(R.string.info_esim, yesNo(static.isEsimSupported)),
                 item(R.string.info_operator, dynamic.networkOperator ?: str(R.string.common_none)),
                 item(R.string.info_data_network, dynamic.networkType ?: str(R.string.common_unknown))
@@ -280,7 +287,10 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_ipv4, dynamic.ipv4Address),
                 item(R.string.info_ipv6, dynamic.ipv6Address),
                 item(R.string.info_wifi, yesNo(static.isWifiSupported)),
+                static.wifiCapabilities?.let { item(R.string.hw_wifi_capabilities, it) },
                 item(R.string.info_wifi_standard, dynamic.wifiStandard ?: str(R.string.common_unknown)),
+                dynamic.wifiFrequency?.let { item(R.string.hw_wifi_frequency, "$it MHz") },
+                dynamic.wifiRssi?.let { item(R.string.hw_wifi_rssi, "$it dBm") },
                 item(R.string.info_wifi_speed, dynamic.wifiLinkSpeedMbps?.let { "$it Mbps" } ?: str(R.string.common_unknown))
             ),
             section(

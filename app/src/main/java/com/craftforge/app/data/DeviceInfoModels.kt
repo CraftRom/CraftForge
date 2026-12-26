@@ -34,7 +34,7 @@ data class StaticDeviceInfo(
     val internalTotalGb: Long,
     val storageType: String,
     val simSupported: Boolean,
-    val activeSimCount: Int?,
+    val activeModemCount: Int?,
     val isEsimSupported: Boolean,
     val displayResolution: String,
     val displayDensityDpi: Int,
@@ -87,6 +87,14 @@ data class StaticDeviceInfo(
     val gkiEvidence: String,
     val isGsiDevice: Boolean,
     val isGkiDevice: Boolean,
+    val firmwareChannel: String? = null,
+    val vendorModel: String? = null,
+    val vendorDevice: String? = null,
+    val vendorPatch: String? = null,
+    val platform: String? = null,
+    val buildNumber: String? = null,
+    val modemCapacity: Int? = null,
+    val wifiCapabilities: String? = null,
     val firstApi: Int? = null,
     val mediaClass: Int? = null,
     val instructions: String? = null,
@@ -132,7 +140,9 @@ data class DynamicDeviceInfo(
     val cpuTemperatureC: Float?,
     val gpuLoad: GpuLoad?,
     val thermalThrottlingStatus: String,
-    val systemUptimeMs: Long
+    val systemUptimeMs: Long,
+    val wifiFrequency: Int? = null,
+    val wifiRssi: Int? = null
 )
 
 data class RomInfo(
@@ -203,7 +213,9 @@ data class ConnectivitySnapshot(
     val ipv4Address: String,
     val ipv6Address: String,
     val wifiLinkSpeedMbps: Int?,
-    val wifiStandard: String?
+    val wifiStandard: String?,
+    val wifiFrequency: Int? = null,
+    val wifiRssi: Int? = null
 )
 
 data class CpuRuntimeSnapshot(

@@ -45,6 +45,21 @@ object DeviceFacts {
     private const val MAX_OFFICIAL_UPGRADES = 7
     private val XIAOMI_ROMS = setOf("MIUI", "HyperOS")
 
+    fun isPixel(brand: String?, maker: String?, model: String?): Boolean =
+        (brand.equals("google", true) || maker.equals("google", true)) &&
+            model?.trim()?.matches(Regex("(?i)(google )?pixel( .*)?")) == true
+
+    /** Суббренди однієї групи можуть мати різні відбитки system та vendor. */
+    fun differentVendors(system: String, vendor: String): Boolean {
+        fun group(raw: String) = when (val brand = raw.trim().lowercase()) {
+            "xiaomi", "redmi", "poco" -> "xiaomi"
+            "oppo", "oplus", "realme", "oneplus" -> "oplus"
+            "vivo", "iqoo" -> "vivo"
+            else -> brand
+        }
+        return system.isNotBlank() && vendor.isNotBlank() && group(system) != group(vendor)
+    }
+
     /** Оболонки, для яких досить однієї властивості з версією. */
     private val SIMPLE_OEM_RULES = listOf(
         RomRule("One UI", "Samsung One UI", "ro.build.version.oneui"),
@@ -56,7 +71,7 @@ object DeviceFacts {
 
     fun detectRom(prop: (String) -> String): RomMatch? {
         fun first(keys: Array<out String>): String? =
-            keys.firstNotNullOfOrNull { key -> prop(key).trim().takeIf { it.isNotEmpty() } }
+            keys.firstNotNullOfOrNull { key -> HardwareFacts.valid(prop(key)) }
 
         for (rule in CUSTOM_RULES) {
             first(rule.props)?.let { return RomMatch(rule.name, rule.family, it, isCustom = true) }
@@ -89,10 +104,13 @@ object DeviceFacts {
      */
     private fun xiaomiRom(first: (Array<out String>) -> String?): RomMatch? {
         val ui = first(arrayOf("ro.miui.ui.version.name", "ro.miui.version.name"))
-        val hyper = first(arrayOf("ro.mi.os.version.incremental", "ro.mi.os.version.name", "ro.mi.os.version.code"))
+        val incremental = first(arrayOf("ro.mi.os.version.incremental"))
+        val hyper = first(arrayOf("ro.mi.os.version.name"))
+        val hyperCode = first(arrayOf("ro.mi.os.version.code"))
         val build = first(arrayOf("ro.build.version.incremental")).orEmpty()
-        if (hyper != null || ui == "V816") {
-            return RomMatch("HyperOS", "Xiaomi HyperOS", versionNumber(hyper ?: build.takeIf { it.startsWith("OS") }.orEmpty()))
+        if (incremental != null || hyper != null || hyperCode != null || ui == "V816") {
+            val version = incremental ?: build.takeIf { it.startsWith("OS") } ?: hyper ?: hyperCode.orEmpty()
+            return RomMatch("HyperOS", "Xiaomi HyperOS", versionNumber(version))
         }
         if (ui == null) return null
         // Повний номер MIUI (V14.0.6.0.TKACNXM) міститься в номері збірки.
@@ -115,17 +133,21 @@ object DeviceFacts {
      * регіоном: у Китаї OnePlus продають саме з ColorOS.
      */
     private fun oplusRom(first: (Array<out String>) -> String?): RomMatch? {
-        first(arrayOf("ro.build.version.realmeui", "ro.realme.ui.version"))
+        first(arrayOf("ro.build.version.realmeui", "ro.realme.ui.version", "ro.build.version.realmeui_version"))
             ?.let { return RomMatch("realme UI", "realme UI", versionNumber(it)) }
         first(arrayOf("ro.oxygen.version", "ro.build.version.oxygen"))
             ?.let { return RomMatch("OxygenOS", "OnePlus OxygenOS", versionNumber(it)) }
         val raw = first(arrayOf("ro.build.version.oplusrom", "ro.build.version.opporom")) ?: return null
-        val brand = first(arrayOf("ro.product.brand")).orEmpty()
-        val region = first(arrayOf("ro.vendor.oplus.regionmark", "ro.oplus.regionmark"))
-        return if (brand.equals("oneplus", ignoreCase = true) && region != null && !region.equals("CN", ignoreCase = true)) {
-            RomMatch("OxygenOS", "OnePlus OxygenOS", versionNumber(raw))
-        } else {
-            RomMatch("ColorOS", "OPPO ColorOS", versionNumber(raw))
+        val brand = first(arrayOf("ro.product.brand", "ro.product.vendor.brand", "ro.product.manufacturer"))
+            ?.lowercase()?.replace(" ", "")
+        val region = first(arrayOf("ro.vendor.oplus.regionmark", "ro.oplus.regionmark", "ro.oppo.regionmark"))?.uppercase()
+        return when {
+            // Спільний номер OPlus не є номером realme UI.
+            brand == "realme" -> RomMatch("realme UI", "realme UI", "")
+            brand == "oneplus" && region == null -> RomMatch("OxygenOS / ColorOS", "OnePlus", versionNumber(raw))
+            brand == "oneplus" && region !in setOf("CN", "CHINA", "CNEX") ->
+                RomMatch("OxygenOS", "OnePlus OxygenOS", versionNumber(raw))
+            else -> RomMatch("ColorOS", "OPPO ColorOS", versionNumber(raw))
         }
     }
 
