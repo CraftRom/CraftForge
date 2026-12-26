@@ -1237,4 +1237,5 @@
     <string name="hw_wifi_frequency">Частота з’єднання</string>
     <string name="hw_wifi_rssi">Рівень сигналу (RSSI)</string>
     <string name="hw_channel">Канал прошивки або регіон обладнання</string>
+    <string name="advice_stale">Пропущено «%1$s», оскільки стан пристрою змінився. Перегляньте оновлені поради.</string>
 </resources>

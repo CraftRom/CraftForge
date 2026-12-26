@@ -25,7 +25,7 @@ class RecommendationsTest {
     val tmp = TemporaryFolder()
 
     private val prefs by lazy { TweakPrefs.open(RuntimeEnvironment.getApplication()) }
-    private val advisor by lazy { Recommendations(tmp.root.path) }
+    private val advisor by lazy { Recommendations(tmp.root.path) { cores } }
 
     /** Redmi 8: ощадні ядра мають більші номери. */
     private val cores = listOf("4-7", "0-7")
@@ -42,6 +42,7 @@ class RecommendationsTest {
     }
 
     private fun redmi8() {
+        node("sys/devices/system/cpu/online", "0-7")
         node("proc/swaps", "Filename Type Size Used Priority\n/dev/block/zram0 partition 2097148 0 -2")
         node("proc/sys/vm/watermark_scale_factor", "1")
         node("proc/sys/vm/dirty_ratio", "99")
@@ -110,5 +111,70 @@ class RecommendationsTest {
         val result = advisor.apply(prefs, Recommendation(Advice.DIRTY_RATIO, "99", "20"))
         assertFalse(result.ok)
         assertFalse(prefs.contains("saved_dirty_ratio"))
+    }
+
+    @Test
+    fun `stale advice cannot replace a newer user choice`() = runBlocking {
+        val ratio = node("proc/sys/vm/dirty_ratio", "99")
+        val item = find().single()
+        ratio.writeText("25")
+        assertEquals(Recommendations.STALE, advisor.apply(prefs, item).err)
+        assertEquals("25", ratio.readText())
+        assertFalse(prefs.contains(item.advice.key))
+    }
+
+    @Test
+    fun `page cluster requires exclusively active zram swap even at apply time`() = runBlocking {
+        node("proc/sys/vm/page-cluster", "3")
+        val swaps = node("proc/swaps", "Filename Type Size Used Priority\n/dev/zram0 partition 100 0 1")
+        val item = find().single()
+        swaps.appendText("\n/data/zram-swapfile file 200 0 0")
+        assertTrue(find().isEmpty())
+        assertEquals(Recommendations.STALE, advisor.apply(prefs, item).err)
+        assertFalse(prefs.contains(item.advice.key))
+    }
+
+    @Test
+    fun `do not move all background tasks to offline cores`() = runBlocking {
+        node("dev/cpuset/background/cpus", "0-7")
+        assertTrue(find().isEmpty())
+        val online = node("sys/devices/system/cpu/online", "0-7")
+        val item = find().single()
+        online.writeText("0-3")
+        assertTrue(find().isEmpty())
+        assertEquals(Recommendations.STALE, advisor.apply(prefs, item).err)
+    }
+
+    @Test
+    fun `missing speed or equal performance does not imply efficiency`() {
+        val clusters = listOf(listOf(0, 1), listOf(2, 3))
+        assertEquals(listOf("0-3"), coreSets(clusters, listOf(0, 1024)))
+        assertEquals(listOf("0-3"), coreSets(clusters, listOf(512, 512)))
+        assertTrue(coreSets(clusters, listOf(1024)).isEmpty())
+        assertEquals(listOf("0-3", "0-5"), coreSets(clusters + listOf(listOf(4, 5)), listOf(512, 512, 1024)))
+        assertTrue(NodeValues.parseCpuList("0-2147483647").isEmpty())
+        assertTrue(NodeValues.parseCpuList("0-3,bad").isEmpty())
+        assertEquals(listOf(300L, 600L), CpuTopology.parseFrequencyTable("600\t300\n600 0 -1"))
+    }
+
+    @Test
+    fun `an unavailable cluster prevents global governor changes`() = runBlocking {
+        val gov = node("policy0/scaling_governor", "schedutil")
+        val options = node("policy0/scaling_available_governors", "schedutil\tperformance\n")
+        val first = CpuCluster(0, gov.parent!!, listOf(CpuCore(0, null)), null, null, gov.path, options.path, null)
+        val second = first.copy(id = 4, govPath = null)
+        assertEquals(listOf("schedutil", "performance"), CpuTopology.readClusterAvailableGovernors(first))
+        assertFalse(KernelControlEngine.setAllClustersGovernor(listOf(first, second), "performance").single().ok)
+        assertEquals("schedutil", gov.readText())
+    }
+
+    @Test
+    fun `CPU refuses an unreadable minimum without changing the maximum`() = runBlocking {
+        val min = node("policy0/scaling_min_freq", "unavailable")
+        val max = node("policy0/scaling_max_freq", "1800000")
+        val cluster = CpuCluster(0, min.parent!!, listOf(CpuCore(0, null)), min.path, max.path, null, null, null)
+        val result = KernelControlEngine.setClusterFreqSafe(cluster, prefs, newMaxKHz = 900000)
+        assertFalse(result.single().ok)
+        assertEquals("1800000", max.readText())
     }
 }

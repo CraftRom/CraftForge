@@ -155,4 +155,18 @@ class GpuDriversTest {
         prefs.edit().putString(GpuController.KEY_GOVERNOR, "performance").commit()
         assertFalse(GpuController(tmp.root.path).applySaved(prefs).single().ok)
     }
+
+    @Test
+    fun `unreadable GPU minimum is not an unrestricted zero`() = runBlocking {
+        val base = "sys/class/misc/mali0/device"
+        node("$base/governor", "quickstep")
+        node("$base/available_frequencies", "150000 202000 890000")
+        val min = node("$base/scaling_min_freq", "unavailable")
+        val max = node("$base/scaling_max_freq", "890000")
+        val device = gpu.read()!!.device
+        assertFalse(gpu.setFrequencies(device, newMax = 202000).single().ok)
+        assertEquals("890000", max.readText())
+        min.writeText("0")
+        assertTrue(gpu.setFrequencies(device, newMax = 202000).single().ok)
+    }
 }

@@ -197,20 +197,20 @@ class GpuController internal constructor(private val root: String) {
         device: GpuDevice, newMin: Long? = null, newMax: Long? = null, ownMin: Long? = null, ownMax: Long? = null
     ): List<RootManager.CmdResult> =
         withContext(Dispatchers.IO) {
+            if (newMin == null && newMax == null) return@withContext emptyList()
             if (device.limitIsIndex) return@withContext listOfNotNull(newMax?.let { setMaxByIndex(device, it) })
-            val minPath = device.minPath ?: return@withContext emptyList()
+            fun unavailable(path: String?) = listOf(RootManager.CmdResult(-1, "", "node_unreadable", used = path))
+            val minPath = device.minPath ?: return@withContext unavailable(null)
             val table = frequencyTable(device)
-            RootManager.invalidateNodeCache(minPath)
-            RootManager.invalidateNodeCache(device.maxPath)
-            val currentMin = readLong(minPath)
-            val currentMax = readLong(device.maxPath)
-            FrequencyLimits.plan(
+            // devfreq допускає 0 як відсутність обмеження. Помилка читання — інший стан.
+            val currentMin = readLong(minPath) ?: return@withContext unavailable(minPath)
+            val currentMax = readLong(device.maxPath) ?: return@withContext unavailable(device.maxPath)
+            val writes = FrequencyLimits.plan(
                 currentMin, currentMax, newMin, newMax,
                 ownMin = ownMin ?: table.minOrNull() ?: currentMin,
                 ownMax = ownMax ?: table.maxOrNull() ?: currentMax
-            ).map { write ->
-                RootManager.writeFrequency(write, minPath, device.maxPath, table)
-            }
+            )
+            RootManager.writeFrequencyPlan(writes, minPath, device.maxPath, table, currentMin, currentMax)
         }
 
     private fun setMaxByIndex(device: GpuDevice, frequency: Long): RootManager.CmdResult {
@@ -273,7 +273,7 @@ class GpuController internal constructor(private val root: String) {
         }
     }
 
-    private fun readLong(path: String): Long = RootManager.readNode(path)?.toLongOrNull() ?: 0L
+    private fun readLong(path: String): Long? = RootManager.readNode(path, forceRefresh = true)?.toLongOrNull()
 
     companion object {
         val default = GpuController(root = "")

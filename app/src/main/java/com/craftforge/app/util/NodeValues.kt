@@ -95,16 +95,17 @@ object NodeValues {
     fun leadingColumnsMatch(written: String, actual: String, count: Int): Boolean =
         leadingColumns(broadcast(written, actual), count) == leadingColumns(actual, count)
 
-    fun parseCpuList(raw: String): List<Int> = raw.trim()
-        .split(Regex("[,\\s]+"))
-        .flatMap { part ->
-            val bounds = part.split('-', limit = 2).map { it.toIntOrNull() }
-            val start = bounds.firstOrNull() ?: return@flatMap emptyList()
-            val end = (if (bounds.size == 2) bounds[1] else start) ?: return@flatMap emptyList()
-            (minOf(start, end)..maxOf(start, end)).toList()
+    fun parseCpuList(raw: String): List<Int> {
+        val ids = sortedSetOf<Int>()
+        for (part in raw.trim().split(Regex("[,\\s]+"))) {
+            val start = part.substringBefore('-').toIntOrNull() ?: return emptyList()
+            val end = part.substringAfter('-').toIntOrNull() ?: return emptyList()
+            // Як у CpuInventory: не розгортаємо пошкоджений діапазон у величезний список.
+            if (start !in 0..255 || end !in start..255) return emptyList()
+            ids.addAll(start..end)
         }
-        .distinct()
-        .sorted()
+        return ids.toList()
+    }
 
     private fun parseHex(value: String): Long? =
         if (value.startsWith("0x")) value.removePrefix("0x").toLongOrNull(16) else null

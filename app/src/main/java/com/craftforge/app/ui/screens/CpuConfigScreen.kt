@@ -90,6 +90,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     // ----------------------------
     // Per-cluster state maps
     // ----------------------------
+    var clusterRanks by remember { mutableStateOf<Map<Int, Long>>(emptyMap()) }
     val clusterGov = remember { mutableStateMapOf<Int, String>() }
     val clusterMin = remember { mutableStateMapOf<Int, String>() }
     val clusterMax = remember { mutableStateMapOf<Int, String>() }
@@ -160,13 +161,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     }
 
     fun clusterTierLabel(clusterId: Int): String {
-        val maxByCluster = clusters.associate { cluster ->
-            // Найвища можлива частота, а не поточна межа: інакше обмежений Big став би Little.
-            cluster.id to (clusterFreqs[cluster.id]?.maxOrNull() ?: 0L)
-        }
-        val distinctMax = maxByCluster.values.filter { it > 0L }.distinct().sorted()
-        if (distinctMax.isEmpty()) return "CPU"
-        val current = maxByCluster[clusterId] ?: 0L
+        val distinctMax = clusterRanks.values.distinct().sorted()
+        if (distinctMax.size < 2 || distinctMax.first() <= 0) return "CPU"
+        val current = clusterRanks[clusterId] ?: return "CPU"
         val highest = distinctMax.last()
         return when {
             distinctMax.size >= 3 && current == highest && (clusters.firstOrNull { it.id == clusterId }?.cores?.size == 1) -> "Prime"
@@ -201,6 +198,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 val runtimeProfile: KernelControlEngine.RuntimeProfile,
                 val clusters: List<CpuCluster>,
                 val clusterSnapshots: List<ClusterSnapshot>,
+                val ranks: Map<Int, Long>,
                 val tweaks: Map<CpuTweak, String>
             )
 
@@ -228,12 +226,14 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 runtimeProfile = profile,
                 clusters = detectedClusters,
                 clusterSnapshots = clusterSnapshots,
+                ranks = detectedClusters.map { it.id }.zip(CpuTopology.clusterSpeeds(detectedClusters)).toMap(),
                 tweaks = readTweaks()
             )
         }
 
         runtimeProfile = snapshot.runtimeProfile
         clusters = snapshot.clusters
+        clusterRanks = snapshot.ranks
         tweaks.clear()
         tweaks.putAll(snapshot.tweaks)
 
@@ -249,8 +249,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
         totalCoreCount = snapshot.clusters.sumOf { it.cores.size }
         commonGovernorOptions = snapshot.clusterSnapshots
-            // Вимкнений кластер свого переліку не показує.
-            .mapNotNull { it.governorList.toSet().ifEmpty { null } }
+            .map { it.governorList.toSet() }
             .reduceOrNull { acc, set -> acc.intersect(set) }
             ?.toList()
             ?.sorted()
@@ -368,7 +367,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         }
                     )
 
-                    if (freqList.isNotEmpty()) {
+                    if (freqList.isNotEmpty() && cluster.minFreqPath != null && cluster.maxFreqPath != null) {
                         SettingsDivider(styles)
 
                         SettingsDropdownRow(
