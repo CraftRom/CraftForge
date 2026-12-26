@@ -62,6 +62,19 @@ Availability varies by device, firmware and permissions. The app includes a Shiz
 - **Before and After** — Run a 15-second comparison of CPU, memory, storage and wake-up latency. CraftForge flags changes within the measurement error.
 - **System** — Find available Android and Xiaomi settings, review permissions, investigate restarts and restore supported system apps removed for the current user.
 
+## Home screen widgets
+
+Long-press an empty area of the home screen, open **Widgets** and choose **CraftForge**. All four widgets work without root.
+
+| Widget | What it shows |
+| --- | --- |
+| Phone status | Battery level, battery temperature and RAM in use |
+| Available RAM | Memory Android can make available to apps, including reclaimable memory |
+| Free storage | Space available to apps on the internal data partition |
+| System sleep | Time in suspend and its share of elapsed time since boot. This differs from screen-off time. |
+
+Tap the refresh icon for a fresh reading or the widget body to open CraftForge. The three compact widgets request updates every 30 minutes. Android may delay them to save power. A dash means the reading is unavailable.
+
 ## Kernel tuning
 
 > [!WARNING]
