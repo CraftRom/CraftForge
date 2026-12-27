@@ -137,4 +137,72 @@ class HistoryWidgetTest {
         assertTrue(threads.none { it.isAlive })
         ids.forEach { assertTrue(host.getViewFor(it).findViewById<TextView>(R.id.widget_time).text.isNotBlank()) }
     }
+
+    @Test
+    fun afterRebootTheTimerReturnsAndTheSystemUpdateFillsTheWidget() {
+        val manager = AppWidgetManager.getInstance(app)
+        val id = shadowOf(manager).createWidget(MemoryWidget::class.java, R.layout.widget_memory)
+        val alarms = shadowOf(app.getSystemService(android.app.AlarmManager::class.java))
+        // Перезавантаження стирає таймери й вигляд віджетів.
+        android.app.PendingIntent.getBroadcast(
+            app, 0, android.content.Intent(app, StatusWidget::class.java).setAction(WidgetUpdates.TICK),
+            android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE
+        )?.let { app.getSystemService(android.app.AlarmManager::class.java).cancel(it); it.cancel() }
+        assertEquals(0, alarms.scheduledAlarms.size)
+        shadowOf(manager).getViewFor(id).findViewById<android.widget.TextView>(R.id.widget_value).text = "?"
+
+        WidgetUpdates.refresh(app, Refresh.RESTORE)
+        val alarm = alarms.scheduledAlarms.single()
+        // Без пробудження телефона.
+        assertEquals(android.app.AlarmManager.ELAPSED_REALTIME, alarm.getType())
+        assertEquals(android.app.AlarmManager.INTERVAL_FIFTEEN_MINUTES, alarm.getIntervalMs())
+        WidgetUpdates.refresh(app, Refresh.RESTORE)
+        assertEquals(1, alarms.scheduledAlarms.size)
+
+        WidgetUpdates.refresh(app, Refresh.ADDED, MemoryWidget::class.java)
+        assertTrue(shadowOf(manager).getViewFor(id).findViewById<android.widget.TextView>(R.id.widget_value).text.toString() != "?")
+    }
+
+    @Test
+    fun sixWidgetsWithCopiesShareOneTimerAndTheLastOneTakesItAway() {
+        val host = shadowOf(AppWidgetManager.getInstance(app))
+        val manager = app.getSystemService(android.app.AlarmManager::class.java)
+        val alarms = shadowOf(manager)
+        // Немає жодного віджета: немає й таймера.
+        WidgetUpdates.refresh(app, Refresh.OPEN)
+        assertEquals(0, alarms.scheduledAlarms.size)
+
+        // Таймер лишився від видаленого віджета: останній onDisabled його скасовує.
+        val tick = android.content.Intent(app, StatusWidget::class.java).setAction(WidgetUpdates.TICK)
+        manager.set(android.app.AlarmManager.ELAPSED_REALTIME, 1, android.app.PendingIntent.getBroadcast(app, 0, tick, android.app.PendingIntent.FLAG_IMMUTABLE))
+        assertEquals(1, alarms.scheduledAlarms.size)
+        WidgetUpdates.refresh(app, Refresh.RESTORE)
+        assertEquals(0, alarms.scheduledAlarms.size)
+
+        val history = BatteryHistory.get(app)
+        history.clear()
+        try {
+            history.add(BatterySample(System.currentTimeMillis() - 60_000, 50, false, true, TweakProfiles.STOCK))
+            val times = listOf(
+                StatusWidget::class.java to R.layout.widget_status, MemoryWidget::class.java to R.layout.widget_memory,
+                StorageWidget::class.java to R.layout.widget_storage, SleepWidget::class.java to R.layout.widget_sleep,
+                ChargeChartWidget::class.java to R.layout.widget_chart, ProfileDrainWidget::class.java to R.layout.widget_drain
+            ).associate { (provider, layout) -> provider to host.createWidgets(provider, layout, 2) }
+            WidgetUpdates.refresh(app, Refresh.ADDED)
+            assertEquals(1, alarms.scheduledAlarms.size)
+            times.forEach { (provider, ids) ->
+                ids.forEach { id ->
+                    val view = host.getViewFor(id)
+                    val updated = view.findViewById<TextView>(R.id.widget_updated) ?: view.findViewById(R.id.widget_time)
+                    assertTrue(provider.simpleName, updated.text.isNotBlank())
+                }
+            }
+            // Очищення видно відразу в усіх копіях.
+            history.clear()
+            WidgetUpdates.refresh(app, Refresh.CLEARED)
+            times.getValue(ChargeChartWidget::class.java).forEach { assertEquals(View.VISIBLE, shownAt(R.id.widget_message, it).visibility) }
+        } finally {
+            history.clear()
+        }
+    }
 }
