@@ -9,7 +9,11 @@ import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.BootGuard
+import com.craftforge.app.util.ChargeLimiter
+import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.createFakeSu
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -174,5 +178,35 @@ class BatteryHistoryServiceTest {
         assertFalse(shown(Notification.EXTRA_TITLE))
         BatteryHistoryService.setLimits(app, AlertLimits(chargePercent = 80))
         await(Notification.EXTRA_TITLE)
+    }
+
+    private fun await(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (!condition() && System.nanoTime() < deadline) Thread.sleep(20)
+        assertTrue(condition())
+    }
+
+    @Test
+    fun `an unfinished charge restoration is shown and retried without the service`() {
+        val boot = File("/proc/sys/kernel/random/boot_id").readText().trim()
+        val saved = File(app.filesDir, "charge-threshold")
+        saved.writeText("$boot\n/sys/class/power_supply/battery/charge_control_end_threshold\n85\n80")
+        try {
+            ChargeLimiter.resetForTests()
+            RootManager.resetForTests(emptyList())
+            assertTrue(BatteryHistoryService.restore(app))
+            await { BatteryHistoryService.limitUnrestored.value }
+            assertTrue(saved.exists())
+            assertTrue(started().isEmpty())
+
+            // Тут вузла немає, тож із root повертати вже нічого.
+            RootManager.resetForTests(listOf(createFakeSu(app.cacheDir)))
+            BatteryHistoryService.restore(app)
+            await { !BatteryHistoryService.limitUnrestored.value }
+            assertFalse(saved.exists())
+        } finally {
+            saved.delete()
+            RootManager.resetForTests(emptyList())
+        }
     }
 }

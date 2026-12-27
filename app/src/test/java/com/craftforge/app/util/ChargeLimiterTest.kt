@@ -23,10 +23,21 @@ class ChargeLimiterTest {
     private val battery get() = File(tmp.root, "sys/class/power_supply/battery").apply { mkdirs() }
     private val token get() = File(tmp.root, "token")
     private fun node(name: String, value: String) = File(battery, name).apply { writeText(value) }
-    private fun limiter(watchSec: Int = 60) = ChargeLimiter(token, tmp.root.path, watchSec)
+    private fun limiter(watchSec: Int = 60) = ChargeLimiter(token, saved, tmp.root.path, watchSec)
+    private val saved get() = File(tmp.root, "threshold")
+    private fun boot(id: String) = File(tmp.root, "proc/sys/kernel/random/boot_id").apply { parentFile!!.mkdirs() }.writeText(id)
+    private fun threshold(value: String) = node("charge_control_end_threshold", value)
+
+    /** Замість [value] у вузлі лишається [kept]: драйвер відкинув запис або округлив його. */
+    private fun fakeWrite(value: Int, kept: Int) = RootManager.resetForTests(
+        listOf(createFakeSu(tmp.newFolder(), "printf() { if [ \"\$2\" = $value ]; then builtin printf $kept; else builtin printf \"\$@\"; fi; }; export -f printf"))
+    )
 
     @Before
-    fun setUp() = RootManager.resetForTests(listOf(createFakeSu(tmp.newFolder())))
+    fun setUp() {
+        boot("boot-1")
+        RootManager.resetForTests(listOf(createFakeSu(tmp.newFolder())))
+    }
 
     @After
     fun tearDown() = RootManager.resetForTests(emptyList())
@@ -99,7 +110,7 @@ class ChargeLimiterTest {
     fun `node that rejects writes gives way to the next one`() {
         // Ядро приймає запис, але лишає своє значення.
         File(battery, "charge_control_end_threshold").apply { writeText("100") }
-        RootManager.resetForTests(listOf(createFakeSu(tmp.newFolder(), "printf() { [ \"\$2\" = 80 ] || builtin printf \"\$@\"; }; export -f printf")))
+        fakeWrite(80, kept = 100)
         val node = node("charging_enabled", "1")
         assertTrue(limiter().update(80, 80))
         assertEquals("0", node.readText())
@@ -140,6 +151,178 @@ class ChargeLimiterTest {
         switch.writeText("0")
         Thread.sleep(1500)
         assertEquals("0", switch.readText())
+        assertFalse(limiter().isActive)
+    }
+
+    @Test
+    fun `the maker threshold comes back instead of 100`() {
+        val node = threshold("85")
+        val limiter = limiter()
+        assertTrue(limiter.update(50, 80))
+        assertEquals("80", node.readText())
+        assertTrue(limiter.update(50, 70))
+        assertEquals("70", node.readText())
+        assertTrue(limiter.release())
+        assertEquals("85", node.readText())
+        assertFalse(limiter.isActive)
+    }
+
+    @Test
+    fun `a new process still knows the maker threshold`() {
+        val node = threshold("85")
+        limiter().update(50, 80)
+        val next = limiter()
+        assertTrue(next.isActive)
+        assertTrue(next.update(50, 75))
+        assertTrue(limiter().release())
+        assertEquals("85", node.readText())
+        assertFalse(limiter().isActive)
+    }
+
+    @Test
+    fun `a stricter threshold set by firmware later is left alone`() {
+        val node = threshold("85")
+        val limiter = limiter()
+        limiter.update(50, 80)
+        node.writeText("75")
+        assertTrue(limiter.update(50, 80))
+        assertEquals("75", node.readText())
+        assertTrue(limiter.release())
+        assertEquals("75", node.readText())
+    }
+
+    @Test
+    fun `firmware change right before the release is not overwritten`() {
+        val node = threshold("85")
+        val limiter = limiter()
+        limiter.update(50, 80)
+        node.writeText("90")
+        assertTrue(limiter.release())
+        assertEquals("90", node.readText())
+        assertFalse(limiter.isActive)
+    }
+
+    @Test
+    fun `a looser firmware threshold is limited again and becomes the original`() {
+        val node = threshold("85")
+        val limiter = limiter()
+        limiter.update(50, 80)
+        node.writeText("100")
+        assertTrue(limiter.update(50, 80))
+        assertEquals("80", node.readText())
+        assertTrue(limiter.release())
+        assertEquals("100", node.readText())
+    }
+
+    @Test
+    fun `the limit never raises the maker threshold`() {
+        val node = threshold("85")
+        val limiter = limiter()
+        assertTrue(limiter.update(50, 90))
+        assertEquals("85", node.readText())
+        assertFalse(limiter.isActive)
+        limiter.update(50, 70)
+        assertTrue(limiter.update(50, 90))
+        assertEquals("85", node.readText())
+        assertFalse(limiter.isActive)
+    }
+
+    @Test
+    fun `without root the original waits for the next attempt`() {
+        val node = threshold("85")
+        val limiter = limiter()
+        limiter.update(50, 80)
+        RootManager.resetForTests(emptyList())
+        assertFalse(limiter.release())
+        assertTrue(limiter.isActive)
+        assertEquals("80", node.readText())
+        RootManager.resetForTests(listOf(createFakeSu(tmp.newFolder())))
+        assertTrue(limiter().release())
+        assertEquals("85", node.readText())
+    }
+
+    @Test
+    fun `a rejected restoration stays pending`() {
+        val node = threshold("85")
+        limiter().update(50, 80)
+        fakeWrite(85, kept = 80)
+        val limiter = limiter()
+        assertFalse(limiter.release())
+        assertTrue(limiter.isActive)
+        setUp()
+        assertTrue(limiter.release())
+        assertEquals("85", node.readText())
+    }
+
+    @Test
+    fun `a record from before the reboot is not applied`() {
+        val node = threshold("85")
+        limiter().update(50, 80)
+        boot("boot-2")
+        RootManager.clearNodeCaches()
+        // Після перезавантаження такий самий поріг міг задати сам телефон.
+        assertTrue(limiter().release())
+        assertEquals("80", node.readText())
+        assertFalse(limiter().isActive)
+    }
+
+    @Test
+    fun `a process killed between saving and writing loses nothing`() {
+        val node = threshold("85")
+        val path = "/sys/class/power_supply/battery/charge_control_end_threshold"
+        saved.writeText("boot-1\n$path\n85\n85,80")
+        assertTrue(limiter().release())
+        assertEquals("85", node.readText())
+        // Те саме під час зміни межі з 80 на 70.
+        for (value in listOf("80", "70")) {
+            node.writeText(value)
+            saved.writeText("boot-1\n$path\n85\n80,70")
+            assertTrue(limiter().release())
+            assertEquals("85", node.readText())
+        }
+    }
+
+    @Test
+    fun `an unknown original or boot leaves the threshold alone`() {
+        val node = threshold("0")
+        assertFalse(limiter().isSupported())
+        assertFalse(limiter().update(90, 80))
+        assertEquals("0", node.readText())
+        node.writeText("85")
+        File(tmp.root, "proc/sys/kernel/random/boot_id").delete()
+        RootManager.clearNodeCaches()
+        assertFalse(limiter().update(90, 80))
+        assertEquals("85", node.readText())
+    }
+
+    @Test
+    fun `a threshold rounded by the driver is put back`() {
+        val node = threshold("85")
+        fakeWrite(80, kept = 78)
+        val limiter = limiter()
+        assertFalse(limiter.update(50, 80))
+        assertEquals("85", node.readText())
+        assertFalse(limiter.isActive)
+    }
+
+    @Test
+    fun `a new process resumes the node it paused, not the first one it finds`() {
+        val threshold = threshold("100")
+        val switch = node("charging_enabled", "1")
+        fakeWrite(80, kept = 100)
+        assertTrue(limiter().update(80, 80))
+        assertEquals("0", switch.readText())
+        assertTrue(limiter().release())
+        assertEquals("1", switch.readText())
+        assertEquals("100", threshold.readText())
+    }
+
+    @Test
+    fun `a pause left by the previous version is resumed`() {
+        val switch = node("charging_enabled", "0")
+        token.writeText("123456")
+        assertTrue(limiter().release())
+        assertEquals("1", switch.readText())
         assertFalse(limiter().isActive)
     }
 }

@@ -94,6 +94,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     val limits by rememberFromPrefs(alertPrefs) { BatteryHistoryService.limits(alertPrefs) }
     val chargeLimit by rememberFromPrefs(alertPrefs) { BatteryHistoryService.chargeLimit(alertPrefs) }
     val isLimitRejected by BatteryHistoryService.limitRejected.collectAsStateWithLifecycle()
+    val isLimitUnrestored by BatteryHistoryService.limitUnrestored.collectAsStateWithLifecycle()
     var canLimit by remember { mutableStateOf(false) }
     LaunchedEffect(isRooted) { if (isRooted == true) canLimit = withContext(Dispatchers.IO) { ChargeLimiter.get(app).isSupported() } }
     var period by remember { mutableStateOf<BatteryPeriod?>(null) }
@@ -143,9 +144,15 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                 )
                 if (isRecording || limits.isAny || chargeLimit > 0) BackgroundLimitRow(isRooted == true, styles)
             }
-            if (canLimit) {
+            // Незавершене відновлення показуємо й тоді, коли root уже відкликано.
+            if (canLimit || isLimitUnrestored) {
+                val limitText = when {
+                    isLimitRejected -> R.string.charge_limit_rejected
+                    isLimitUnrestored -> R.string.charge_limit_unrestored
+                    else -> R.string.charge_limit_text
+                }
                 StyledBlockCard(title = "", styles = styles) {
-                    AlertRow(R.string.charge_limit, if (isLimitRejected) R.string.charge_limit_rejected else R.string.charge_limit_text, chargeLimit, LIMIT_LEVELS, "%", styles) {
+                    AlertRow(R.string.charge_limit, limitText, chargeLimit, LIMIT_LEVELS, "%", styles) {
                         if (!BatteryHistoryService.setChargeLimit(app, it)) Toast.makeText(app, R.string.start_failed_title, Toast.LENGTH_LONG).show()
                     }
                 }

@@ -9,21 +9,28 @@ import java.io.File
  *
  * Якщо система завершить застосунок саме тоді, коли заряджання вимкнено, телефон розрядився б і з кабелем. Тому
  * кожне вимкнення супроводжує окремий root-процес, який увімкне його сам.
+ *
+ * Поріг лишається в ядрі й після завершення застосунку, а виробник міг задати свій. Тому початкове значення
+ * записуємо у файл [thresholdFile] ще до зміни й повертаємо саме його, а не 100.
  */
-class ChargeLimiter internal constructor(private val token: File, private val root: String = "", private val watchSec: Int = 60) {
+class ChargeLimiter internal constructor(
+    private val token: File,
+    private val thresholdFile: File,
+    private val root: String = "",
+    private val watchSec: Int = 60
+) {
 
     /** @param stop значення, що вимикає заряджання; null — у вузол записують сам поріг. */
     private class Node(val path: String, val run: String, val stop: String?, val isReadable: Boolean = true)
+
+    /** @param ours значення, які міг записати застосунок. Якщо у вузлі щось інше, його змінила прошивка. */
+    private class Threshold(val boot: String, val path: String, val original: Int, val ours: Set<Int>)
 
     private var node: Node? = null
 
     /** Вузли, які є, але записів не приймають. */
     private val rejected = mutableSetOf<Node>()
     private var hasWorked = false
-
-    /** Лише успішно заданий апаратний поріг потрібно скидати. */
-    @Volatile
-    private var thresholdSet = false
 
     /** Вимкнене заряджання бачить цей об'єкт; інакше файл міг лишитися від минулого запуску. */
     private var isHeld = false
@@ -32,16 +39,29 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
     private val hasToken: Boolean get() = token.length() > 0
 
     /** Чи є що повертати. */
-    val isActive: Boolean get() = thresholdSet || hasToken
+    val isActive: Boolean get() = thresholdFile.length() > 0 || hasToken
 
     /** Викликати поза головним потоком. */
     @Synchronized
     fun isSupported(): Boolean = find() != null
 
-    private fun find(): Node? = node ?: NODES.firstOrNull { node ->
-        val path = root + node.path
-        node !in rejected && RootManager.nodeWritable(path) && (!node.isReadable || RootManager.readNode(path, forceRefresh = true)?.trim()?.toIntOrNull() != null)
-    }?.also { node = it }
+    private fun find(): Node? = node ?: (held() ?: NODES.firstOrNull { it !in rejected && isUsable(it) })?.also { node = it }
+
+    private fun isUsable(node: Node): Boolean = RootManager.nodeWritable(root + node.path) && when {
+        node.stop == null -> threshold(node) != null
+        node.isReadable -> value(node)?.toIntOrNull() != null
+        else -> true
+    }
+
+    /** Вузол, який уже змінено, можливо, ще минулим процесом: повертати треба саме його, а не перший придатний. */
+    private fun held(): Node? = when {
+        hasToken -> {
+            // До версії з назвою вузла у файлі був лише номер.
+            val path = runCatching { token.readText() }.getOrNull()?.substringAfter(' ', "").orEmpty()
+            NODES.firstOrNull { it.path == path } ?: NODES.firstOrNull { it.stop != null && it !in rejected && isUsable(it) }
+        }
+        else -> savedThreshold()?.let { saved -> NODES.firstOrNull { it.path == saved.path } }
+    }
 
     /** Викликати на кожну зміну заряду: після під'єднання кабелю ядро може скинути вузол саме. */
     @Synchronized
@@ -49,16 +69,14 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
         while (true) {
             val node = find() ?: return false
             if (update(node, percent, limit)) return true
-            if (hasWorked || !RootManager.hasRoot()) return false
+            if (hasWorked || isActive || !RootManager.hasRoot()) return false
             rejected += node
             this.node = null
         }
     }
 
     private fun update(node: Node, percent: Int, limit: Int): Boolean {
-        if (node.stop == null) {
-            return write(node, limit.toString()).also { if (it) thresholdSet = true }
-        }
+        if (node.stop == null) return updateThreshold(node, limit)
         val owned = hasToken
         if (!owned) isHeld = false
         val isStopped = if (node.isReadable) value(node) == node.stop else owned
@@ -66,37 +84,81 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
         if (isStopped && !owned) return true
         return when {
             percent >= limit || (isStopped && percent > limit - GAP) -> if (isStopped && isHeld) true else stop(node, limit - GAP)
-            owned -> release()
+            owned -> resume()
             else -> true
         }
     }
 
-    /** Знову дозволяє заряджання без меж. */
+    /** Поріг виробника діє й далі: обмеження застосунку може бути лише суворішим за нього. */
+    private fun updateThreshold(node: Node, limit: Int): Boolean {
+        val current = threshold(node) ?: return false
+        val saved = savedThreshold()?.takeIf { current in it.ours }
+        // Не наше значення задала прошивка, тож тепер початкове саме воно.
+        val original = saved?.original ?: current
+        val target = minOf(limit, original)
+        if (current != target) {
+            val boot = boot() ?: return false
+            // Зберігаємо до запису: застосунок можуть завершити між ними.
+            if (!save(Threshold(boot, node.path, original, setOf(current, target)))) return false
+            if (!write(node, target.toString())) {
+                val actual = threshold(node) ?: return false
+                if (actual == current) {
+                    if (saved != null) save(saved) else thresholdFile.delete()
+                } else {
+                    // Драйвер округлив значення. Такий поріг не той, про який просили, тож повертаємо початковий.
+                    save(Threshold(boot, node.path, original, setOf(actual)))
+                    restoreThreshold()
+                }
+                return false
+            }
+            save(Threshold(boot, node.path, original, setOf(target)))
+        }
+        if (target == original) thresholdFile.delete()
+        return true
+    }
+
+    /** Повертає все, як було до застосунку. @return false, якщо поки не вдалося; початкове значення лишається збереженим. */
     @Synchronized
     fun release(): Boolean {
-        if (!isActive) return true
-        val node = find() ?: return false
-        val ok = write(node, node.run)
-        if (ok) {
-            // Порожній файл скасовує сторожа. Зникнення каталогу означає деінсталяцію.
-            // Старий сторож не повинен скасовувати пізнішу паузу від прошивки.
-            if (hasToken) runCatching { token.writeText("") }.onFailure { token.delete() }
-            isHeld = false
-            thresholdSet = false
+        val isRestored = restoreThreshold()
+        return resume() && isRestored
+    }
+
+    private fun restoreThreshold(): Boolean {
+        val saved = savedThreshold() ?: return true
+        val node = NODES.first { it.path == saved.path }
+        val current = threshold(node)
+        if (current == null) {
+            // Вузол зник, а не просто недоступний без root.
+            if (!RootManager.hasRoot() || RootManager.nodeExists(root + node.path, forceRefresh = true)) return false
+        } else if (current in saved.ours && !write(node, saved.original.toString())) {
+            return false
         }
-        return ok
+        thresholdFile.delete()
+        return true
+    }
+
+    private fun resume(): Boolean {
+        if (!hasToken) return true
+        val node = held() ?: return false
+        if (!write(node, node.run)) return false
+        // Порожній файл скасовує сторожа. Зникнення каталогу означає деінсталяцію.
+        // Старий сторож не повинен скасовувати пізнішу паузу від прошивки.
+        runCatching { token.writeText("") }.onFailure { token.delete() }
+        isHeld = false
+        return true
     }
 
     private fun stop(node: Node, resumeAt: Int): Boolean {
         val wasHeld = isHeld || hasToken
-        val id = System.nanoTime().toString()
+        val id = "${System.nanoTime()} ${node.path}"
         if (runCatching { token.writeText(id) }.isFailure) return false
         if (!startWatchdog(node, id, resumeAt)) {
-            if (wasHeld) release() else runCatching { token.writeText("") }
+            if (wasHeld) resume() else runCatching { token.writeText("") }
             return false
         }
         if (!write(node, node.stop.orEmpty())) {
-            release()
+            resume()
             return false
         }
         isHeld = true
@@ -104,6 +166,28 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
     }
 
     private fun value(node: Node) = RootManager.readNode(root + node.path, forceRefresh = true)?.trim()
+
+    /** null — значення невідоме, а отже, його не можна й змінювати: повернути було б нічого. */
+    private fun threshold(node: Node): Int? = value(node)?.toIntOrNull()?.takeIf { it in 1..100 }
+
+    private fun boot(): String? = RootManager.readNode("$root/proc/sys/kernel/random/boot_id")
+
+    /** Після перезавантаження ядро саме повертає свій поріг, тож запис із минулого завантаження відкидаємо. */
+    private fun savedThreshold(): Threshold? {
+        if (thresholdFile.length() == 0L) return null
+        val lines = runCatching { thresholdFile.readLines() }.getOrNull() ?: return null
+        val saved = runCatching {
+            Threshold(lines[0], NODES.first { it.path == lines[1] && it.stop == null }.path, lines[2].toInt(), lines[3].split(',').map(String::toInt).toSet())
+        }.getOrNull()
+        val boot = boot()
+        if (saved != null && (boot == null || saved.boot == boot)) return saved
+        thresholdFile.delete()
+        return null
+    }
+
+    private fun save(threshold: Threshold): Boolean = with(threshold) {
+        runCatching { thresholdFile.replaceText(listOf(boot, path, original, ours.joinToString(",")).joinToString("\n")) }.isSuccess
+    }
 
     private fun write(node: Node, value: String): Boolean {
         if (node.isReadable && value(node) == value) return true
@@ -121,7 +205,7 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
               $on || return 1
               ${if (node.isReadable) "[ \"\$(cat ${RootManager.shellQuote(root + node.path)})\" = ${RootManager.shellQuote(node.run)} ]" else "true"}
             }
-            mine() { [ "${'$'}(cat $file 2>/dev/null)" = $id ]; }
+            mine() { [ "${'$'}(cat $file 2>/dev/null)" = ${RootManager.shellQuote(id)} ]; }
             while sleep $watchSec; do
               if [ ! -e $file ]; then
                 [ -d ${RootManager.shellQuote(token.absoluteFile.parent.orEmpty())} ] && exit 0
@@ -161,8 +245,10 @@ class ChargeLimiter internal constructor(private val token: File, private val ro
         @Volatile
         private var instance: ChargeLimiter? = null
 
+        internal fun resetForTests() { instance = null }
+
         fun get(context: Context): ChargeLimiter = instance ?: synchronized(this) {
-            instance ?: ChargeLimiter(File(context.applicationContext.filesDir, "charge-limit")).also { instance = it }
+            instance ?: context.applicationContext.filesDir.let { ChargeLimiter(File(it, "charge-limit"), File(it, "charge-threshold")) }.also { instance = it }
         }
     }
 }

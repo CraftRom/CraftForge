@@ -89,7 +89,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         appendLine(refreshRate())
 
         section("Battery control")
-        appendLine("charge limit: ${BatteryHistoryService.chargeLimit(BatteryHistoryService.prefs(context))}, rejected ${BatteryHistoryService.limitRejected.value}")
+        appendLine("charge limit: ${BatteryHistoryService.chargeLimit(BatteryHistoryService.prefs(context))}, rejected ${BatteryHistoryService.limitRejected.value}, unrestored ${BatteryHistoryService.limitUnrestored.value}")
         // Лише числа: за номерами видно формат, а назв застосунків тут немає.
         appendLine(shellOrOwn("dumpsys batterystats --usage | grep -iE '^ *(uid |capacity)' | head -n 5"))
 
