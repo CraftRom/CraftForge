@@ -7,18 +7,20 @@
     <TextView
         android:id="@+id/widget_value"
         android:layout_width="match_parent"
+        android:layout_marginEnd="8dp"
         android:layout_height="32dp"
-        android:autoSizeMaxTextSize="24sp"
-        android:autoSizeMinTextSize="12sp"
-        android:autoSizeTextType="uniform"
         android:gravity="center_vertical"
         android:maxLines="1"
         android:text="@string/widget_empty"
         android:textColor="@color/widget_text"
-        android:textStyle="bold" />
+        android:textStyle="bold"
+        android:autoSizeMaxTextSize="24sp"
+        android:autoSizeMinTextSize="7dp"
+        android:autoSizeTextType="uniform" />
 
     <ProgressBar
         android:id="@+id/widget_bar"
+        android:importantForAccessibility="no"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="8dp"
@@ -40,19 +42,25 @@
             <TextView
                 android:id="@+id/widget_share"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="22dp"
+                android:gravity="center_vertical"
                 android:maxLines="1"
                 android:textColor="@color/widget_text"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:autoSizeMaxTextSize="14sp"
+                android:autoSizeMinTextSize="7dp"
+                android:autoSizeTextType="uniform" />
 
             <TextView
                 android:id="@+id/widget_time"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="18dp"
+                android:gravity="center_vertical"
                 android:maxLines="1"
                 android:textColor="@color/widget_text_muted"
-                android:textSize="12sp" />
+                android:autoSizeMaxTextSize="12sp"
+                android:autoSizeMinTextSize="7dp"
+                android:autoSizeTextType="uniform" />
         </LinearLayout>
 
         <ImageView
