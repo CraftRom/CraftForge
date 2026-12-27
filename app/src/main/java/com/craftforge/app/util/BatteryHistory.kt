@@ -3,7 +3,10 @@ package com.craftforge.app.util
 import android.content.Context
 import java.io.File
 import java.io.RandomAccessFile
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Стан від цієї миті й до наступного запису.
@@ -21,10 +24,29 @@ data class BatterySample(
     val isStart: Boolean = false
 )
 
-/** @param perHour відсотків за годину; null — даних замало, щоб число щось означало. */
-data class Drain(val timeMs: Long, val perHour: Double?)
+/**
+ * @param perHour відсотків за годину; null — даних замало, щоб число щось означало.
+ * @param error на скільки [perHour] може відрізнятися від справжнього лише через округлення заряду.
+ */
+data class Drain(val timeMs: Long, val perHour: Double?, val error: Double = 0.0)
 
 data class ProfileDrain(val profile: String, val screenOn: Drain, val screenOff: Drain)
+
+/**
+ * Скільки проміжку справді записано.
+ *
+ * @param missingMs час без записів, зокрема й до першого з них.
+ * @param breaks перерви після першого запису; коротші за хвилину не рахуємо.
+ */
+data class Coverage(val recordedMs: Long, val chargingMs: Long, val missingMs: Long, val breaks: Int, val longestBreakMs: Long)
+
+/** @param perHour на скільки більше, ніж в основного профілю, відсотків за годину; null — різниця не більша за похибку. */
+data class DrainDifference(val perHour: Double?)
+
+/** Різниця з основним профілем за однакового стану екрана; null — для порівняння замало даних. */
+data class ProfileDifference(val profile: String, val screenOn: DrainDifference?, val screenOff: DrainDifference?)
+
+data class Comparison(val base: String, val others: List<ProfileDifference>)
 
 /**
  * Стан, що триває досі.
@@ -41,7 +63,8 @@ data class CurrentState(val isCharging: Boolean, val isScreenOn: Boolean, val ti
  * @param drain витрата лише за завершені проміжки між записами.
  */
 data class BatteryPeriod(
-    val samples: List<BatterySample>, val drain: List<ProfileDrain>, val from: Long, val to: Long, val current: CurrentState? = null
+    val samples: List<BatterySample>, val drain: List<ProfileDrain>, val from: Long, val to: Long, val current: CurrentState? = null,
+    val coverage: Coverage = Coverage(0, 0, 0, 0, 0)
 )
 
 /** Журнал батареї у файлі: один рядок на зміну. Викликати поза головним потоком. */
@@ -158,6 +181,10 @@ class BatteryHistory internal constructor(private val file: File, private val cl
         const val KEEP_MS = 7 * DAY_MS
         internal const val MAX_BYTES = 1_000_000L
         private const val MIN_TIME_MS = 30 * 60_000L
+
+        /** Для порівняння треба більше, ніж для самого числа: коротка гра чи дзвінок змінюють витрату сильніше за профіль. */
+        internal const val MIN_COMPARE_MS = 2 * 3_600_000L
+        private const val MIN_BREAK_MS = 60_000L
         internal const val PRUNE_MS = 3_600_000L
 
         @Volatile
@@ -194,7 +221,47 @@ class BatteryHistory internal constructor(private val file: File, private val cl
                 CurrentState(it.isCharging, it.isScreenOn, now - known[index].timeMs, now - it.timeMs)
             }
             val from = maxOf(since, samples.firstOrNull()?.timeMs ?: since).coerceAtMost(now - 1)
-            return BatteryPeriod(samples, drain(known, since), from, now, current)
+            return BatteryPeriod(samples, drain(known, since), from, now, current, coverage(known, since, now, isRecording))
+        }
+
+        private fun coverage(known: List<BatterySample>, since: Long, now: Long, isRecording: Boolean): Coverage {
+            var recorded = 0L
+            var charging = 0L
+            val breaks = mutableListOf<Long>()
+            fun count(from: BatterySample, end: Long, isKnown: Boolean) {
+                val timeMs = end - maxOf(from.timeMs, since)
+                when {
+                    timeMs <= 0 -> Unit
+                    !isKnown -> if (timeMs >= MIN_BREAK_MS) breaks += timeMs
+                    else -> {
+                        recorded += timeMs
+                        if (from.isCharging) charging += timeMs
+                    }
+                }
+            }
+            known.zipWithNext { from, to -> count(from, to.timeMs, !to.isStart) }
+            known.lastOrNull()?.let { count(it, now, isRecording) }
+            return Coverage(recorded, charging, now - since - recorded, breaks.size, breaks.maxOrNull() ?: 0)
+        }
+
+        /**
+         * Порівнює витрату лише за однакового стану екрана й лише там, де обидва профілі працювали досить довго.
+         * Основний профіль — заводський, а якщо з ним порівняти нічого — той, що працював найдовше.
+         *
+         * @return null, якщо порівняти нічого.
+         */
+        fun compare(drain: List<ProfileDrain>): Comparison? {
+            fun difference(base: Drain, other: Drain): DrainDifference? {
+                if (base.perHour == null || other.perHour == null || minOf(base.timeMs, other.timeMs) < MIN_COMPARE_MS) return null
+                val more = other.perHour - base.perHour
+                return DrainDifference(more.takeIf { abs(it) > hypot(base.error, other.error) })
+            }
+            return drain.sortedByDescending { it.profile == TweakProfiles.STOCK }.firstNotNullOfOrNull { base ->
+                drain.filter { it !== base }
+                    .map { ProfileDifference(it.profile, difference(base.screenOn, it.screenOn), difference(base.screenOff, it.screenOff)) }
+                    .filter { it.screenOn != null || it.screenOff != null }
+                    .takeIf { it.isNotEmpty() }?.let { Comparison(base.profile, it) }
+            }
         }
 
         /**
@@ -206,26 +273,37 @@ class BatteryHistory internal constructor(private val file: File, private val cl
             val fullMah = samples.filter { it.percent >= 20 }.mapNotNull { sample -> sample.chargeMah?.takeIf { it > 0 }?.let { it * 100.0 / sample.percent } }
                 .sorted().let { it.getOrNull(it.size / 2) }
 
-            class Sum(var timeMs: Long = 0, var percent: Double = 0.0)
+            /** @param rounding сума квадратів похибок. Вона є лише на краях безперервного відрізка: усередині округлення взаємно зникає. */
+            class Sum(var timeMs: Long = 0, var percent: Double = 0.0, var rounding: Double = 0.0)
             val sums = linkedMapOf<Pair<String, Boolean>, Sum>()
+            var run: Any? = null
             samples.zipWithNext { from, to ->
+                if (to.isStart || from.isCharging) run = null
                 if (to.isStart || from.isCharging || to.timeMs <= since) return@zipWithNext
                 val timeMs = to.timeMs - maxOf(from.timeMs, since)
                 val share = if (from.timeMs < since) timeMs.toDouble() / (to.timeMs - from.timeMs) else 1.0
-                val spent = if (fullMah != null && from.chargeMah != null && to.chargeMah != null) {
-                    (from.chargeMah - to.chargeMah) * 100 / fullMah
+                // Крок виміру: 1 мА·год за лічильником або цілий відсоток.
+                val step: Double
+                val spent: Double
+                if (fullMah != null && from.chargeMah != null && to.chargeMah != null) {
+                    step = 100 / fullMah
+                    spent = (from.chargeMah - to.chargeMah) * step
                 } else {
-                    (from.percent - to.percent).toDouble()
+                    step = 1.0
+                    spent = (from.percent - to.percent).toDouble()
                 }
+                val key = Triple(from.profile, from.isScreenOn, step)
                 sums.getOrPut(from.profile to from.isScreenOn) { Sum() }.apply {
                     this.timeMs += timeMs
                     percent += spent * share
+                    if (key != run) rounding += step * step
                 }
+                run = key
             }
             fun drain(profile: String, screenOn: Boolean): Drain {
                 val sum = sums[profile to screenOn] ?: return Drain(0, null)
                 val perHour = (sum.percent * 3_600_000 / sum.timeMs).coerceAtLeast(0.0)
-                return Drain(sum.timeMs, perHour.takeIf { sum.timeMs >= MIN_TIME_MS })
+                return Drain(sum.timeMs, perHour.takeIf { sum.timeMs >= MIN_TIME_MS }, sqrt(sum.rounding) * 3_600_000 / sum.timeMs)
             }
             return sums.keys.map { it.first }.distinct()
                 .map { ProfileDrain(it, drain(it, true), drain(it, false)) }

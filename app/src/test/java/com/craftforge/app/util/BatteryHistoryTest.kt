@@ -282,4 +282,61 @@ class BatteryHistoryTest {
         history.period(day, false)
         assertEquals(0L, file.length())
     }
+
+    @Test
+    fun `recorded time, charging and breaks add up to the whole period`() {
+        // Доба від 6:00 до 30:00: запис із 10:00, перерва 14:00–17:00, секундний перезапуск о 20:00.
+        val samples = listOf(
+            sample(10.0, 90, start = true), sample(12.0, 80, charging = true), sample(14.0, 90),
+            sample(17.0, 70, start = true), sample(20.0, 60), sample(20.0 + 1 / 3600.0, 60, start = true)
+        )
+        val coverage = period(samples, now = 30.0).coverage
+        assertEquals(17 * hour - 1_000, coverage.recordedMs)
+        assertEquals(2 * hour, coverage.chargingMs)
+        assertEquals(day - coverage.recordedMs, coverage.missingMs)
+        assertEquals(1, coverage.breaks)
+        assertEquals(3 * hour, coverage.longestBreakMs)
+        // Запис зупинено: час після останнього рядка невідомий.
+        val stopped = period(samples, now = 30.0, isRecording = false).coverage
+        assertEquals(2, stopped.breaks)
+        assertEquals(10 * hour - 1_000, stopped.longestBreakMs)
+        // Стан перед межею діє й після неї.
+        assertEquals(day, period(listOf(sample(0.0, 90)), now = 30.0).coverage.recordedMs)
+        assertEquals(day, period(emptyList(), now = 30.0).coverage.missingMs)
+    }
+
+    @Test
+    fun `profiles are compared only in the same screen state and with enough time`() {
+        fun drain(profile: String, onHours: Double, on: Double, offHours: Double, off: Double) =
+            ProfileDrain(profile, Drain((onHours * hour).toLong(), on, 0.3), Drain((offHours * hour).toLong(), off, 0.3))
+        val stock = drain("stock", 3.0, 10.0, 5.0, 1.0)
+        val result = BatteryHistory.compare(listOf(drain("economy", 9.0, 8.0, 5.0, 1.2), stock, drain("game", 1.9, 20.0, 1.0, 3.0)))!!
+        assertEquals("stock", result.base)
+        // «game» працював менше ніж 2 години, тож висновків про нього немає.
+        assertEquals(listOf("economy"), result.others.map { it.profile })
+        assertEquals(-2.0, result.others.single().screenOn!!.perHour!!, 1e-9)
+        // Різниця 0,2 менша за похибку.
+        assertEquals(DrainDifference(null), result.others.single().screenOff)
+
+        assertNull(BatteryHistory.compare(listOf(stock)))
+        assertNull(BatteryHistory.compare(listOf(stock, drain("game", 1.9, 20.0, 1.0, 3.0))))
+        // Екран увімкнено в одного, вимкнено в іншого.
+        assertNull(BatteryHistory.compare(listOf(drain("a", 5.0, 9.0, 0.0, 0.0), drain("b", 0.0, 0.0, 5.0, 1.0))))
+        // Заводського немає: основним стає той, що працював найдовше.
+        assertEquals("a", BatteryHistory.compare(listOf(drain("a", 9.0, 9.0, 9.0, 1.0), drain("b", 3.0, 5.0, 3.0, 1.0)))!!.base)
+    }
+
+    @Test
+    fun `rounding error grows with every separate run and not with every sample`() {
+        fun error(vararg samples: BatterySample) = BatteryHistory.drain(samples.toList()).first { it.profile == "stock" }.screenOn.error
+        assertEquals(0.25, error(sample(0.0, 90), sample(1.0, 80), sample(2.0, 70), sample(4.0, 60)), 1e-9)
+        // Чотири окремі відрізки по годині.
+        val pieces = (0..7).map { sample(it.toDouble(), 90 - it, screen = it % 2 == 0) } + sample(8.0, 80)
+        assertEquals(0.5, error(*pieces.toTypedArray()), 1e-9)
+        // Заряджання й перерва теж розривають відрізок.
+        assertEquals(kotlin.math.sqrt(2.0) / 2, error(sample(0.0, 90), sample(1.0, 80, charging = true), sample(2.0, 90), sample(3.0, 80)), 1e-9)
+        assertEquals(kotlin.math.sqrt(2.0) / 2, error(sample(0.0, 90), sample(1.0, 80), sample(5.0, 70, start = true), sample(6.0, 60)), 1e-9)
+        // Лічильник із кроком 1 мА·год на батареї 5000 мА·год.
+        assertEquals(0.02, error(sample(0.0, 50, mah = 2500), sample(1.0, 50, mah = 2475)), 1e-3)
+    }
 }
