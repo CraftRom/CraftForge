@@ -613,6 +613,15 @@
     <string name="battery_stop">Вимкнути</string>
     <string name="battery_record">Записувати історію</string>
     <string name="battery_record_text">Працює окремо від твіків, без root, і триває після перезавантаження.</string>
+    <string name="battery_state_starting">Запускається…</string>
+    <string name="battery_state_running">Запис триває.</string>
+    <string name="battery_state_blocked">Запису немає.</string>
+    <string name="battery_start_retry">Спробувати запустити знову</string>
+    <string name="battery_blocked_background">Android не дозволив запустити службу, коли застосунок був у фоні.</string>
+    <string name="battery_blocked_denied">Система відмовила в дозволі, потрібному службі.</string>
+    <string name="battery_blocked_stopped">Система зупинила службу.</string>
+    <string name="battery_blocked_silent">Система не відповіла на запуск. Перевірте автозапуск і обмеження фонової роботи застосунку.</string>
+    <string name="battery_blocked_other">Служба не запустилася: %1$s.</string>
     <string name="battery_start_failed">Система не дозволила запустити службу, тому історія батареї не записується. Відкрийте застосунок, щоб запустити її.</string>
     <string name="battery_clear">Видалити історію</string>
     <string name="clear_text">Повернути дані буде неможливо.</string>

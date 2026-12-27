@@ -1,5 +1,6 @@
 package com.craftforge.app.service
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -56,6 +57,24 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 
+/** Чому запису немає, хоча користувач його ввімкнув. */
+sealed interface StartFailure {
+    /** Android не дозволяє запускати служби, доки застосунок не на екрані. */
+    data object Background : StartFailure
+    data object Denied : StartFailure
+    /** Служба працювала, але система її завершила. */
+    data object Stopped : StartFailure
+    data class Other(val error: String) : StartFailure
+
+    companion object {
+        internal fun of(error: Throwable): StartFailure = when (error) {
+            is ForegroundServiceStartNotAllowedException -> Background
+            is SecurityException -> Denied
+            else -> Other(error.javaClass.simpleName)
+        }
+    }
+}
+
 /**
  * Записує історію батареї та сповіщає про заряд і перегрів. Окрема від [TweaksService]: root їй не потрібен, а захист від небезпечних
  * твіків не повинен її вимикати. Процес спільний: окремий займав би ще десятки мегабайтів пам'яті й не
@@ -85,6 +104,11 @@ class BatteryHistoryService : Service() {
         /** Триває запис історії. */
         val running: StateFlow<Boolean> = _running.asStateFlow()
         val isRunning: Boolean get() = _running.value
+
+        private val _startFailure = MutableStateFlow<StartFailure?>(null)
+
+        /** Остання відмова; null, якщо служба працює, ще запускається або не потрібна. */
+        val startFailure: StateFlow<StartFailure?> = _startFailure.asStateFlow()
 
         /**
          * Останній рядок історії записала ця служба й відтоді не зупинялася. Відразу після запуску це ще не так:
@@ -123,7 +147,7 @@ class BatteryHistoryService : Service() {
         /** @return false, якщо система не дала запустити службу. */
         fun setLimits(context: Context, limits: AlertLimits): Boolean {
             prefs(context).edit { putInt(KEY_CHARGE, limits.chargePercent).putInt(KEY_HEAT, limits.temperatureC) }
-            if (limits.isAny) return send(context) { context.startForegroundService(it) }
+            if (limits.isAny) return start(context)
             refresh(context)
             return true
         }
@@ -133,18 +157,20 @@ class BatteryHistoryService : Service() {
 
         fun setChargeLimit(context: Context, percent: Int): Boolean {
             prefs(context).edit { putInt(KEY_LIMIT, percent) }
-            if (percent > 0) return send(context) { context.startForegroundService(it) }
+            if (percent > 0) return start(context)
             refresh(context)
             return true
         }
 
+        /** Вибір зберігаємо й після відмови: службу спробуємо запустити знову, а доти екран показує причину. */
         fun enable(context: Context): Boolean {
             prefs(context).edit { putBoolean(KEY_ENABLED, true) }
-            return send(context) { context.startForegroundService(it) }
+            return start(context)
         }
 
         fun disable(context: Context) {
             prefs(context).edit { putBoolean(KEY_ENABLED, false) }
+            _startFailure.value = null
             refresh(context)
         }
 
@@ -153,13 +179,14 @@ class BatteryHistoryService : Service() {
          * застосунок, якщо сповіщення ще не показано.
          */
         private fun refresh(context: Context) {
-            if (isAlive) send(context) { context.startService(it) }
+            if (isAlive) runCatching { context.startService(Intent(context, BatteryHistoryService::class.java)) }
+                .onFailure { Log.e(TAG, "Unable to reach the service", it) }
         }
 
         /** Повертає службу після завантаження, оновлення чи зупинки системою. @return false, якщо система відмовила. */
         fun restore(context: Context): Boolean {
             if (isAlive) return true
-            if (isNeeded(context)) return send(context) { context.startForegroundService(it) }
+            if (isNeeded(context)) return start(context)
             // Минулого разу повернути початковий стан могли не встигнути або не мати root.
             releaseCharge(context)
             return true
@@ -174,10 +201,13 @@ class BatteryHistoryService : Service() {
             }
         }
 
-        private fun send(context: Context, action: (Intent) -> Unit): Boolean =
-            runCatching { action(Intent(context, BatteryHistoryService::class.java)) }
-                .onFailure { Log.e(TAG, "Unable to reach the service", it) }
-                .isSuccess
+        private fun start(context: Context): Boolean {
+            _startFailure.value = null
+            return runCatching { context.startForegroundService(Intent(context, BatteryHistoryService::class.java)) }.onFailure {
+                Log.e(TAG, "Unable to start the service", it)
+                _startFailure.value = StartFailure.of(it)
+            }.isSuccess
+        }
     }
 
     private val scope = CoroutineScope(
@@ -205,6 +235,7 @@ class BatteryHistoryService : Service() {
             startForeground(NOTIFICATION_ID, notification(shownText.ifEmpty { getString(R.string.battery_recording) }))
         } catch (e: Exception) {
             Log.e(TAG, "startForeground rejected", e)
+            _startFailure.value = StartFailure.of(e)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -216,6 +247,7 @@ class BatteryHistoryService : Service() {
             return START_NOT_STICKY
         }
         isAlive = true
+        _startFailure.value = null
         _running.value = isEnabled(this)
         if (job == null) job = scope.launch { keepRecording() }
         return START_STICKY
@@ -382,6 +414,7 @@ class BatteryHistoryService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         synchronized(this) { isDestroyed = true }
+        if (_running.value && isEnabled(this)) _startFailure.value = StartFailure.Stopped
         isAlive = false
         _running.value = false
         isLastSampleCurrent = false

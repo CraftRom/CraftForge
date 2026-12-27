@@ -1,11 +1,18 @@
 package com.craftforge.app.ui.screens
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.craftforge.app.service.StartFailure
 import com.craftforge.app.ui.theme.DeviceTheme
+import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.Measurement
@@ -66,5 +73,41 @@ class ResultsScreensTest {
         compose.onNodeWithText("Без екрана · 6 год 0 хв", substring = true).assertExists()
         compose.onNodeWithText("Останні 5 год 0 хв", substring = true).assertExists()
         compose.onNodeWithText("за годину, протягом 1 год 0 хв", substring = true).assertExists()
+    }
+
+    @Test
+    fun `the switch shows the choice and the text shows what really happens`() {
+        var isRecording by mutableStateOf(false)
+        var failure by mutableStateOf<StartFailure?>(null)
+        var retries = 0
+        fun advance(ms: Long = 1_000) {
+            Snapshot.sendApplyNotifications()
+            compose.mainClock.advanceTimeBy(ms)
+            compose.waitForIdle()
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { RecordRows(true, isRecording, failure, infoCardStyles()) { if (it) retries++ } } } }
+        advance()
+        compose.onNodeWithText("Запускається", substring = true).assertExists()
+        compose.onNodeWithText("Спробувати запустити знову").assertDoesNotExist()
+
+        // Прошивка не повідомила про відмову.
+        advance(START_TIMEOUT_MS)
+        compose.onNodeWithText("Система не відповіла", substring = true).assertExists()
+        compose.onNodeWithText("Спробувати запустити знову").performClick()
+        advance()
+        assertEquals(1, retries)
+        compose.onNodeWithText("Запускається", substring = true).assertExists()
+
+        failure = StartFailure.Background
+        advance()
+        compose.onNodeWithText("Запису немає", substring = true).assertExists()
+        compose.onNodeWithText("у фоні", substring = true).assertExists()
+
+        failure = null
+        isRecording = true
+        advance()
+        compose.onNodeWithText("Запис триває", substring = true).assertExists()
+        compose.onNodeWithText("Спробувати запустити знову").assertDoesNotExist()
     }
 }

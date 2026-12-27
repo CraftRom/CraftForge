@@ -1,6 +1,9 @@
 package com.craftforge.app.service
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
+import android.content.ComponentName
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.BatteryManager
 import androidx.core.content.edit
@@ -217,5 +220,38 @@ class BatteryHistoryServiceTest {
         run()
         assertTrue(BatteryHistoryService.isRunning)
         assertFalse(BatteryHistoryService.isLastSampleCurrent)
+    }
+
+    private fun refusing(error: RuntimeException) = object : ContextWrapper(app) {
+        override fun startForegroundService(service: Intent): ComponentName? = throw error
+    }
+
+    @Test
+    fun `a refused start keeps the choice, names the reason and can be repeated`() {
+        assertFalse(BatteryHistoryService.enable(refusing(ForegroundServiceStartNotAllowedException("background"))))
+        assertEquals(StartFailure.Background, BatteryHistoryService.startFailure.value)
+        assertTrue(BatteryHistoryService.isEnabled(app))
+        assertFalse(BatteryHistoryService.isRunning)
+        assertFalse(BatteryHistoryService.restore(refusing(SecurityException())))
+        assertEquals(StartFailure.Denied, BatteryHistoryService.startFailure.value)
+        BatteryHistoryService.enable(refusing(IllegalStateException()))
+        assertEquals(StartFailure.Other("IllegalStateException"), BatteryHistoryService.startFailure.value)
+
+        assertTrue(BatteryHistoryService.enable(app))
+        assertNull(BatteryHistoryService.startFailure.value)
+        run()
+        assertTrue(BatteryHistoryService.isRunning)
+    }
+
+    @Test
+    fun `only a stop by the system is a failure`() {
+        BatteryHistoryService.enable(app)
+        run().destroy()
+        assertEquals(StartFailure.Stopped, BatteryHistoryService.startFailure.value)
+        BatteryHistoryService.enable(app)
+        run(Intent().setAction(BatteryHistoryService.ACTION_STOP)).destroy()
+        service = null
+        assertNull(BatteryHistoryService.startFailure.value)
+        assertFalse(BatteryHistoryService.isEnabled(app))
     }
 }
