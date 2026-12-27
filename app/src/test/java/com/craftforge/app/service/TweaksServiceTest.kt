@@ -69,7 +69,7 @@ class TweaksServiceTest {
         val app = RuntimeEnvironment.getApplication()
         fun boot(number: Int) = Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, number)
         fun startedAfterUpdate(): Boolean {
-            while (shadowOf(app).nextStartedService != null) Unit
+            while (shadowOf(app).nextStartedService != null) { /* спорожнити чергу */ }
             BootReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
             return shadowOf(app).nextStartedService != null
         }
