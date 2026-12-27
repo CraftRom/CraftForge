@@ -313,7 +313,12 @@ class ZramManager internal constructor(
         /** Спільний для всіх екземплярів: сервіс і екран не мають перебудовувати zram0 одночасно. */
         private val operationLock = Mutex()
 
-        val default: ZramManager by lazy { ZramManager(RootZramBackend) { path, value -> StockValues.default?.remember(path, value) } }
+        internal fun system() = ZramManager(RootZramBackend) { path, value -> StockValues.default?.remember(path, value) }
+
+        /** Тести підставляють модель: інакше вони читали б підкачку комп'ютера, на якому запущені. */
+        @Volatile
+        var default: ZramManager = system()
+            internal set
 
         private const val GUARD_POLL_SEC = 5
         private const val GUARD_POLLS = 60
@@ -342,8 +347,15 @@ class ZramManager internal constructor(
                 " && ! pidof swapoff >/dev/null 2>&1 && rm -f $token.armed && echo $id > $token"
         }
 
-        /** Причина мине сама, тож вибраний алгоритм забувати не варто. */
-        internal fun isTemporary(reason: String) = reason in setOf(REASON_LOW_MEMORY, "no_unique_active_zram", "guard_unavailable", "memory_unavailable")
+        /** Причина може минути сама, а про алгоритм нічого не каже: вузол зник, не прочитався або пам'яті зараз замало. */
+        private val TEMPORARY = setOf(
+            REASON_LOW_MEMORY, "no_unique_active_zram", "guard_unavailable", "memory_unavailable",
+            "zram_device_missing", "zram_device_changed", "comp_algorithm_unavailable", "disksize_unavailable",
+            "backing_dev_unreadable", "streams_unreadable", "mem_limit_unreadable"
+        )
+
+        /** Вибраний алгоритм забувати не варто. */
+        internal fun isTemporary(reason: String) = reason in TEMPORARY
 
         /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
         internal fun guardScript(
