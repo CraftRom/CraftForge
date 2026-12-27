@@ -1165,7 +1165,7 @@
     <string name="rate_usage_text">Needed to know which app is on the screen.</string>
     <string name="rate_add_text">Choose an app and its rate.</string>
     <string name="charge_limit">Charge limit</string>
-    <string name="charge_limit_text" formatted="false">Charging stops at this level and resumes 5% lower. After a restart the limit works once the app has started.</string>
+    <string name="charge_limit_text" formatted="false">Charging stops at this level and resumes 5% lower. If the phone has a stricter limit of its own, it stays. After a restart the limit works once the app has started.</string>
     <string name="tasks_title">Task groups</string>
     <string name="tasks_subtitle">Power and cores for the visible app and the background.</string>
     <string name="tasks_power">Processor power</string>
@@ -1225,6 +1225,7 @@
     <string name="power_refused">The system gave no data</string>
     <string name="power_refused_text">Check that Shizuku is running, then open this screen again.</string>
     <string name="charge_limit_rejected">The kernel did not accept the limit. Charging is not limited.</string>
+    <string name="charge_limit_unrestored">The limit is off, but the original charging settings are not restored yet. CraftForge tries again when it has root access. A restart of the phone also restores them.</string>
     <string name="backup_restored_rates">Refresh rates for apps are switched off. Check them and switch them on.</string>
     <string name="access_no_answer">The root manager did not answer. Ask again and confirm its request, or allow CraftForge in the manager.</string>
     <string name="access_refused">The root manager refused. If it no longer shows a request, it remembers an earlier refusal: open the manager and allow CraftForge in the list of superuser apps.</string>

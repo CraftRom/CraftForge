@@ -1110,7 +1110,7 @@
     <string name="rate_usage_text">Щоб знати, який застосунок зараз на екрані.</string>
     <string name="rate_add_text">Виберіть застосунок і частоту для нього.</string>
     <string name="charge_limit">Обмеження заряду</string>
-    <string name="charge_limit_text" formatted="false">На цьому рівні заряджання зупиняється, а на 5% нижче відновлюється. Після перезавантаження обмеження не діє, доки не запуститься застосунок.</string>
+    <string name="charge_limit_text" formatted="false">На цьому рівні заряджання зупиняється, а на 5% нижче відновлюється. Якщо сам телефон має суворіше обмеження, діє воно. Після перезавантаження обмеження не діє, доки не запуститься застосунок.</string>
     <string name="tasks_title">Групи процесів</string>
     <string name="tasks_subtitle">Потужність і ядра для видимого застосунку та фону.</string>
     <string name="tasks_power">Потужність процесора</string>
@@ -1170,6 +1170,7 @@
     <string name="power_refused">Система не віддала даних</string>
     <string name="power_refused_text">Перевірте, чи працює Shizuku, і відкрийте цей екран ще раз.</string>
     <string name="charge_limit_rejected">Ядро не прийняло обмеження. Заряджання не обмежене.</string>
+    <string name="charge_limit_unrestored">Обмеження вимкнено, але початкові налаштування заряджання ще не повернуто. CraftForge спробує знову, коли матиме root. Перезавантаження телефона також їх поверне.</string>
     <string name="backup_restored_rates">Частоту екрана для застосунків вимкнено. Перевірте її та ввімкніть.</string>
     <string name="access_no_answer">Root-менеджер не відповів. Запитайте ще раз і підтвердьте запит або дозвольте CraftForge у менеджері.</string>
     <string name="access_refused">Root-менеджер відмовив. Якщо запит більше не з\'являється, він пам\'ятає попередню відмову: відкрийте менеджер і дозвольте CraftForge у списку суперкористувачів.</string>

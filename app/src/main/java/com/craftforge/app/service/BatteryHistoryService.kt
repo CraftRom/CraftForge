@@ -91,6 +91,11 @@ class BatteryHistoryService : Service() {
         /** Ядро не прийняло обмеження заряду. */
         val limitRejected: StateFlow<Boolean> = _limitRejected.asStateFlow()
 
+        private val _limitUnrestored = MutableStateFlow(false)
+
+        /** Обмеження вже вимкнено, але повернути вузол заряджання до початкового стану поки не вдалося. */
+        val limitUnrestored: StateFlow<Boolean> = _limitUnrestored.asStateFlow()
+
         internal fun prefs(context: Context): SharedPreferences = context.getSharedPreferences("BatteryHistory", Context.MODE_PRIVATE)
 
         /**
@@ -144,12 +149,21 @@ class BatteryHistoryService : Service() {
         }
 
         /** Повертає службу після завантаження, оновлення чи зупинки системою. @return false, якщо система відмовила. */
-        fun restore(context: Context): Boolean = isAlive || !isNeeded(context) || send(context) { context.startForegroundService(it) }
+        fun restore(context: Context): Boolean {
+            if (isAlive) return true
+            if (isNeeded(context)) return send(context) { context.startForegroundService(it) }
+            // Минулого разу повернути початковий стан могли не встигнути або не мати root.
+            releaseCharge(context)
+            return true
+        }
 
-        /** Без служби нікому ввімкнути заряджання знову. */
+        /** Без служби нікому повернути заряджання до початкового стану. */
         private fun releaseCharge(context: Context) {
-            val limiter = ChargeLimiter.get(context)
-            if (limiter.isActive && !isAlive) limiter.release()
+            val app = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launch {
+                val limiter = ChargeLimiter.get(app)
+                if (limiter.isActive) TweakQueue.run { if (!isAlive) _limitUnrestored.value = !limiter.release() }
+            }
         }
 
         private fun send(context: Context, action: (Intent) -> Unit): Boolean =
@@ -248,18 +262,25 @@ class BatteryHistoryService : Service() {
             .collect { (level, _, percent) ->
                 if (percent == 0) {
                     _limitRejected.value = false
-                    if (!limiter.isActive) return@collect
+                    if (!limiter.isActive) {
+                        _limitUnrestored.value = false
+                        return@collect
+                    }
                 } else if (level == null) return@collect
                 // Без root питаємо зрідка: менеджер може щоразу показувати запит.
                 val now = SystemClock.elapsedRealtime()
                 if (RootManager.rootState != true && askedAt != 0L && now - askedAt < ROOT_RETRY_MS) return@collect
                 askedAt = now
-                if (!RootManager.hasRoot()) return@collect
+                if (!RootManager.hasRoot()) {
+                    _limitUnrestored.value = percent == 0
+                    return@collect
+                }
                 val ok = TweakQueue.run {
                     if (percent != chargeLimit(prefs(this@BatteryHistoryService))) return@run true
                     if (percent > 0 && level != null) limiter.update(level, percent) else limiter.release()
                 }
                 _limitRejected.value = percent > 0 && !ok
+                _limitUnrestored.value = percent == 0 && !ok
             }
     }
 
@@ -354,7 +375,6 @@ class BatteryHistoryService : Service() {
         _limitRejected.value = false
         scope.cancel()
         notifications.cancel(NOTIFICATION_ID)
-        val app = applicationContext
-        if (RootManager.rootState == true) CoroutineScope(Dispatchers.IO).launch { TweakQueue.run { releaseCharge(app) } }
+        releaseCharge(this)
     }
 }
