@@ -55,7 +55,10 @@ import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatteryPeriod
 import com.craftforge.app.util.ChargeLimiter
+import com.craftforge.app.util.Comparison
+import com.craftforge.app.util.Coverage
 import com.craftforge.app.util.CurrentState
+import com.craftforge.app.util.DrainDifference
 import com.craftforge.app.util.Drain
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.widget.Refresh
@@ -64,6 +67,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 private const val REFRESH_MS = 60_000L
 internal const val START_TIMEOUT_MS = 10_000L
@@ -237,6 +241,8 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
             SettingsDivider(styles)
             CurrentStateRow(it, styles)
         }
+        SettingsDivider(styles)
+        SettingsRow(stringResource(R.string.battery_coverage), coverageText(period.coverage), styles = styles)
     }
     if (period.drain.isEmpty()) return
     val context = LocalContext.current
@@ -255,6 +261,46 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
             }
         }
     }
+    if (period.drain.size > 1) ComparisonCard(BatteryHistory.compare(period.drain), styles)
+}
+
+@Composable
+private fun coverageText(coverage: Coverage): String = listOfNotNull(
+    stringResource(R.string.battery_coverage_recorded, duration(coverage.recordedMs)),
+    if (coverage.chargingMs > 0) stringResource(R.string.battery_coverage_charging, duration(coverage.chargingMs)) else null,
+    if (coverage.missingMs >= 60_000) stringResource(R.string.battery_coverage_missing, duration(coverage.missingMs)) else null,
+    if (coverage.breaks > 0) stringResource(R.string.battery_coverage_breaks, coverage.breaks, duration(coverage.longestBreakMs)) else null
+).joinToString("\n")
+
+@Composable
+private fun ComparisonCard(comparison: Comparison?, styles: InfoCardStyles) {
+    val context = LocalContext.current
+    StyledBlockCard(title = stringResource(R.string.battery_compare), styles = styles) {
+        if (comparison == null) return@StyledBlockCard SettingsRow(
+            stringResource(R.string.battery_drain_little), stringResource(R.string.battery_compare_little), styles = styles
+        )
+        SettingsRow(
+            stringResource(R.string.battery_compare_base, context.profileTitle(comparison.base)), stringResource(R.string.battery_compare_text), styles = styles
+        )
+        comparison.others.forEach {
+            SettingsDivider(styles)
+            SettingsRow(
+                context.profileTitle(it.profile),
+                listOf(R.string.battery_drain_on to it.screenOn, R.string.battery_drain_off to it.screenOff)
+                    .map { (label, difference) -> "${stringResource(label)}: ${differenceText(difference)}" }.joinToString("\n"),
+                styles = styles
+            )
+        }
+    }
+}
+
+@Composable
+private fun differenceText(difference: DrainDifference?): String {
+    if (difference == null) return stringResource(R.string.battery_compare_no_data)
+    val text = "%.1f".format(abs(difference.perHour ?: 0.0))
+    // Після округлення різниця може стати нулем: «на 0,0% більше» нічого не означає.
+    if (difference.perHour == null || text.none { it in '1'..'9' }) return stringResource(R.string.battery_compare_same)
+    return stringResource(if (difference.perHour > 0) R.string.battery_compare_more else R.string.battery_compare_less, text)
 }
 
 /** Поточний проміжок показуємо окремо: у витраті він здавався б часом, коли заряд не зменшувався. */

@@ -76,6 +76,25 @@ class ResultsScreensTest {
     }
 
     @Test
+    fun `the report shows gaps and compares profiles only when there is enough data`() {
+        val hour = 3_600_000L
+        fun sample(hours: Int, percent: Int, profile: String, start: Boolean = false) = BatterySample(hours * hour, percent, false, false, profile, isStart = start)
+        val samples = listOf(sample(0, 95, TweakProfiles.STOCK), sample(5, 75, "economy"), sample(10, 65, "economy"), sample(14, 60, "economy", start = true))
+        var period by mutableStateOf(BatteryHistory.period(samples, 14 * hour - BatteryHistory.DAY_MS, 14 * hour, isRecording = false))
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(period) } } }
+        compose.onNodeWithText("Записано: 10 год 0 хв", substring = true).assertExists()
+        compose.onNodeWithText("Без даних: 14 год 0 хв", substring = true).assertExists()
+        compose.onNodeWithText("Перерв у записі: 1, найдовша 4 год 0 хв", substring = true).assertExists()
+        compose.onNodeWithText("З екраном: замало даних для порівняння\nБез екрана: на 2,0% за годину менше").assertExists()
+
+        // Другий профіль щойно ввімкнули.
+        period = BatteryHistory.period(samples.take(2) + sample(6, 73, "economy"), 6 * hour - BatteryHistory.DAY_MS, 6 * hour, isRecording = false)
+        compose.waitForIdle()
+        compose.onNodeWithText("за годину менше", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("щонайменше 2 години без заряджання", substring = true).assertExists()
+    }
+
+    @Test
     fun `the switch shows the choice and the text shows what really happens`() {
         var isRecording by mutableStateOf(false)
         var failure by mutableStateOf<StartFailure?>(null)
