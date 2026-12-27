@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.screens
 
+import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -60,6 +61,7 @@ import com.craftforge.app.util.Coverage
 import com.craftforge.app.util.CurrentState
 import com.craftforge.app.util.DrainDifference
 import com.craftforge.app.util.Drain
+import com.craftforge.app.util.Night
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.widget.Refresh
 import com.craftforge.app.widget.WidgetUpdates
@@ -244,6 +246,7 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
         SettingsDivider(styles)
         SettingsRow(stringResource(R.string.battery_coverage), coverageText(period.coverage), styles = styles)
     }
+    if (period.nights.isNotEmpty()) NightsCard(period.nights, styles)
     if (period.drain.isEmpty()) return
     val context = LocalContext.current
     StyledBlockCard(title = stringResource(R.string.battery_drain), styles = styles) {
@@ -271,6 +274,32 @@ private fun coverageText(coverage: Coverage): String = listOfNotNull(
     if (coverage.missingMs >= 60_000) stringResource(R.string.battery_coverage_missing, duration(coverage.missingMs)) else null,
     if (coverage.breaks > 0) stringResource(R.string.battery_coverage_breaks, coverage.breaks, duration(coverage.longestBreakMs)) else null
 ).joinToString("\n")
+
+@Composable
+private fun NightsCard(nights: List<Night>, styles: InfoCardStyles) {
+    val context = LocalContext.current
+    StyledBlockCard(title = stringResource(R.string.battery_nights), styles = styles) {
+        nights.forEach { night ->
+            val dates = DateUtils.formatDateRange(
+                context, night.from, night.to, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
+            )
+            val sleep = night.sleepMs?.let { "${it * 100 / (night.to - night.from)}%" } ?: stringResource(R.string.common_unknown)
+            SettingsRow(
+                dates,
+                listOfNotNull(
+                    stringResource(R.string.battery_night_drain, "%.1f".format(night.perHour), "%.1f".format(maxOf(night.error, 0.1))),
+                    stringResource(R.string.battery_night_start, night.startPercent),
+                    stringResource(R.string.battery_night_sleep, sleep),
+                    if (night.screenOnMs >= 60_000) stringResource(R.string.battery_night_screen, duration(night.screenOnMs)) else null,
+                    stringResource(R.string.battery_night_profile, night.profile?.let(context::profileTitle) ?: stringResource(R.string.battery_night_profiles))
+                ).joinToString("\n"),
+                styles = styles
+            )
+            SettingsDivider(styles)
+        }
+        SettingsRow(stringResource(R.string.battery_nights_how), stringResource(R.string.battery_nights_text), styles = styles)
+    }
+}
 
 @Composable
 private fun ComparisonCard(comparison: Comparison?, styles: InfoCardStyles) {

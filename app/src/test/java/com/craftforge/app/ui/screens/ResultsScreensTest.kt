@@ -17,6 +17,7 @@ import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.Measurement
 import com.craftforge.app.util.Metric
+import com.craftforge.app.util.Night
 import com.craftforge.app.util.Reading
 import com.craftforge.app.util.TweakProfiles
 import org.junit.Assert.assertEquals
@@ -92,6 +93,22 @@ class ResultsScreensTest {
         compose.waitForIdle()
         compose.onNodeWithText("за годину менше", substring = true).assertDoesNotExist()
         compose.onNodeWithText("щонайменше 2 години без заряджання", substring = true).assertExists()
+    }
+
+    @Test
+    fun `a night shows its drain with the error, sleep and starting charge`() {
+        val hour = 3_600_000L
+        val night = Night(0, 8 * hour, 82, 0.5, 0.125, 6 * hour, 0, null)
+        val samples = listOf(BatterySample(0, 82, false, false, TweakProfiles.STOCK), BatterySample(8 * hour, 78, false, true, TweakProfiles.STOCK))
+        var period by mutableStateOf(BatteryHistory.period(samples, 0, 9 * hour, isRecording = false).copy(nights = listOf(night)))
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(period) } } }
+        compose.onNodeWithText("0,5% ± 0,1% за годину\nЗаряд на початку: 82%\nСон системи: 75%\nПрофіль: змінювався протягом ночі").assertExists()
+        period = period.copy(nights = listOf(night.copy(sleepMs = null)))
+        compose.waitForIdle()
+        compose.onNodeWithText("Сон системи: Невідомо", substring = true).assertExists()
+        period = period.copy(nights = emptyList())
+        compose.waitForIdle()
+        compose.onNodeWithText("Нічний розряд").assertDoesNotExist()
     }
 
     @Test
