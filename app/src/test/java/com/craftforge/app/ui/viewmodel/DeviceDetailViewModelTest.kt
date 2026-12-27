@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.viewmodel
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -138,6 +139,7 @@ class DeviceDetailViewModelTest {
         val app = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             override fun getApplicationContext(): Context = this
             override fun getSystemService(name: String): Any? = super.getSystemService(name).also { calls += name }
+            @SuppressLint("UnspecifiedRegisterReceiverFlag")
             override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter?): Intent? {
                 calls += "battery"
                 return super.registerReceiver(receiver, filter)
