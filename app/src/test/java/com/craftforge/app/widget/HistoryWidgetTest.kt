@@ -12,7 +12,10 @@ import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.TweakProfiles
+import kotlinx.coroutines.Dispatchers
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,6 +27,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [31, 35], qualifiers = "uk")
 class HistoryWidgetTest {
     private val app = RuntimeEnvironment.getApplication()
+
+    @Before
+    fun setUp() { WidgetUpdates.background = Dispatchers.Unconfined }
+
+    @After
+    fun tearDown() { WidgetUpdates.background = Dispatchers.IO }
+
     private val samples = listOf(
         BatterySample(0, 80, false, true, TweakProfiles.STOCK),
         BatterySample(3600000, 75, false, false, TweakProfiles.STOCK),
