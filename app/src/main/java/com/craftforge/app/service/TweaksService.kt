@@ -28,6 +28,7 @@ import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SavedNodeTweaks
+import com.craftforge.app.util.ServiceLog
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakGroup
 import com.craftforge.app.util.TweakMonitor
@@ -126,7 +127,10 @@ class TweaksService : Service() {
 
         private fun send(context: Context, action: (Intent) -> Unit): Boolean =
             runCatching { action(Intent(context, TweaksService::class.java)) }
-                .onFailure { Log.e(TAG, "Unable to reach the service", it) }
+                .onFailure {
+                    Log.e(TAG, "Unable to reach the service", it)
+                    ServiceLog.open(context).add(TAG, it)
+                }
                 .isSuccess
     }
 
@@ -175,6 +179,7 @@ class TweaksService : Service() {
         } catch (e: Exception) {
             // Без foreground-стану система однаково вб'є сервіс посеред застосування.
             Log.e(TAG, "startForeground rejected", e)
+            ServiceLog.open(this).add(TAG, e)
             stopSelf()
             return START_NOT_STICKY
         }

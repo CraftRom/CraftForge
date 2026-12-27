@@ -29,6 +29,7 @@ import com.craftforge.app.util.DeviceState
 import com.craftforge.app.util.DeviceStateWatcher
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.ServiceLog
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.util.TweakProfiles
@@ -205,6 +206,7 @@ class BatteryHistoryService : Service() {
             _startFailure.value = null
             return runCatching { context.startForegroundService(Intent(context, BatteryHistoryService::class.java)) }.onFailure {
                 Log.e(TAG, "Unable to start the service", it)
+                ServiceLog.open(context).add(TAG, it)
                 _startFailure.value = StartFailure.of(it)
             }.isSuccess
         }
@@ -235,6 +237,7 @@ class BatteryHistoryService : Service() {
             startForeground(NOTIFICATION_ID, notification(shownText.ifEmpty { getString(R.string.battery_recording) }))
         } catch (e: Exception) {
             Log.e(TAG, "startForeground rejected", e)
+            ServiceLog.open(this).add(TAG, e)
             _startFailure.value = StartFailure.of(e)
             stopSelf()
             return START_NOT_STICKY
@@ -414,7 +417,10 @@ class BatteryHistoryService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         synchronized(this) { isDestroyed = true }
-        if (_running.value && isEnabled(this)) _startFailure.value = StartFailure.Stopped
+        if (_running.value && isEnabled(this)) {
+            _startFailure.value = StartFailure.Stopped
+            ServiceLog.open(this).add(TAG, "stopped by the system")
+        }
         isAlive = false
         _running.value = false
         isLastSampleCurrent = false
