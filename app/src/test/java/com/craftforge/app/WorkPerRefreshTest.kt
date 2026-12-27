@@ -16,6 +16,8 @@ import com.craftforge.app.widget.SleepWidget
 import com.craftforge.app.widget.StatusWidget
 import com.craftforge.app.widget.StorageWidget
 import com.craftforge.app.widget.WidgetUpdates
+import kotlinx.coroutines.Dispatchers
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -35,7 +37,13 @@ class WorkPerRefreshTest {
     private val app = CountingContext()
 
     @Before
-    fun setUp() = RootManager.resetForTests(emptyList())
+    fun setUp() {
+        RootManager.resetForTests(emptyList())
+        WidgetUpdates.background = Dispatchers.Unconfined
+    }
+
+    @After
+    fun tearDown() { WidgetUpdates.background = Dispatchers.IO }
 
     private fun check(name: String, limit: Int, refresh: () -> Unit) {
         app.calls.clear()
