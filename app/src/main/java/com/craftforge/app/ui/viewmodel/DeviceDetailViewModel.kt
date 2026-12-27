@@ -1,7 +1,6 @@
 package com.craftforge.app.ui.viewmodel
 
 import android.content.Context
-import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.StringRes
@@ -36,8 +35,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private val networkMonitor = NetworkMonitor(appContext)
     private var provider = DeviceInfoProvider(appContext, networkMonitor)
     private var loadedLanguages = appContext.resources.configuration.locales.toLanguageTags()
-    private val power = appContext.getSystemService(PowerManager::class.java)
-    private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 3_000L else 2_000L
+    private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 1_200L else 1_000L
 
     val live = mutableStateOf(LiveStats())
     val overviewData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
@@ -80,8 +78,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                     staticInfoCache?.let { updateDynamicData(it, dynamic) }
                 }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
                 val spent = SystemClock.elapsedRealtime() - loopStartedAt
-                val interval = if (power?.isPowerSaveMode == true) 5_000L else refreshIntervalMs
-                delay((interval - spent).coerceAtLeast(400L))
+                delay((refreshIntervalMs - spent).coerceAtLeast(400L))
             }
         } finally {
             if (detailed) networkMonitor.stop()
