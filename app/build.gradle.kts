@@ -98,6 +98,13 @@ android {
         buildConfig = true
         aidl = true
     }
+    lint {
+        // Нові попередження зупиняють збірку, старі перелічено у файлі.
+        baseline = file("lint-baseline.xml")
+        warningsAsErrors = true
+        // Нові версії бібліотек виходять і без змін у коді, тож лише нагадуємо про них.
+        informational += listOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
+    }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
