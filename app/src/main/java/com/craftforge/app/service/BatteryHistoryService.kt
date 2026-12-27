@@ -86,6 +86,14 @@ class BatteryHistoryService : Service() {
         val running: StateFlow<Boolean> = _running.asStateFlow()
         val isRunning: Boolean get() = _running.value
 
+        /**
+         * Останній рядок історії записала ця служба й відтоді не зупинялася. Відразу після запуску це ще не так:
+         * останній рядок міг лишитися від минулого запису, а що було після нього, невідомо.
+         */
+        @Volatile
+        var isLastSampleCurrent = false
+            private set
+
         private val _limitRejected = MutableStateFlow(false)
 
         /** Ядро не прийняло обмеження заряду. */
@@ -292,6 +300,7 @@ class BatteryHistoryService : Service() {
         val profiles = TweakProfiles.open(this)
         val battery = runCatching { getSystemService(BatteryManager::class.java) }.getOrNull()
         var isStart = true
+        isLastSampleCurrent = false
         combine(DeviceStateWatcher(this, auto.rules).powerStates(), auto.active, running) { state, _, isRecording -> state to isRecording }
             .map { (state, isRecording) -> Triple(state, profiles.activeRef(prefs, auto), isRecording) }
             .distinctUntilChanged()
@@ -300,6 +309,7 @@ class BatteryHistoryService : Service() {
                 if (!isRecording || percent == null) {
                     // Коли запис увімкнуть знову, попередній проміжок лишиться невідомим.
                     isStart = true
+                    isLastSampleCurrent = false
                     if (percent != null) show(textFor(state, percent))
                     return@collect
                 }
@@ -314,10 +324,12 @@ class BatteryHistoryService : Service() {
                     )
                 }.onSuccess {
                     isStart = false
+                    isLastSampleCurrent = isRunning
                     show(textFor(state, percent))
                     if (state.isScreenOn) WidgetUpdates.refresh(applicationContext, Refresh.BATTERY)
                 }.onFailure {
                     isStart = true
+                    isLastSampleCurrent = false
                     Log.w(TAG, "Unable to save battery history", it)
                     show(getString(R.string.battery_not_saved))
                 }
@@ -372,6 +384,7 @@ class BatteryHistoryService : Service() {
         synchronized(this) { isDestroyed = true }
         isAlive = false
         _running.value = false
+        isLastSampleCurrent = false
         _limitRejected.value = false
         scope.cancel()
         notifications.cancel(NOTIFICATION_ID)

@@ -655,6 +655,8 @@
     <string name="battery_drain_off">Screen off</string>
     <string name="battery_drain_value">%1$s%% per hour, over %2$s</string>
     <string name="battery_drain_little">Not enough data yet</string>
+    <string name="battery_now">Current state</string>
+    <string name="battery_now_pending">The last %1$s will count towards the drain once the charge level or the state changes.</string>
     <string name="battery_empty">No data yet</string>
     <string name="battery_empty_text">The first points will appear after the charge level changes.</string>
     <string name="battery_channel_desc">Shows that the battery history is being recorded.</string>
@@ -666,7 +668,7 @@
     <string name="battery_start_failed">The system did not let the service start, so the battery history is not being recorded. Open the app to start it.</string>
     <string name="battery_clear">Delete the history</string>
     <string name="clear_text">This cannot be undone.</string>
-    <string name="battery_clear_text">It is stored only on this phone.</string>
+    <string name="battery_clear_text">It is stored only on this phone. Records older than 7 days are deleted the next time the app reads or records the history.</string>
     <string name="auto_disabled_title">Automatic profiles were turned off</string>
     <string name="auto_disabled_text">The phone restarted twice soon after a profile was switched automatically. Check the profiles you chose, then turn switching on again.</string>
     <string name="start_failed_title">CraftForge did not start in the background</string>

@@ -51,10 +51,10 @@ import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.BatteryHistory
-import com.craftforge.app.util.BatterySample
+import com.craftforge.app.util.BatteryPeriod
 import com.craftforge.app.util.ChargeLimiter
+import com.craftforge.app.util.CurrentState
 import com.craftforge.app.util.Drain
-import com.craftforge.app.util.ProfileDrain
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.widget.Refresh
 import com.craftforge.app.widget.WidgetUpdates
@@ -68,17 +68,7 @@ private val CHARGE_LEVELS = listOf(70, 80, 85, 90, 95, 100)
 private val LIMIT_LEVELS = listOf(60, 70, 75, 80, 85, 90)
 private val HEAT_LEVELS = listOf(38, 40, 42, 45, 48)
 
-/** Прочитане разом: інакше графік на мить показав би старі дані в новому проміжку. */
-internal data class BatteryPeriod(val samples: List<BatterySample>, val drain: List<ProfileDrain>, val from: Long, val to: Long)
-
-private fun load(history: BatteryHistory, periodMs: Long): BatteryPeriod {
-    val now = System.currentTimeMillis()
-    val samples = history.list(now - periodMs).filter { it.timeMs <= now }
-    // Останній відомий стан триває досі, якщо служба працює.
-    val current = samples.lastOrNull()?.takeIf { BatteryHistoryService.isRunning }?.copy(timeMs = now, isStart = false)
-    val from = maxOf(now - periodMs, samples.firstOrNull()?.timeMs ?: 0L).coerceAtMost(now - 1)
-    return BatteryPeriod(samples + listOfNotNull(current), BatteryHistory.drain(samples), from, now)
-}
+private fun load(history: BatteryHistory, periodMs: Long) = history.period(periodMs, BatteryHistoryService.isLastSampleCurrent)
 
 @Composable
 fun BatteryHistoryScreen(onBack: () -> Unit) {
@@ -202,6 +192,10 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
     }
     StyledBlockCard(title = stringResource(R.string.battery_level), styles = styles) {
         BatteryChart(period.samples, period.from, period.to, styles)
+        period.current?.let {
+            SettingsDivider(styles)
+            CurrentStateRow(it, styles)
+        }
     }
     if (period.drain.isEmpty()) return
     val context = LocalContext.current
@@ -222,6 +216,18 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
     }
 }
 
+/** Поточний проміжок показуємо окремо: у витраті він здавався б часом, коли заряд не зменшувався. */
+@Composable
+private fun CurrentStateRow(state: CurrentState, styles: InfoCardStyles) {
+    val text = listOf(
+        stringResource(if (state.isCharging) R.string.battery_charging else R.string.battery_on_battery),
+        stringResource(if (state.isScreenOn) R.string.battery_drain_on else R.string.battery_drain_off),
+        duration(state.timeMs)
+    ).joinToString(" · ")
+    val pending = if (state.isCharging || state.pendingMs < 60_000) "" else "\n" + stringResource(R.string.battery_now_pending, duration(state.pendingMs))
+    SettingsRow(stringResource(R.string.battery_now), text + pending, styles = styles)
+}
+
 @Composable
 private fun DrainBar(@StringRes label: Int, drain: Drain, top: Double, styles: InfoCardStyles) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text("${stringResource(label)}: ${text(drain)}", style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
@@ -232,8 +238,12 @@ private fun DrainBar(@StringRes label: Int, drain: Drain, top: Double, styles: I
 @Composable
 private fun text(drain: Drain): String {
     val perHour = drain.perHour ?: return stringResource(R.string.battery_drain_little)
-    val minutes = drain.timeMs / 60_000
-    val duration = if (minutes >= 60) stringResource(R.string.value_duration_hours, (minutes / 60).toInt(), (minutes % 60).toInt())
+    return stringResource(R.string.battery_drain_value, "%.1f".format(perHour), duration(drain.timeMs))
+}
+
+@Composable
+private fun duration(timeMs: Long): String {
+    val minutes = timeMs / 60_000
+    return if (minutes >= 60) stringResource(R.string.value_duration_hours, (minutes / 60).toInt(), (minutes % 60).toInt())
     else stringResource(R.string.value_duration_minutes, minutes.toInt())
-    return stringResource(R.string.battery_drain_value, "%.1f".format(perHour), duration)
 }

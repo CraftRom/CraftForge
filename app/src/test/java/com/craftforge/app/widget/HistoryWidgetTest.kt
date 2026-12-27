@@ -8,6 +8,7 @@ import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import com.craftforge.app.R
+import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.TweakProfiles
 import org.junit.Assert.*
@@ -43,7 +44,7 @@ class HistoryWidgetTest {
 
     @Test
     fun historyRendersBothWidgets() {
-        val history = WidgetHistory(samples, 7300000, true)
+        val history = WidgetHistory(BatteryHistory.period(samples, 7300000 - BatteryHistory.DAY_MS, 7300000, true), true)
         val chart = history.chart(app).apply(app, FrameLayout(app))
         val graph = chart.findViewById<ImageView>(R.id.widget_graph)
         assertEquals(View.VISIBLE, graph.visibility)
@@ -58,7 +59,7 @@ class HistoryWidgetTest {
 
     @Test
     fun noHistoryDoesNotInventASample() {
-        val history = WidgetHistory(emptyList(), 7300000, false)
+        val history = WidgetHistory(BatteryHistory.period(emptyList(), 0, 7300000, false), false)
         for (views in listOf(history.chart(app), history.profiles(app))) {
             val view = views.apply(app, FrameLayout(app))
             assertEquals(app.getString(R.string.widget_enable_history), view.findViewById<TextView>(R.id.widget_message).text)

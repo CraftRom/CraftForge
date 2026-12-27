@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import com.craftforge.app.ui.theme.DeviceTheme
+import com.craftforge.app.util.BatteryHistory
+import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.Measurement
 import com.craftforge.app.util.Metric
 import com.craftforge.app.util.Reading
@@ -53,5 +55,16 @@ class ResultsScreensTest {
         compose.onNodeWithText("Записувати історію").assertIsDisplayed()
         compose.waitUntil(20_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Даних ще немає")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Даних ще немає").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the current state says what the drain does not include yet`() {
+        val hour = 3_600_000L
+        val samples = listOf(BatterySample(0, 90, false, false, TweakProfiles.STOCK), BatterySample(hour, 88, false, false, TweakProfiles.STOCK))
+        val period = BatteryHistory.period(samples, 6 * hour - BatteryHistory.DAY_MS, 6 * hour, isRecording = true)
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(period) } } }
+        compose.onNodeWithText("Без екрана · 6 год 0 хв", substring = true).assertExists()
+        compose.onNodeWithText("Останні 5 год 0 хв", substring = true).assertExists()
+        compose.onNodeWithText("за годину, протягом 1 год 0 хв", substring = true).assertExists()
     }
 }
