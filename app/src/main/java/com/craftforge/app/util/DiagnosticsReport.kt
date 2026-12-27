@@ -32,6 +32,9 @@ class DiagnosticsReport internal constructor(private val root: String) {
 
     /** Викликати поза головним потоком. */
     fun build(context: Context): String = buildString {
+        // Спершу root: без нього частину властивостей системи не видно.
+        val isRooted = RootManager.hasRoot(retryNow = true)
+        SystemProps.loadHidden()
         val rom = DeviceFacts.detectRom(SystemProps::get)
         section("CraftForge ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
@@ -42,7 +45,6 @@ class DiagnosticsReport internal constructor(private val root: String) {
         val gl = runCatching { GlInfoReader.read() }.getOrNull()
         appendLine("gpu: ${gl?.let { "${it.renderer} | ${it.vendor} | ${it.version}" } ?: "-"}")
 
-        val isRooted = RootManager.hasRoot(retryNow = true)
         section("Root")
         appendLine(if (isRooted) "granted" else "no root access")
         RootTool.detect(context)?.let { tool ->
@@ -53,7 +55,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         RootManager.suFailures.forEach(::appendLine)
         // Без розблокованого завантажувача root на телефоні бути не може.
         listOf("ro.boot.flash.locked", "ro.boot.vbmeta.device_state", "ro.boot.verifiedbootstate").forEach { name ->
-            appendLine("$name = ${SystemProps.get(name).ifBlank { "-" }}")
+            appendLine("$name = ${SystemProps.get(name).ifBlank { shellOrOwn("getprop $name") }}")
         }
 
         section("Background")
@@ -74,7 +76,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
 
         section("Crashes")
-        CrashLog.open(context).list().forEach { appendLine("${Instant.ofEpochMilli(it.timeMs)} ${it.text}") }
+        CrashLog.describe(CrashLog.open(context).list()).forEach(::appendLine)
 
         section("Service problems")
         ServiceLog.open(context).list().ifEmpty { listOf("-") }.forEach(::appendLine)

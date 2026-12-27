@@ -9,14 +9,15 @@ enum class BootCause { USER, UPDATE, POWER_ON, PANIC, WATCHDOG, HEAT, LOW_BATTER
 class BootLog internal constructor(
     private val exec: (String) -> RootManager.CmdResult,
     private val level: () -> PrivilegeLevel,
-    private val root: String = ""
+    private val root: String = "",
+    private val maxBytes: () -> Int = { ROOT_BYTES }
 ) {
     data class Event(val time: String, val tag: String)
 
     /**
      * @param reason причина так, як її назвала система.
      * @param events збої системи, які Android зберіг за останні дні; null — для цього бракує прав.
-     * @param hasCrashLog ядро лишило журнал перед збоєм.
+     * @param hasCrashLog ядро лишило журнал попереднього запуску. Він буває й після звичайного перезавантаження.
      */
     data class Report(val cause: BootCause, val reason: String?, val events: List<Event>?, val hasCrashLog: Boolean, val canReadKernel: Boolean)
 
@@ -34,18 +35,34 @@ class BootLog internal constructor(
 
     private val crashFiles get() = "$root/sys/fs/pstore/console-ramoops* $root/sys/fs/pstore/dmesg-ramoops* $root/proc/last_kmsg"
 
-    /** Журнал ядра перед останнім збоєм. */
-    fun crash(): String = clean(exec("for f in $crashFiles; do [ -f \"\$f\" ] && { echo \"== \${f##*/} ==\"; tail -c $MAX_BYTES \"\$f\"; echo; }; done; true").out)
+    /** Що ядро записало перед останнім перезапуском. */
+    fun crash(): String {
+        val out = exec("for f in $crashFiles; do [ -f \"\$f\" ] && { echo \"== \${f##*/} ==\"; tail -c ${maxBytes()} \"\$f\"; echo; }; done; true").out
+        val names = FILE.findAll(out).toList()
+        return clean(names.mapIndexed { index, name ->
+            val text = out.substring(name.range.last + 1, names.getOrNull(index + 1)?.range?.first ?: out.length)
+            "${name.value}\n${KernelLogText.compact(text, isDamaged = true)}"
+        }.joinToString("\n\n"))
+    }
 
-    fun kernel(): String = clean(exec("dmesg | tail -c $MAX_BYTES").out)
+    fun kernel(): String {
+        val out = exec("dmesg | tail -c ${maxBytes()}").out
+        // Перший рядок `tail` міг розрізати посередині.
+        val whole = if (out.startsWith("[") || out.startsWith("<")) out else out.substringAfter('\n', out)
+        return clean(KernelLogText.compact(whole, isDamaged = false))
+    }
 
     private fun prop(name: String, level: PrivilegeLevel): String =
         SystemProps.get(name).ifBlank { if (level == PrivilegeLevel.NONE) "" else exec("getprop $name").out }.trim()
 
     companion object {
-        val default = BootLog({ Privileged.exec(it) }, Privileged::level)
+        val default = BootLog({ Privileged.exec(it) }, Privileged::level, maxBytes = { if (RootManager.rootState == true) ROOT_BYTES else SHIZUKU_BYTES })
 
-        private const val MAX_BYTES = 256 * 1024
+        private const val ROOT_BYTES = 2 * 1024 * 1024
+
+        /** Відповідь Shizuku йде через Binder, а він передає не більше 1 МБ, по два байти на літеру. */
+        private const val SHIZUKU_BYTES = 256 * 1024
+        private val FILE = Regex("^== \\S+ ==$", RegexOption.MULTILINE)
         private const val MAX_EVENTS = 20
         private val REASONS = listOf("sys.boot.reason.last", "sys.boot.reason", "ro.boot.bootreason")
 

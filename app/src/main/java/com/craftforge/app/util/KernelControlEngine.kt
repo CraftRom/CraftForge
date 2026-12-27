@@ -134,6 +134,7 @@ object KernelControlEngine {
         val fingerprint = Build.FINGERPRINT.orEmpty().lowercase()
         val kernelVersion = RootManager.readNode("/proc/version")?.lowercase().orEmpty()
 
+        SystemProps.loadHidden()
         val romFamily = DeviceFacts.detectRom(SystemProps::get)?.name ?: when {
             vendor.equals("Google", ignoreCase = true) || fingerprint.contains("pixel") -> "Pixel UI"
             fingerprint.contains("aosp") || SystemProps.get("ro.build.flavor").contains("aosp", ignoreCase = true) -> "AOSP-like"
