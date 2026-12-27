@@ -75,6 +75,7 @@ class InterruptedSwitchTest {
         TweakTrial.default = null
         TweakApplier.bootCount = { 0 }
         StockValues.default = null
+        ZramManager.default = ZramManager.system()
         RootManager.beforeWrite = null
         RootManager.onChange = null
         RootManager.resetForTests(emptyList())
@@ -165,11 +166,31 @@ class InterruptedSwitchTest {
         assertEquals("1", node.readText().trim())
     }
 
+    /** @param nodes вузли, які можна прочитати; записів модель не приймає. */
+    private class ReadOnlyZram(private val nodes: Map<String, String>) : ZramBackend {
+        override fun exists(path: String) = path in nodes || path == "/dev/block/zram0"
+        override fun read(path: String) = nodes[path]
+        override fun write(path: String, value: String) = error("nothing may be written")
+        override fun exec(cmd: String, timeoutSec: Long) = error("nothing may be run")
+    }
+
     @Test
-    fun `a busy or missing swap does not erase the chosen compression`() {
-        tweaks.edit(commit = true) { clear().putString("saved_zram_comp", "zstd") }
-        assertEquals(1, runBlocking { TweakApplier.applySaved(tweaks) }.failed)
-        assertEquals(mapOf("saved_zram_comp" to "zstd"), TweakPrefs.saved(tweaks))
+    fun `only an algorithm the kernel does not know is dropped from the choice`() {
+        val header = "Filename Type Size Used Priority\n"
+        val swap = mapOf(ZramManager.SWAPS_PATH to header + "/dev/block/zram0 partition 4194300 1000 -2")
+        val known = swap + mapOf(ZramManager.COMP_PATH to "[lz4] zstd", ZramManager.DISKSIZE_PATH to "4294967296")
+        val busy = known + (ZramManager.MEMINFO_PATH to "MemAvailable: 1000 kB")
+        fun choiceAfter(nodes: Map<String, String>): Map<String, String> {
+            ZramManager.default = ZramManager(ReadOnlyZram(nodes))
+            tweaks.edit(commit = true) { clear().putString("saved_zram_comp", "zstd") }
+            assertEquals(1, runBlocking { TweakApplier.applySaved(tweaks) }.failed)
+            return TweakPrefs.saved(tweaks)
+        }
+        val chosen = mapOf("saved_zram_comp" to "zstd")
+        assertEquals("no swap", chosen, choiceAfter(mapOf(ZramManager.SWAPS_PATH to header)))
+        assertEquals("busy", chosen, choiceAfter(busy))
+        assertEquals("unreadable", chosen, choiceAfter(swap))
+        assertEquals("unknown algorithm", emptyMap<String, String>(), choiceAfter(known + (ZramManager.COMP_PATH to "[lz4] lzo")))
     }
 
     /** Обидва вузли змінено, а процес зник, повернувши лише другий. */
