@@ -102,8 +102,8 @@ android {
         // Нові попередження зупиняють збірку, старі перелічено у файлі.
         baseline = file("lint-baseline.xml")
         warningsAsErrors = true
-        // Нові версії бібліотек виходять і без змін у коді, тож лише нагадуємо про них.
-        informational += listOf("AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
+        // Нові версії бібліотек і Android виходять і без змін у коді, тож лише нагадуємо про них.
+        informational += listOf("OldTargetApi", "AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable")
     }
     testOptions {
         unitTests {
