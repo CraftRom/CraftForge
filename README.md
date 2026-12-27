@@ -64,7 +64,7 @@ Availability varies by device, firmware and permissions. The app includes a Shiz
 
 ## Home screen widgets
 
-Long-press an empty area of the home screen, open **Widgets** and choose **CraftForge**. All four widgets work without root.
+Long-press an empty area of the home screen, open **Widgets** and choose **CraftForge**. All six widgets work without root.
 
 | Widget | What it shows |
 | --- | --- |
@@ -72,8 +72,14 @@ Long-press an empty area of the home screen, open **Widgets** and choose **Craft
 | Available RAM | Memory Android can make available to apps, including reclaimable memory |
 | Free storage | Space available to apps on the internal data partition |
 | System sleep | Time in suspend and its share of elapsed time since boot. This differs from screen-off time. |
+| Charge history | Battery level over the past 24 hours, with charging segments and screen-on intervals |
+| Drain by profile | Scroll through up to 20 profiles ranked by time on battery. Compare hourly drain and duration with the screen on and off. |
 
-Tap the refresh icon for a fresh reading or the widget body to open CraftForge. The three compact widgets request updates every 30 minutes. Android may delay them to save power. A dash means the reading is unavailable.
+Tap a history widget heading to open **Battery History**. Enable recording there to collect samples. Adding a widget never turns on recording. Each screen state needs 30 minutes on battery per profile before its drain rate appears.
+
+All copies share one update schedule. CraftForge requests an inexact, non-wakeup refresh every 15 minutes and skips automatic rendering while the phone is asleep. Android may defer updates. Opening CraftForge and changes reported by an already running battery service can refresh the widgets sooner, at most once per minute. Tap the refresh icon for an immediate update.
+
+Live graphs in the app refresh about once a second while visible. Home screen widgets do not run this loop.
 
 ## Kernel tuning
 
