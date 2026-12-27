@@ -39,7 +39,10 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private val networkMonitor = NetworkMonitor(appContext)
     private var provider = DeviceInfoProvider(appContext, networkMonitor)
     private var loadedLanguages = appContext.resources.configuration.locales.toLanguageTags()
-    private val refreshIntervalMs = if (provider.isLowRamDeviceFast()) 1_200L else 1_000L
+
+    /** Змінюють лише тести. */
+    @Volatile
+    internal var refreshIntervalMs = if (provider.isLowRamDeviceFast()) 1_200L else 1_000L
 
     val live = mutableStateOf(LiveStats())
     val overviewData = mutableStateOf<List<DeviceInfoSection>>(emptyList())
