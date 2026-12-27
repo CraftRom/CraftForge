@@ -11,6 +11,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import com.craftforge.app.util.BatteryNow
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,7 +37,7 @@ abstract class SharedWidget : AppWidgetProvider() {
         val only = javaClass.takeIf { reason == Refresh.MANUAL || reason == Refresh.ADDED }
         val pending = goAsync()
         val app = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(WidgetUpdates.background).launch {
             try {
                 WidgetUpdates.refresh(app, reason, only)
             } finally {
@@ -64,6 +65,11 @@ internal class RefreshGate {
 /** One non-wakeup alarm and one serialized pass for the installed widgets, including copies. */
 internal object WidgetUpdates {
     const val TICK = "com.craftforge.app.WIDGET_TICK"
+
+    /** Змінюють лише тести: створення віджета теж запускає оновлення, і воно не має спізнюватися. */
+    @Volatile
+    var background: CoroutineDispatcher = Dispatchers.IO
+
     private val gate = RefreshGate()
     private val providers = Metric.entries.map { it.provider } + listOf(
         StatusWidget::class.java, ChargeChartWidget::class.java, ProfileDrainWidget::class.java
