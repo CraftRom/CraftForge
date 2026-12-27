@@ -58,6 +58,8 @@ internal enum class Metric(@param:LayoutRes val layout: Int, val provider: Class
         val open = Intent(context, MainActivity::class.java)
         return RemoteViews(context.packageName, layout).apply {
             setTextViewText(R.id.widget_value, value)
+            // «—» TalkBack читає як «тире».
+            setContentDescription(R.id.widget_value, if (percent == null) context.getString(R.string.widget_no_data) else null)
             setTextViewText(R.id.widget_share, percent?.let { "$it%" }.orEmpty())
             setViewVisibility(R.id.widget_bar, if (percent == null) View.INVISIBLE else View.VISIBLE)
             setProgressBar(R.id.widget_bar, 100, percent ?: 0, false)

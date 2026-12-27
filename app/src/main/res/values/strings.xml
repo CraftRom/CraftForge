@@ -1125,6 +1125,9 @@
     <string name="widget_chart_description">Battery level, charging and screen activity over the last 24 hours</string>
     <string name="widget_drain_name">Drain by profile</string>
     <string name="widget_drain_description">Hourly drain and screen-on and screen-off time over the last 24 hours</string>
+    <string name="widget_chart_summary">Over 24 hours the charge ranged from %1$d%% to %2$d%%. Charging: %3$s. Screen on: %4$s. Recorded: %5$s.</string>
+    <string name="widget_profiles_limit">Showing %1$d of %2$d profiles</string>
+    <string name="widget_no_data">No data</string>
     <string name="widget_enable_history">Tap to enable Battery History</string>
     <string name="widget_rate">%1$s · %2$s%%/h · %3$s</string>
     <string name="widget_pair">%1$s · %2$s</string>

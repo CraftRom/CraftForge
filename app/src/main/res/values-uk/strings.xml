@@ -1071,6 +1071,9 @@
     <string name="widget_chart_description">Заряд, заряджання та активність екрана за останні 24 години</string>
     <string name="widget_drain_name">Витрата за профілями</string>
     <string name="widget_drain_description">Витрата за годину і час з увімкненим та вимкненим екраном за останні 24 години</string>
+    <string name="widget_chart_summary">За 24 години заряд змінювався від %1$d%% до %2$d%%. Заряджання: %3$s. Екран увімкнено: %4$s. Записано: %5$s.</string>
+    <string name="widget_profiles_limit">Показано профілів: %1$d з %2$d</string>
+    <string name="widget_no_data">Немає даних</string>
     <string name="widget_enable_history">Торкніться, щоб увімкнути історію батареї</string>
     <string name="widget_rate">%1$s · %2$s%%/год · %3$s</string>
     <string name="widget_pair">%1$s · %2$s</string>
