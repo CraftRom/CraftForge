@@ -9,6 +9,14 @@ import org.junit.Test
 class LiveStatsTest {
 
     @Test
+    fun flatFullHistoryNeedsNoAnimationUntilAReadingChanges() {
+        val flat = LiveSeries(List(LiveSeries.CAPACITY) { 2016f })
+        assertTrue(!flat.hasMotion)
+        assertTrue(flat.next(800f).hasMotion)
+        assertTrue(!LiveSeries().next(800f).hasMotion)
+    }
+
+    @Test
     fun `home readings update gauges without inventing cpu or gpu samples`() {
         val old = LiveStats(cores = listOf(CoreLoad(800, 1600, LiveSeries())), gpuLoad = LiveSeries().next(42f))
         val current = old.nextSummary(512, 2048, 100L to 70L, 65, true, 0f, 40f)
