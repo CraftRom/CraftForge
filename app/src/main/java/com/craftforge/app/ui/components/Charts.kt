@@ -58,6 +58,13 @@ fun fittedRange(points: List<Float>, startAtZero: Boolean = false): ClosedFloati
     return low..maxOf(high, low + 2 * RANGE_STEP)
 }
 
+@Composable
+internal fun rememberSlide(tick: Int): State<Float> {
+    val slide = remember(tick) { Animatable(0f) }
+    LaunchedEffect(slide) { slide.animateTo(1f, tween(SLIDE_MS, easing = LinearEasing)) }
+    return slide.asState()
+}
+
 /**
  * Графік, що плавно їде ліворуч із кожним новим виміром. Анімується лише малювання: ані перекомпонування,
  * ані нових контурів між вимірами немає.
@@ -68,13 +75,13 @@ fun LiveChart(
     color: Color,
     modifier: Modifier = Modifier,
     range: ClosedFloatingPointRange<Float> = PERCENT_RANGE,
-    animateSlide: Boolean = true
+    sharedSlide: State<Float>? = null
 ) {
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
     val low by animateFloatAsState(range.start, tween(GAUGE_MS), label = "low")
     val high by animateFloatAsState(range.endInclusive, tween(GAUGE_MS), label = "high")
-    val slide = if (animateSlide) remember(series.tick) { Animatable(if (series.points.size < 2) 1f else 0f) } else null
-    if (slide != null) LaunchedEffect(slide) { slide.animateTo(1f, tween(SLIDE_MS, easing = LinearEasing)) }
+    // A constant line has no visible motion. Avoid scheduling draws for it.
+    val slide = if (series.hasMotion) sharedSlide ?: rememberSlide(series.tick) else null
 
     Spacer(
         modifier = modifier.fillMaxWidth().drawWithCache {

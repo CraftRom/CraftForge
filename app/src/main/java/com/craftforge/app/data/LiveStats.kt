@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 /** Останні [CAPACITY] вимірів. [tick] зростає з кожним новим, навіть якщо значення не змінилося. */
 @Immutable
 data class LiveSeries(val points: List<Float> = emptyList(), val tick: Int = 0) {
+    val hasMotion: Boolean get() = points.size > 1 && (points.size < CAPACITY || points.any { it != points.first() })
     val last: Float? get() = points.lastOrNull()
 
     /** Значення, якого не вдалося прочитати, пропускаємо. */

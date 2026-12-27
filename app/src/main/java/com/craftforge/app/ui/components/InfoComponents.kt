@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -198,6 +199,7 @@ fun LevelRow(label: String, note: String, percent: Int, color: Color, styles: In
 /** Частота кожного ядра відносно його власного максимуму: інакше малі ядра здавалися б незавантаженими. */
 @Composable
 fun CoresCard(cores: List<CoreLoad>, styles: InfoCardStyles = infoCardStyles()) {
+    val slide = if (cores.any { it.frequency.hasMotion }) rememberSlide(cores.maxOf { it.frequency.tick }) else null
     StyledBlockCard(title = stringResource(R.string.detail_core_usage), styles = styles) {
         Text(
             stringResource(R.string.cpu_frequency_note),
@@ -210,7 +212,7 @@ fun CoresCard(cores: List<CoreLoad>, styles: InfoCardStyles = infoCardStyles()) 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 cores.withIndex().chunked(columns).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { (index, core) -> CoreTile(index, core, styles, Modifier.weight(1f)) }
+                        row.forEach { (index, core) -> CoreTile(index, core, styles, Modifier.weight(1f), slide) }
                         repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
@@ -220,7 +222,7 @@ fun CoresCard(cores: List<CoreLoad>, styles: InfoCardStyles = infoCardStyles()) 
 }
 
 @Composable
-private fun CoreTile(index: Int, core: CoreLoad, styles: InfoCardStyles, modifier: Modifier) {
+private fun CoreTile(index: Int, core: CoreLoad, styles: InfoCardStyles, modifier: Modifier, slide: State<Float>?) {
     val hasReading = core.mhz > 0
     val value = if (hasReading) "${core.mhz} MHz" else stringResource(R.string.common_unavailable)
     val limit = if (core.maxMhz > 0) stringResource(R.string.core_max, core.maxMhz) else stringResource(R.string.cpu_unknown_limit)
@@ -236,7 +238,7 @@ private fun CoreTile(index: Int, core: CoreLoad, styles: InfoCardStyles, modifie
         Text(value, color = if (hasReading) styles.titleTextColor else styles.mutedTextColor, style = MaterialTheme.typography.titleSmall)
         LiveChart(
             core.frequency, styles.accentColor, Modifier.padding(vertical = 6.dp).height(48.dp),
-            range = 0f..ceiling, animateSlide = false
+            range = 0f..ceiling, sharedSlide = slide
         )
         Text(limit, color = styles.mutedTextColor, style = MaterialTheme.typography.bodySmall)
     }

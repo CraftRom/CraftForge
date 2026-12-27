@@ -367,7 +367,20 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
      * Повний і вільний обсяг накопичувача. Розділ /data менший за саму пам'ять, тож увесь обсяг,
      * як у системних налаштуваннях, знає лише ця служба.
      */
-    fun getStorageBytes(): Pair<Long, Long> = runCatching {
+    private var cachedStorage: Pair<Long, Long>? = null
+    private var storageReadAt = 0L
+
+    // Binder queries for storage are much slower than sampling the CPU.
+    fun getStorageBytes(): Pair<Long, Long> {
+        val now = SystemClock.elapsedRealtime()
+        cachedStorage?.let { if (now - storageReadAt < 15_000L) return it }
+        return readStorageBytes().also {
+            cachedStorage = it
+            storageReadAt = now
+        }
+    }
+
+    private fun readStorageBytes(): Pair<Long, Long> = runCatching {
         val stats = appContext.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
         stats.getTotalBytes(StorageManager.UUID_DEFAULT) to stats.getFreeBytes(StorageManager.UUID_DEFAULT)
     }.getOrElse { appContext.filesDir.totalSpace to appContext.filesDir.freeSpace }
