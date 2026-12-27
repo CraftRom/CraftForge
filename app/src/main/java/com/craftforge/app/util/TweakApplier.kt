@@ -20,6 +20,21 @@ object TweakApplier {
     internal const val ZRAM_KEY = "saved_zram_comp"
     private const val GROUP_TIMEOUT_MS = 30_000L
 
+    /** Є, лише доки триває перемикання: "<завантаження> <manual|auto>". */
+    private const val KEY_UNFINISHED = "switch_unfinished"
+    private const val MANUAL = "manual"
+    private const val AUTO = "auto"
+
+    /** Номер завантаження; 0 — невідомий, тоді перерване перемикання не продовжуємо. */
+    @Volatile
+    var bootCount: () -> Int = { 0 }
+
+    private fun begin(kind: String): SharedPreferences.Editor.() -> Unit = { putString(KEY_UNFINISHED, "${bootCount()} $kind") }
+
+    private fun end(prefs: SharedPreferences) = prefs.edit(commit = true) { remove(KEY_UNFINISHED) }
+
+    private fun unfinished(prefs: SharedPreferences): String? = prefs.getString(KEY_UNFINISHED, null)?.substringAfter(' ')
+
     data class ZramProgress(val stage: ZramApplyStage, val percent: Int)
 
     private val _zram = MutableStateFlow<ZramProgress?>(null)
@@ -48,7 +63,41 @@ object TweakApplier {
         prefs: SharedPreferences,
         onStep: (Step) -> Unit = {},
         onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
-    ): Summary = TweakQueue.run { apply(prefs, withZram = true, onStep, onZram) }
+    ): Summary = TweakQueue.run {
+        resume(prefs)
+        apply(prefs, withZram = true, onStep, onZram)
+    }
+
+    /**
+     * Процес зник посеред перемикання: вибір уже збережено, а в ядрі ще лишилися значення попереднього набору.
+     * Викликати до того, як хтось прочитає збережені твіки; ядро доробляє [finishSwitch].
+     */
+    fun recover(prefs: SharedPreferences, auto: AutoProfiles) {
+        val mark = prefs.getString(KEY_UNFINISHED, null) ?: return
+        val boot = bootCount()
+        // Після перезавантаження ядро має типові значення, а чи застосовувати збережені, вирішує захист від збоїв.
+        if (boot <= 0 || mark.substringBefore(' ') != "$boot") return end(prefs)
+        // Умови оцінимо наново: інакше профіль вважався б застосованим.
+        if (unfinished(prefs) == AUTO && auto.active.value != null) {
+            TweakPrefs.replaceSaved(prefs, auto.base(prefs))
+            auto.end()
+        }
+    }
+
+    /** @return null, якщо доробляти нічого або зараз не можна. */
+    suspend fun finishSwitch(prefs: SharedPreferences): Summary? = TweakQueue.run {
+        val kind = unfinished(prefs) ?: return@run null
+        if (TweakTrial.default?.isActive == true || !RootManager.hasRoot()) return@run null
+        resume(prefs)
+        apply(prefs, withZram = kind == MANUAL)
+    }
+
+    /** Позначку знімаємо до роботи: якщо процес завершує саме вона, пробувати щоразу наново не можна. */
+    private suspend fun resume(prefs: SharedPreferences) {
+        val kind = unfinished(prefs) ?: return
+        end(prefs)
+        restoreStock(skipZram = kind == AUTO || prefs.contains(ZRAM_KEY))
+    }
 
     private suspend fun apply(
         prefs: SharedPreferences,
@@ -72,7 +121,7 @@ object TweakApplier {
             onStep(Step.ZRAM)
             // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
             val result = rebuildZram(compression, onZram)
-            if (!result.ok) reject(ZRAM_KEY)
+            if (!result.ok && !ZramManager.isTemporary(result.err)) reject(ZRAM_KEY)
             count(result.ok)
         }
 
@@ -106,15 +155,21 @@ object TweakApplier {
     suspend fun switchTo(prefs: SharedPreferences, tweaks: Map<String, String>, auto: AutoProfiles? = null): Summary = TweakQueue.run {
         val hadTweaks = TweakPrefs.savedCount(prefs) > 0
         TweakTrial.default?.drop()
-        TweakPrefs.replaceSaved(prefs, tweaks)
-        auto?.holdManual()
+        if (auto != null) {
+            // Спершу власний вибір, і лише тоді новий: процес може зникнути між будь-якими двома записами.
+            if (auto.active.value != null) TweakPrefs.replaceSaved(prefs, auto.base(prefs), begin(MANUAL))
+            auto.holdManual()
+        }
+        TweakPrefs.replaceSaved(prefs, tweaks, begin(MANUAL))
         val restored = restoreStock(skipZram = ZRAM_KEY in tweaks)
         if (tweaks.isEmpty()) {
             // Твіки могла застосувати старіша версія, яка початкових значень не запам'ятовувала.
+            end(prefs)
             val isComplete = restored != null && restored.failed == 0 && (restored.restored > 0 || !hadTweaks)
             return@run Summary(applied = 0, failed = 0, rebootNeeded = !isComplete)
         }
         val summary = apply(prefs, withZram = true)
+        end(prefs)
         summary.copy(failed = summary.failed + (restored?.failed ?: 0))
     }
 
@@ -127,8 +182,9 @@ object TweakApplier {
     suspend fun switchAuto(prefs: SharedPreferences, auto: AutoProfiles, choice: AutoChoice?, tweaks: Map<String, String>): Summary? = TweakQueue.run {
         if (TweakTrial.default?.isActive == true || (choice != null && choice == auto.held)) return@run null
         val base = auto.base(prefs)
+        // Між двома автоматичними профілями теж: інакше твіки першого здавалися б змінами користувача.
+        TweakPrefs.replaceSaved(prefs, base, begin(AUTO))
         if (choice == null) {
-            TweakPrefs.replaceSaved(prefs, base)
             auto.end()
         } else {
             val applied = tweaks - ZRAM_KEY + base.filterKeys { it == ZRAM_KEY }
@@ -137,6 +193,7 @@ object TweakApplier {
         }
         val restored = restoreStock(skipZram = true)
         val summary = apply(prefs, withZram = false)
+        end(prefs)
         summary.copy(failed = summary.failed + (restored?.failed ?: 0))
     }
 

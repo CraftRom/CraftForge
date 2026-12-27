@@ -18,11 +18,12 @@ object TweakPrefs {
     fun isTweakKey(key: String): Boolean = TWEAK_KEY.matches(key) && !OBSOLETE_KEY.matches(key)
 
     /** Замінює всі збережені твіки, але не чіпає налаштувань самого застосунку (наприклад, автозастосування). */
-    fun replaceSaved(prefs: SharedPreferences, tweaks: Map<String, String>) {
+    fun replaceSaved(prefs: SharedPreferences, tweaks: Map<String, String>, extra: SharedPreferences.Editor.() -> Unit = {}) {
         val old = tweakKeys(prefs)
         prefs.edit(commit = true) {
             old.forEach(::remove)
             tweaks.forEach { (key, value) -> putString(key, value) }
+            extra()
         }
     }
 

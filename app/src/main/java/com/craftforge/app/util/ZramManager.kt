@@ -74,11 +74,9 @@ private object RootZramBackend : ZramBackend {
 
     override fun startGuard(recovery: String, name: String): Boolean {
         val id = System.nanoTime().toString()
-        val tools = listOf("timeout", "swapoff", "mkswap", "swapon", "grep", "setsid")
-        val checks = tools.joinToString(" && ") { "command -v $it >/dev/null" }
         return RootManager.execDetached(
             ZramManager.guardScript(GUARD_TOKEN, id, Process.myPid(), recovery, name = name),
-            prepare = "$checks && rm -f $GUARD_TOKEN.armed && echo $id > $GUARD_TOKEN"
+            prepare = ZramManager.guardPrepare(GUARD_TOKEN, id)
         ).ok
     }
 
@@ -95,7 +93,7 @@ private object RootZramBackend : ZramBackend {
 class ZramManager internal constructor(
     private val backend: ZramBackend,
     private val swapOffPollMs: Long = 1_000L,
-    /** Отримує попередній алгоритм, щойно його справді змінено. */
+    /** Отримує попередній алгоритм безпосередньо перед зміною: після неї процес може вже не дожити до запису. */
     private val onChanged: (String, String) -> Unit = { _, _ -> }
 ) {
 
@@ -235,11 +233,11 @@ class ZramManager internal constructor(
                     swapOffIssued = false
                     return@withLock failure(off.err.ifBlank { "swapoff_failed" })
                 }
+                onChanged("$sys/comp_algorithm", before)
                 val error = configure(target, bytes, false)
                 if (error != null) return@withLock recover(error)
                 progress(ZramApplyStage.VERIFYING, 98)
                 if (enabled() != true) return@withLock recover("swap_verification_failed")
-                onChanged("$sys/comp_algorithm", before)
                 progress(ZramApplyStage.DONE, 100)
                 RootManager.CmdResult(0, target, "", used = "$sys/comp_algorithm")
             } catch (e: Exception) {
@@ -333,6 +331,19 @@ class ZramManager internal constructor(
             "timeout 20 mkswap $quotedDevice || exit 1",
             priority?.takeIf { it >= 0 }?.let { "timeout 20 swapon -p $it $quotedDevice || timeout 20 swapon $quotedDevice" } ?: "timeout 20 swapon $quotedDevice"
         ).joinToString("\n")
+
+        /**
+         * Поки триває swapoff попереднього процесу, нового сторожа не ставимо: він замінив би того, хто має
+         * повернути swap, а друга спроба swapoff однаково завершилася б помилкою.
+         */
+        internal fun guardPrepare(token: String, id: String): String {
+            val tools = listOf("timeout", "swapoff", "mkswap", "swapon", "grep", "setsid")
+            return tools.joinToString(" && ") { "command -v $it >/dev/null" } +
+                " && ! pidof swapoff >/dev/null 2>&1 && rm -f $token.armed && echo $id > $token"
+        }
+
+        /** Причина мине сама, тож вибраний алгоритм забувати не варто. */
+        internal fun isTemporary(reason: String) = reason in setOf(REASON_LOW_MEMORY, "no_unique_active_zram", "guard_unavailable", "memory_unavailable")
 
         /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
         internal fun guardScript(

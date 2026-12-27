@@ -1,0 +1,229 @@
+package com.craftforge.app.util
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** Процес може зникнути між будь-якими двома записами на диск. Перевіряємо кожне таке місце. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class InterruptedSwitchTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private class Killed : Error()
+
+    /** Дає виконати [left] записів, а далі «завершує процес». */
+    private class Life(var left: Int = Int.MAX_VALUE) {
+        fun step() { if (left-- <= 0) throw Killed() }
+    }
+
+    private class MortalPrefs(private val real: SharedPreferences, private val life: Life) : SharedPreferences by real {
+        override fun edit(): SharedPreferences.Editor = Editor(real.edit())
+
+        private inner class Editor(private val real: SharedPreferences.Editor) : SharedPreferences.Editor {
+            override fun putString(key: String, value: String?) = apply { real.putString(key, value) }
+            override fun putStringSet(key: String, values: MutableSet<String>?) = apply { real.putStringSet(key, values) }
+            override fun putInt(key: String, value: Int) = apply { real.putInt(key, value) }
+            override fun putLong(key: String, value: Long) = apply { real.putLong(key, value) }
+            override fun putFloat(key: String, value: Float) = apply { real.putFloat(key, value) }
+            override fun putBoolean(key: String, value: Boolean) = apply { real.putBoolean(key, value) }
+            override fun remove(key: String) = apply { real.remove(key) }
+            override fun clear() = apply { real.clear() }
+            override fun commit(): Boolean { life.step(); return real.commit() }
+            /** Відкладений запис до диска не доходить. */
+            override fun apply() = life.step()
+        }
+    }
+
+    private val app = RuntimeEnvironment.getApplication()
+    private fun file(name: String): SharedPreferences = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+    private val tweaks = file("cut-tweaks")
+    private val rules = file("cut-auto")
+    private val journal = file("cut-trial")
+    private val stock = file("cut-stock")
+
+    private val own = mapOf("saved_test_a" to "own", "saved_test_b" to "own")
+    private val night = mapOf("saved_test_a" to "night", "saved_test_c" to "night")
+    private val game = mapOf("saved_test_a" to "game", "saved_test_d" to "game")
+    private val manual = mapOf("saved_test_a" to "manual")
+    private val atNight = AutoChoice(AutoTrigger.SCREEN_OFF, "night")
+    private val inGame = AutoChoice(AutoTrigger.APP, "game")
+
+    @Before
+    fun setUp() = RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+
+    @After
+    fun tearDown() {
+        TweakTrial.default = null
+        TweakApplier.bootCount = { 0 }
+        StockValues.default = null
+        RootManager.beforeWrite = null
+        RootManager.onChange = null
+        RootManager.resetForTests(emptyList())
+    }
+
+    /** @param check отримує вибір користувача після перезапуску застосунку та після перезавантаження. */
+    private fun atEveryStep(action: suspend (SharedPreferences, AutoProfiles) -> Unit, check: (String, Map<String, String>) -> Unit) {
+        var steps = 0
+        while (true) {
+            listOf(tweaks, rules).forEach { it.edit(commit = true) { clear() } }
+            TweakPrefs.replaceSaved(tweaks, own)
+            runBlocking { TweakApplier.switchAuto(tweaks, AutoProfiles(rules) { 1 }, atNight, night) }
+
+            val life = Life(steps)
+            val isKilled = runCatching {
+                runBlocking { action(MortalPrefs(tweaks, life), AutoProfiles(MortalPrefs(rules, life)) { 1 }) }
+            }.exceptionOrNull()?.also { if (generateSequence(it) { e -> e.cause }.none { e -> e is Killed }) throw it } != null
+
+            check("restart after $steps writes", AutoProfiles(rules) { 1 }.base(tweaks))
+            AutoProfiles(rules) { 2 }.recover(tweaks)
+            check("reboot after $steps writes", TweakPrefs.saved(tweaks))
+            if (!isKilled) break
+            steps++
+        }
+        assertTrue(steps > 1)
+    }
+
+    @Test
+    fun `one automatic profile never leaks into the own choice through another`() =
+        atEveryStep({ prefs, auto -> TweakApplier.switchAuto(prefs, auto, inGame, game) }) { step, base -> assertEquals(step, own, base) }
+
+    @Test
+    fun `leaving an automatic profile always ends with the own choice`() =
+        atEveryStep({ prefs, auto -> TweakApplier.switchAuto(prefs, auto, null, emptyMap()) }) { step, base -> assertEquals(step, own, base) }
+
+    @Test
+    fun `a profile chosen by hand is saved whole or not at all`() =
+        atEveryStep({ prefs, auto -> TweakApplier.switchTo(prefs, manual, auto) }) { step, base -> assertTrue("$step: $base", base == own || base == manual) }
+
+    @Test
+    fun `an unconfirmed change does not survive an interrupted switch`() {
+        val root = tmp.newFolder("fs")
+        val node = File(root, "proc/sys/kernel/sched_test").apply { parentFile!!.mkdirs() }
+        var steps = 0
+        while (true) {
+            listOf(tweaks, journal).forEach { it.edit(commit = true) { clear() } }
+            TweakPrefs.replaceSaved(tweaks, own)
+            node.writeText("1")
+            val life = Life()
+            fun trial(tweaks: SharedPreferences, store: SharedPreferences) = TweakTrial(
+                tweaks, store, File(root, "token"), { 1 }, { emptyMap() }, { 60_000 },
+                CoroutineScope(Dispatchers.IO + Job().apply { cancel() }), root.path
+            )
+            val current = trial(MortalPrefs(tweaks, life), MortalPrefs(journal, life))
+            TweakTrial.default = current
+            RootManager.onChange = current::record
+            runBlocking {
+                TweakQueue.run {
+                    current.guard {
+                        assertTrue(RootManager.writeNode(node.path, "2").ok)
+                        tweaks.edit(commit = true) { putString("saved_test_a", "risky") }
+                    }
+                }
+            }
+            assertTrue(current.isActive)
+
+            life.left = steps
+            val isKilled = runCatching { runBlocking { TweakApplier.switchTo(MortalPrefs(tweaks, life), manual) } }.isFailure
+            trial(tweaks, journal).recover()
+            val saved = TweakPrefs.saved(tweaks)
+            assertTrue("after $steps writes: $saved", saved == own || saved == manual)
+            if (!isKilled) break
+            steps++
+        }
+        assertTrue(steps > 1)
+    }
+
+    @Test
+    fun `the original value is on disk before the node changes`() {
+        RootManager.beforeWrite = StockValues(MortalPrefs(stock, Life()), { "boot" })::remember
+        val node = tmp.newFile("node").apply { writeText("1") }
+        assertTrue(RootManager.writeNode(node.path, "2").ok)
+        // Процес зник, а новий змінює той самий вузол знову.
+        val next = StockValues(stock, { "boot" })
+        RootManager.beforeWrite = next::remember
+        assertTrue(RootManager.writeNode(node.path, "3").ok)
+        runBlocking { next.restore() }
+        assertEquals("1", node.readText().trim())
+    }
+
+    @Test
+    fun `a busy or missing swap does not erase the chosen compression`() {
+        tweaks.edit(commit = true) { clear().putString("saved_zram_comp", "zstd") }
+        assertEquals(1, runBlocking { TweakApplier.applySaved(tweaks) }.failed)
+        assertEquals(mapOf("saved_zram_comp" to "zstd"), TweakPrefs.saved(tweaks))
+    }
+
+    /** Обидва вузли змінено, а процес зник, повернувши лише другий. */
+    private fun interrupt(kind: suspend () -> Unit): Pair<File, File> {
+        listOf(tweaks, rules, stock).forEach { it.edit(commit = true) { clear() } }
+        TweakPrefs.replaceSaved(tweaks, own)
+        TweakApplier.bootCount = { 1 }
+        val first = tmp.newFile().apply { writeText("stock") }
+        val second = tmp.newFile().apply { writeText("stock") }
+        val values = StockValues(stock, { "boot" })
+        StockValues.default = values
+        RootManager.beforeWrite = values::remember
+        listOf(first, second).forEach { assertTrue(RootManager.writeNode(it.path, "changed").ok) }
+        RootManager.beforeWrite = { path, _ -> if (path == first.path) throw Killed() }
+        assertTrue(runCatching { runBlocking { kind() } }.isFailure)
+        assertEquals(listOf("changed", "stock"), listOf(first, second).map { it.readText().trim() })
+        RootManager.beforeWrite = values::remember
+        return first to second
+    }
+
+    @Test
+    fun `an interrupted reset is finished on the next start, but only once`() {
+        val (node) = interrupt { TweakApplier.switchTo(tweaks, emptyMap()) }
+        TweakApplier.recover(tweaks, AutoProfiles(rules) { 1 })
+        runBlocking { TweakApplier.finishSwitch(tweaks) }
+        assertEquals("stock", node.readText().trim())
+        assertTrue(TweakPrefs.saved(tweaks).isEmpty())
+        assertEquals(null, runBlocking { TweakApplier.finishSwitch(tweaks) })
+    }
+
+    @Test
+    fun `an interrupted automatic switch returns the own choice and lets the conditions decide again`() {
+        val (node) = interrupt { TweakApplier.switchAuto(tweaks, AutoProfiles(rules) { 1 }, atNight, night) }
+        val auto = AutoProfiles(rules) { 1 }
+        assertEquals(atNight, auto.active.value?.choice)
+        TweakApplier.recover(tweaks, auto)
+        assertEquals(null, auto.active.value)
+        assertEquals(own, TweakPrefs.saved(tweaks))
+        // Служба могла дістатися черги першою.
+        runBlocking { TweakApplier.applySaved(tweaks) }
+        assertEquals("stock", node.readText().trim())
+        assertEquals(null, runBlocking { TweakApplier.finishSwitch(tweaks) })
+    }
+
+    @Test
+    fun `without root the unfinished switch waits, after a reboot it is forgotten`() {
+        val (node) = interrupt { TweakApplier.switchTo(tweaks, emptyMap()) }
+        RootManager.resetForTests(emptyList())
+        assertEquals(null, runBlocking { TweakApplier.finishSwitch(tweaks) })
+        assertEquals("changed", node.readText().trim())
+        TweakApplier.bootCount = { 2 }
+        TweakApplier.recover(tweaks, AutoProfiles(rules) { 2 })
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        assertEquals(null, runBlocking { TweakApplier.finishSwitch(tweaks) })
+        assertEquals("changed", node.readText().trim())
+    }
+}

@@ -26,7 +26,8 @@ class StockValues internal constructor(
         val nodes = load()
         if (nodes.has(path)) return
         nodes.put(path, NodeValues.selected(current))
-        prefs.edit { putString(KEY_BOOT, bootId).putString(KEY_NODES, nodes.toString()) }
+        // commit: якщо процес зникне після зміни вузла, наступний прийняв би змінене значення за початкове.
+        prefs.edit(commit = true) { putString(KEY_BOOT, bootId).putString(KEY_NODES, nodes.toString()) }
     }
 
     /** JSONObject в Android зберігає порядок додавання: за ним зміни можна скасувати у зворотному. */
