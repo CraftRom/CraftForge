@@ -56,6 +56,8 @@ import com.craftforge.app.util.ChargeLimiter
 import com.craftforge.app.util.Drain
 import com.craftforge.app.util.ProfileDrain
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.widget.Refresh
+import com.craftforge.app.widget.WidgetUpdates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -113,6 +115,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
             scope.launch {
                 period = withContext(Dispatchers.IO) {
                     history.clear()
+                    WidgetUpdates.refresh(app, Refresh.CLEARED)
                     load(history, periodMs)
                 }
             }

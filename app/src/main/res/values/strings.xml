@@ -1110,6 +1110,13 @@
     <string name="widget_storage_description">Free space on the internal data partition</string>
     <string name="widget_sleep_name">System sleep</string>
     <string name="widget_sleep_description">Time in system sleep as a share of time since boot</string>
+    <string name="widget_chart_name">Charge history</string>
+    <string name="widget_chart_description">Battery level, charging and screen activity over the last 24 hours</string>
+    <string name="widget_drain_name">Drain by profile</string>
+    <string name="widget_drain_description">Hourly drain and screen-on and screen-off time over the last 24 hours</string>
+    <string name="widget_enable_history">Tap to enable Battery History</string>
+    <string name="widget_rate">%1$s · %2$s%%/h · %3$s</string>
+    <string name="widget_pair">%1$s · %2$s</string>
     <string name="widget_name">Phone status</string>
     <string name="widget_description">Battery, its temperature and memory</string>
     <string name="widget_battery">Battery</string>

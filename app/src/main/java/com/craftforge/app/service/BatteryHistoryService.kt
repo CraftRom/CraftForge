@@ -31,7 +31,8 @@ import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.util.TweakProfiles
-import com.craftforge.app.widget.StatusWidget
+import com.craftforge.app.widget.Refresh
+import com.craftforge.app.widget.WidgetUpdates
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -208,13 +209,8 @@ class BatteryHistoryService : Service() {
                     launch { record() }
                     launch { limitCharge(battery) }
                     launch {
-                        battery.collect { now ->
-                            try {
-                                StatusWidget.update(this@BatteryHistoryService, now)
-                            } catch (e: RuntimeException) {
-                                if (e is CancellationException) throw e
-                                Log.w(TAG, "Unable to refresh battery widget", e)
-                            }
+                        battery.collect {
+                            if (!isRunning) WidgetUpdates.refresh(applicationContext, Refresh.BATTERY)
                         }
                     }
                     watchAlerts(battery)
@@ -298,6 +294,7 @@ class BatteryHistoryService : Service() {
                 }.onSuccess {
                     isStart = false
                     show(textFor(state, percent))
+                    if (state.isScreenOn) WidgetUpdates.refresh(applicationContext, Refresh.BATTERY)
                 }.onFailure {
                     isStart = true
                     Log.w(TAG, "Unable to save battery history", it)
