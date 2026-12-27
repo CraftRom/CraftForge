@@ -680,6 +680,15 @@
     <string name="battery_compare_same">the difference is within the measurement error</string>
     <string name="battery_compare_more">%1$s%% per hour more</string>
     <string name="battery_compare_less">%1$s%% per hour less</string>
+    <string name="battery_nights">Night Drain</string>
+    <string name="battery_night_drain">%1$s%% ± %2$s%% per hour</string>
+    <string name="battery_night_start">Charge at the start: %1$d%%</string>
+    <string name="battery_night_sleep">System sleep: %1$s</string>
+    <string name="battery_night_screen">Screen on: %1$s</string>
+    <string name="battery_night_profile">Profile: %1$s</string>
+    <string name="battery_night_profiles">changed during the night</string>
+    <string name="battery_nights_how">How to compare nights</string>
+    <string name="battery_nights_text">Each night shows its longest stretch of at least 4 hours on battery with the screen off. For a fair comparison keep the network, the power mode, Always-on Display and the starting charge the same.</string>
     <string name="battery_empty">No data yet</string>
     <string name="battery_empty_text">The first points will appear after the charge level changes.</string>
     <string name="battery_channel_desc">Shows that the battery history is being recorded.</string>

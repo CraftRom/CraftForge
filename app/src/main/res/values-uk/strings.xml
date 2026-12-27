@@ -628,6 +628,15 @@
     <string name="battery_compare_same">різниця в межах похибки</string>
     <string name="battery_compare_more">на %1$s%% за годину більше</string>
     <string name="battery_compare_less">на %1$s%% за годину менше</string>
+    <string name="battery_nights">Нічний розряд</string>
+    <string name="battery_night_drain">%1$s%% ± %2$s%% за годину</string>
+    <string name="battery_night_start">Заряд на початку: %1$d%%</string>
+    <string name="battery_night_sleep">Сон системи: %1$s</string>
+    <string name="battery_night_screen">Екран увімкнено: %1$s</string>
+    <string name="battery_night_profile">Профіль: %1$s</string>
+    <string name="battery_night_profiles">змінювався протягом ночі</string>
+    <string name="battery_nights_how">Як порівнювати ночі</string>
+    <string name="battery_nights_text">Для кожної ночі показано найдовший відрізок без заряджання й з вимкненим екраном, щонайменше 4 години. Щоб порівняння було чесним, зберігайте однаковими мережу, режим живлення, Always-on Display і початковий заряд.</string>
     <string name="battery_empty">Даних ще немає</string>
     <string name="battery_empty_text">Перші точки з\'являться, коли зміниться рівень заряду.</string>
     <string name="battery_channel_desc">Показує, що історія батареї записується.</string>

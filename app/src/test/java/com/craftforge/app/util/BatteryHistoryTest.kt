@@ -339,4 +339,58 @@ class BatteryHistoryTest {
         // Лічильник із кроком 1 мА·год на батареї 5000 мА·год.
         assertEquals(0.02, error(sample(0.0, 50, mah = 2500), sample(1.0, 50, mah = 2475)), 1e-3)
     }
+
+    @Test
+    fun `sleep time is stored next to the charge and old rows stay readable`() {
+        val file = tmp.newFile("sleep.csv")
+        file.writeText("3600000,80,0,1,0,2500,stock\n")
+        val samples = listOf(sample(2.0, 79, mah = 2450).copy(sleepMs = 1_234), sample(3.0, 78).copy(sleepMs = 0))
+        samples.forEach(history(file)::add)
+        assertEquals(listOf(sample(1.0, 80, mah = 2500)) + samples, history(file).list(0))
+    }
+
+    /** Час від півночі першого дня за UTC; ніч друга: 24:00–30:00. */
+    private fun nights(vararg samples: BatterySample, zone: String = "UTC") =
+        BatteryHistory.period(samples.toList(), 0, 7 * day, isRecording = false, java.time.ZoneId.of(zone)).nights
+
+    @Test
+    fun `a night is the longest dark stretch, and a glance at the screen does not cut it`() {
+        val night = nights(
+            sample(20.0, 90), sample(23.0, 82, screen = false).copy(sleepMs = 5 * hour),
+            sample(26.0, 80), sample(26.05, 80, screen = false),
+            // Уранці екран увімкнули надовго.
+            sample(31.0, 78).copy(sleepMs = 11 * hour), sample(31.05, 78), sample(33.0, 60)
+        ).single()
+        assertEquals(23 * hour to 31 * hour, night.from to night.to)
+        assertEquals(82, night.startPercent)
+        assertEquals(0.5, night.perHour, 1e-9)
+        assertEquals(0.125, night.error, 1e-9)
+        assertEquals(6 * hour, night.sleepMs)
+        assertEquals(3 * 60_000L, night.screenOnMs)
+        assertEquals("stock", night.profile)
+    }
+
+    @Test
+    fun `charging, gaps, long use, short and daytime stretches are not a night`() {
+        val evening = sample(23.0, 82, screen = false)
+        assertTrue(nights(evening, sample(26.0, 80, screen = false, charging = true), sample(29.0, 95, screen = false), sample(31.0, 94)).isEmpty())
+        assertTrue(nights(evening, sample(26.0, 80, screen = false, start = true), sample(29.0, 79)).isEmpty())
+        assertTrue(nights(evening, sample(26.0, 80), sample(26.2, 79, screen = false), sample(29.0, 78)).isEmpty())
+        assertTrue(nights(evening, sample(26.9, 80)).isEmpty())
+        val daytime = arrayOf(sample(9.0, 82, screen = false), sample(17.0, 78))
+        assertTrue(nights(*daytime).isEmpty())
+        // Те саме в Токіо — від 18:00 до 2:00.
+        assertEquals(1, nights(*daytime, zone = "Asia/Tokyo").size)
+    }
+
+    @Test
+    fun `each night has one row, newest first, and names a changed profile`() {
+        val result = nights(
+            sample(23.0, 90, screen = false), sample(27.5, 88), sample(27.7, 88, screen = false), sample(33.0, 85, charging = true),
+            sample(46.0, 80, screen = false), sample(50.0, 79, screen = false, profile = "economy"), sample(54.0, 78)
+        )
+        assertEquals(listOf(46 * hour, (27.7 * hour).toLong()), result.map { it.from })
+        assertEquals(listOf(null, "stock"), result.map { it.profile })
+        assertNull(result.first().sleepMs)
+    }
 }

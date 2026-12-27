@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import com.craftforge.app.MainActivity
 import com.craftforge.app.R
+import com.craftforge.app.data.suspendedMs
 import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.BatteryAlerts
@@ -354,7 +355,7 @@ class BatteryHistoryService : Service() {
                     history.add(
                         BatterySample(
                             System.currentTimeMillis(), percent, state.isCharging, state.isScreenOn, profile,
-                            chargeMah = charge, isStart = isStart
+                            chargeMah = charge, isStart = isStart, sleepMs = suspendedMs(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())
                         )
                     )
                 }.onSuccess {

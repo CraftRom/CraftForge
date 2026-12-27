@@ -3,6 +3,9 @@ package com.craftforge.app.util
 import android.content.Context
 import java.io.File
 import java.io.RandomAccessFile
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -13,6 +16,7 @@ import kotlin.math.sqrt
  *
  * @param isStart служба щойно запустилася: що було до цього, невідомо.
  * @param chargeMah заряд за лічильником батареї; точніший за відсотки, але є не всюди.
+ * @param sleepMs скільки процесор спав від завантаження телефона.
  */
 data class BatterySample(
     val timeMs: Long,
@@ -21,7 +25,8 @@ data class BatterySample(
     val isScreenOn: Boolean,
     val profile: String,
     val chargeMah: Int? = null,
-    val isStart: Boolean = false
+    val isStart: Boolean = false,
+    val sleepMs: Long? = null
 )
 
 /**
@@ -49,6 +54,18 @@ data class ProfileDifference(val profile: String, val screenOn: DrainDifference?
 data class Comparison(val base: String, val others: List<ProfileDifference>)
 
 /**
+ * Найдовший нічний відрізок без заряджання й з вимкненим екраном.
+ *
+ * @param error на скільки [perHour] може відрізнятися від справжнього лише через округлення заряду.
+ * @param sleepMs скільки з цього часу процесор спав; null — невідомо.
+ * @param screenOnMs короткі вмикання екрана, наприклад від сповіщень.
+ * @param profile null — за ніч профіль змінювався.
+ */
+data class Night(
+    val from: Long, val to: Long, val startPercent: Int, val perHour: Double, val error: Double, val sleepMs: Long?, val screenOnMs: Long, val profile: String?
+)
+
+/**
  * Стан, що триває досі.
  *
  * @param timeMs скільки він уже триває.
@@ -64,7 +81,7 @@ data class CurrentState(val isCharging: Boolean, val isScreenOn: Boolean, val ti
  */
 data class BatteryPeriod(
     val samples: List<BatterySample>, val drain: List<ProfileDrain>, val from: Long, val to: Long, val current: CurrentState? = null,
-    val coverage: Coverage = Coverage(0, 0, 0, 0, 0)
+    val coverage: Coverage = Coverage(0, 0, 0, 0, 0), val nights: List<Night> = emptyList()
 )
 
 /** Журнал батареї у файлі: один рядок на зміну. Викликати поза головним потоком. */
@@ -157,9 +174,9 @@ class BatteryHistory internal constructor(private val file: File, private val cl
         file.delete()
     }
 
-    /** Назва профілю остання: у ній може бути й роздільник. */
+    /** Назва профілю остання: у ній може бути й роздільник. Час сну дописано до заряду, щоб старі записи лишалися читабельними. */
     private fun format(it: BatterySample) = listOf(
-        it.timeMs, it.percent, if (it.isCharging) 1 else 0, if (it.isScreenOn) 1 else 0, if (it.isStart) 1 else 0, it.chargeMah ?: "", it.profile.replace('\n', ' ').replace('\r', ' ')
+        it.timeMs, it.percent, if (it.isCharging) 1 else 0, if (it.isScreenOn) 1 else 0, if (it.isStart) 1 else 0, listOfNotNull(it.chargeMah ?: "", it.sleepMs).joinToString(";"), it.profile.replace('\n', ' ').replace('\r', ' ')
     ).joinToString(",", postfix = "\n")
 
     private fun parse(line: String): BatterySample? {
@@ -171,8 +188,9 @@ class BatteryHistory internal constructor(private val file: File, private val cl
             isCharging = parts[2] == "1",
             isScreenOn = parts[3] == "1",
             isStart = parts[4] == "1",
-            chargeMah = parts[5].toIntOrNull()?.takeIf { it in 1..50_000 },
-            profile = parts[6]
+            chargeMah = parts[5].substringBefore(';').toIntOrNull()?.takeIf { it in 1..50_000 },
+            profile = parts[6],
+            sleepMs = parts[5].substringAfter(';', "").toLongOrNull()?.takeIf { it >= 0 }
         )
     }
 
@@ -185,6 +203,11 @@ class BatteryHistory internal constructor(private val file: File, private val cl
         /** Для порівняння треба більше, ніж для самого числа: коротка гра чи дзвінок змінюють витрату сильніше за профіль. */
         internal const val MIN_COMPARE_MS = 2 * 3_600_000L
         private const val MIN_BREAK_MS = 60_000L
+
+        internal const val MIN_NIGHT_MS = 4 * 3_600_000L
+        private const val MIN_NIGHT_OVERLAP_MS = 2 * 3_600_000L
+        private const val NIGHT_END_HOUR = 6L
+        private const val MAX_GLANCE_MS = 5 * 60_000L
         internal const val PRUNE_MS = 3_600_000L
 
         @Volatile
@@ -202,7 +225,7 @@ class BatteryHistory internal constructor(private val file: File, private val cl
             return mah.takeIf { it * 100 / percent in 500L..50_000L }?.toInt()
         }
 
-        internal fun period(all: List<BatterySample>, since: Long, now: Long, isRecording: Boolean): BatteryPeriod {
+        internal fun period(all: List<BatterySample>, since: Long, now: Long, isRecording: Boolean, zone: ZoneId = ZoneId.systemDefault()): BatteryPeriod {
             val known = all.filter { it.timeMs <= now }
             val inside = known.filter { it.timeMs >= since }
             val last = known.lastOrNull()?.takeIf { isRecording }
@@ -221,8 +244,78 @@ class BatteryHistory internal constructor(private val file: File, private val cl
                 CurrentState(it.isCharging, it.isScreenOn, now - known[index].timeMs, now - it.timeMs)
             }
             val from = maxOf(since, samples.firstOrNull()?.timeMs ?: since).coerceAtMost(now - 1)
-            return BatteryPeriod(samples, drain(known, since), from, now, current, coverage(known, since, now, isRecording))
+            return BatteryPeriod(samples, drain(known, since), from, now, current, coverage(known, since, now, isRecording), nights(known, since, zone))
         }
+
+        /** Ночі, що вмістилися в проміжок цілком; найновіші спершу. */
+        private fun nights(known: List<BatterySample>, since: Long, zone: ZoneId): List<Night> {
+            val runs = mutableListOf<List<BatterySample>>()
+            var start = -1
+            var lit = -1
+            fun close(end: Int) {
+                // Екран, увімкнений наприкінці, — це вже ранок.
+                val last = if (lit >= 0) lit else end
+                if (start in 0 until last) runs += known.subList(start, last + 1)
+                start = -1
+                lit = -1
+            }
+            for (i in 0 until known.lastIndex) {
+                val (from, to) = known[i] to known[i + 1]
+                when {
+                    to.isStart || from.isCharging -> close(i)
+                    !from.isScreenOn -> {
+                        lit = -1
+                        if (start < 0) start = i
+                    }
+                    start >= 0 -> {
+                        if (lit < 0) lit = i
+                        if (to.timeMs - known[lit].timeMs > MAX_GLANCE_MS) close(i)
+                    }
+                }
+            }
+            close(known.lastIndex)
+
+            val fullMah = fullMah(known)
+            return runs.filter { it.first().timeMs >= since && it.last().timeMs - it.first().timeMs >= MIN_NIGHT_MS }
+                .mapNotNull { run -> nightOf(run.first().timeMs, run.last().timeMs, zone)?.let { it to run } }
+                .groupBy({ it.first }, { it.second }).toSortedMap(reverseOrder()).values
+                .map { sameNight -> night(sameNight.maxBy { it.last().timeMs - it.first().timeMs }, fullMah) }
+        }
+
+        /** День, на який припадає ніч; null — проміжок денний. */
+        private fun nightOf(from: Long, to: Long, zone: ZoneId): LocalDate? {
+            var day = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
+            val last = Instant.ofEpochMilli(to).atZone(zone).toLocalDate()
+            while (day <= last) {
+                val midnight = day.atStartOfDay(zone)
+                if (minOf(to, midnight.plusHours(NIGHT_END_HOUR).toInstant().toEpochMilli()) - maxOf(from, midnight.toInstant().toEpochMilli()) >= MIN_NIGHT_OVERLAP_MS) return day
+                day = day.plusDays(1)
+            }
+            return null
+        }
+
+        private fun night(run: List<BatterySample>, fullMah: Double?): Night {
+            val (first, last) = run.first() to run.last()
+            val timeMs = last.timeMs - first.timeMs
+            val hours = timeMs / 3_600_000.0
+            val (spent, step) = spent(first, last, fullMah)
+            val states = run.dropLast(1)
+            return Night(
+                first.timeMs, last.timeMs, first.percent, (spent / hours).coerceAtLeast(0.0), step / hours,
+                sleepMs = if (first.sleepMs != null && last.sleepMs != null) (last.sleepMs - first.sleepMs).takeIf { it in 0..timeMs } else null,
+                screenOnMs = run.zipWithNext().filter { it.first.isScreenOn }.sumOf { (from, to) -> to.timeMs - from.timeMs },
+                profile = first.profile.takeIf { name -> states.all { it.profile == name } }
+            )
+        }
+
+        private fun fullMah(samples: List<BatterySample>): Double? =
+            samples.filter { it.percent >= 20 }.mapNotNull { sample -> sample.chargeMah?.takeIf { it > 0 }?.let { it * 100.0 / sample.percent } }
+                .sorted().let { it.getOrNull(it.size / 2) }
+
+        /** Витрачені відсотки та крок виміру: 1 мА·год за лічильником або цілий відсоток. */
+        private fun spent(from: BatterySample, to: BatterySample, fullMah: Double?): Pair<Double, Double> =
+            if (fullMah != null && from.chargeMah != null && to.chargeMah != null) (from.chargeMah - to.chargeMah) * 100 / fullMah to 100 / fullMah
+            else (from.percent - to.percent).toDouble() to 1.0
 
         private fun coverage(known: List<BatterySample>, since: Long, now: Long, isRecording: Boolean): Coverage {
             var recorded = 0L
@@ -270,8 +363,7 @@ class BatteryHistory internal constructor(private val file: File, private val cl
          * @param since проміжок, який почався раніше, враховуємо лише в тій частці, що після цього часу.
          */
         fun drain(samples: List<BatterySample>, since: Long = Long.MIN_VALUE): List<ProfileDrain> {
-            val fullMah = samples.filter { it.percent >= 20 }.mapNotNull { sample -> sample.chargeMah?.takeIf { it > 0 }?.let { it * 100.0 / sample.percent } }
-                .sorted().let { it.getOrNull(it.size / 2) }
+            val fullMah = fullMah(samples)
 
             /** @param rounding сума квадратів похибок. Вона є лише на краях безперервного відрізка: усередині округлення взаємно зникає. */
             class Sum(var timeMs: Long = 0, var percent: Double = 0.0, var rounding: Double = 0.0)
@@ -282,16 +374,7 @@ class BatteryHistory internal constructor(private val file: File, private val cl
                 if (to.isStart || from.isCharging || to.timeMs <= since) return@zipWithNext
                 val timeMs = to.timeMs - maxOf(from.timeMs, since)
                 val share = if (from.timeMs < since) timeMs.toDouble() / (to.timeMs - from.timeMs) else 1.0
-                // Крок виміру: 1 мА·год за лічильником або цілий відсоток.
-                val step: Double
-                val spent: Double
-                if (fullMah != null && from.chargeMah != null && to.chargeMah != null) {
-                    step = 100 / fullMah
-                    spent = (from.chargeMah - to.chargeMah) * step
-                } else {
-                    step = 1.0
-                    spent = (from.percent - to.percent).toDouble()
-                }
+                val (spent, step) = spent(from, to, fullMah)
                 val key = Triple(from.profile, from.isScreenOn, step)
                 sums.getOrPut(from.profile to from.isScreenOn) { Sum() }.apply {
                     this.timeMs += timeMs
