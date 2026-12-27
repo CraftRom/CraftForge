@@ -8,7 +8,7 @@ internal class PublicGpuClock(
     private val sys: File = File("/sys/class"),
     private val read: (String) -> String?
 ) {
-    private val path by lazy {
+    val path by lazy {
         val devices = runCatching { File(sys, "devfreq").list().orEmpty() }.getOrNull().orEmpty()
         val paths = listOf("kgsl/kgsl-3d0/devfreq/cur_freq", "kgsl/kgsl-3d0/gpuclk") +
             devices.filter(GpuController::isGpuCoreDevice).map { "devfreq/$it/cur_freq" }

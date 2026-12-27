@@ -257,6 +257,16 @@
     <string name="info_sec_kernel">Ядро / Treble / образи</string>
     <string name="info_sec_security">Безпека та DRM</string>
     <string name="info_sec_cpu">Чипсет і CPU</string>
+    <string name="reading_no_root">Без root недоступно</string>
+    <string name="reading_no_driver">Драйвер не повідомляє</string>
+    <string name="reading_no_system">Система не повідомляє</string>
+    <string name="reading_pending">Потрібен ще один вимір</string>
+    <string name="reading_time">Останній вимір</string>
+    <string name="reading_clock_source">Джерело частоти</string>
+    <string name="reading_clock_meaning">cpufreq: задана драйвером, завантаження не показує</string>
+    <string name="reading_gpu_source">Джерело даних GPU</string>
+    <string name="reading_battery_source">Джерело температури й напруги</string>
+    <string name="reading_battery_system">Система Android</string>
     <string name="info_sec_live_cpu">CPU зараз</string>
     <string name="info_sec_ram">Оперативна пам\'ять</string>
     <string name="info_sec_storage">Сховище</string>
@@ -429,7 +439,7 @@
     <string name="diagnostics_failed">Не вдалося створити звіт.</string>
     <string name="info_custom_name">Назва від користувача</string>
     <string name="info_core_models">Моделі ядер</string>
-    <string name="info_gpu_clock">Частота GPU</string>
+    <string name="info_gpu_clock">Частота GPU за даними драйвера</string>
     <string name="info_gpu_load">Навантаження GPU</string>
     <string name="info_ram_installed">Встановлено RAM</string>
     <string name="info_storage_type">Тип накопичувача</string>

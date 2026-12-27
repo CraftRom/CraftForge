@@ -62,6 +62,11 @@ class LiveStatsTest {
         val resumed = series.next(30f, 2_001 + LiveSeries.MAX_GAP_MS)
         assertEquals(listOf(30f), resumed.points)
         assertEquals(series.tick + 1, resumed.tick)
+        // Один пропуск не прибирає значення, а довге мовчання — так: воно вже не поточне.
+        assertEquals(20f, series.next(null, 9_000).last)
+        val silent = series.next(null, 2_001 + LiveSeries.MAX_GAP_MS)
+        assertEquals(null, silent.last)
+        assertEquals(series.tick, silent.tick)
         // Датчик, який не відповідав, теж залишає перерву.
         assertEquals(listOf(5f), series.next(null, 9_000).next(5f, 20_000).points)
     }

@@ -145,6 +145,11 @@ data class DynamicDeviceInfo(
     val suspendMs: Long? = null,
     val cpuSensor: String? = null,
     val cpuUsagePercent: Int? = null,
+    val isCpuUsagePending: Boolean = false,
+    /** Вузол, з якого прочитано частоту чи навантаження GPU. */
+    val gpuSource: String? = null,
+    /** Від цього залежить, чому показника немає. */
+    val isRooted: Boolean = false,
     val wifiFrequency: Int? = null,
     val wifiRssi: Int? = null
 )
@@ -228,7 +233,9 @@ data class CpuRuntimeSnapshot(
     val temperatureC: Float?,
     val thermalStatus: String,
     val sensor: String?,
-    val usagePercent: Int?
+    val usagePercent: Int?,
+    /** Лічильники читаються, але для частки потрібні два виміри. */
+    val isUsagePending: Boolean = false
 )
 
 /** Обсяг накопичувача система й виробники рахують десятковими гігабайтами. */
