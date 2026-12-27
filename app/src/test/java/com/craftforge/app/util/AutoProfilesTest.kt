@@ -17,10 +17,11 @@ import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -71,7 +72,8 @@ class AutoProfilesTest {
 
     @After
     fun tearDown() {
-        scope.cancel()
+        // Почате перемикання не переривається; без очікування воно позбавило б root уже наступний тест.
+        runBlocking { withTimeout(20_000) { scope.coroutineContext.job.cancelAndJoin() } }
         RootManager.resetForTests(emptyList())
     }
 
