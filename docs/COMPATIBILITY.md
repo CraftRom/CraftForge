@@ -2,7 +2,7 @@
 
 CraftForge targets Android 12 and newer (API 31+). Kernel interfaces vary even between firmware builds for the same model. The cases below are a test plan, not a list of certified devices.
 
-Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` with JDK 21 and Android SDK 36. The unit tests use synthetic readings. Robolectric tests exercise Android UI and simulated kernel files.
+Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` with JDK 21 and Android SDK 37.1. The unit tests use synthetic readings. Robolectric tests exercise Android UI and simulated kernel files.
 
 | Device or configuration | What to verify |
 | --- | --- |

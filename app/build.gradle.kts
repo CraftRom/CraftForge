@@ -43,7 +43,7 @@ android {
 
     namespace = "com.craftforge.app"
     compileSdk {
-        version = release(36)
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
@@ -110,6 +110,13 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        // Помилки в runCatching тут пропускаємо свідомо, і перевірка давала б лише шум.
+        freeCompilerArgs.add("-Xreturn-value-checker=disable")
     }
 }
 
