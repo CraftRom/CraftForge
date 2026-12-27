@@ -1,7 +1,6 @@
 package com.craftforge.app.ui.viewmodel
 
 import android.annotation.SuppressLint
-import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
@@ -14,12 +13,14 @@ import com.craftforge.app.data.LiveStats
 import com.craftforge.app.ui.screens.InfoTab
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.createFakeSu
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,7 +32,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -133,24 +133,36 @@ class DeviceDetailViewModelTest {
         details.cancelAndJoin()
     }
 
+    /** Рахує звернення до системи: "battery" та назви служб. */
+    private class CountingContext : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        val calls = ConcurrentLinkedQueue<String>()
+        fun count(name: String) = calls.count { it == name }
+        override fun getApplicationContext(): Context = this
+        override fun getSystemService(name: String): Any? = super.getSystemService(name).also { calls += name }
+
+        @SuppressLint("UnspecifiedRegisterReceiverFlag")
+        override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter?): Intent? {
+            calls += "battery"
+            return super.registerReceiver(receiver, filter)
+        }
+    }
+
+    /** Попередні значення застарівають: далі кожне читання видно за зверненням до системи. */
+    private fun expireCaches() = SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 60_000)
+
     @Test
     fun `hidden groups are read once and then kept`() {
-        val calls = mutableListOf<String>()
-        val app = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
-            override fun getApplicationContext(): Context = this
-            override fun getSystemService(name: String): Any? = super.getSystemService(name).also { calls += name }
-            @SuppressLint("UnspecifiedRegisterReceiverFlag")
-            override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter?): Intent? {
-                calls += "battery"
-                return super.registerReceiver(receiver, filter)
-            }
-        }
+        val app = CountingContext()
         val provider = DeviceInfoProvider(app)
-        fun read(vararg parts: LivePart) = calls.apply { clear() }.also { provider.getDynamicDeviceInfo(100L to 50L, parts.toSet()) }.toSet()
+        fun read(vararg parts: LivePart): Set<String> {
+            app.calls.clear()
+            provider.getDynamicDeviceInfo(100L to 50L, parts.toSet())
+            return app.calls.toSet()
+        }
         // Температурний стан процесора читається через POWER_SERVICE.
         val first = read(LivePart.DISPLAY)
         assertTrue(first.containsAll(setOf("battery", Context.POWER_SERVICE, Context.CONNECTIVITY_SERVICE)))
-        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 60_000)
+        expireCaches()
         val camera = read(LivePart.DISPLAY)
         assertTrue(camera.toString(), Context.DISPLAY_SERVICE in camera)
         assertTrue(camera.none { it == "battery" || it == Context.POWER_SERVICE || it == Context.CONNECTIVITY_SERVICE })
@@ -161,32 +173,29 @@ class DeviceDetailViewModelTest {
 
     @Test
     fun `only the visible tab is measured and a new one does not wait its turn`() = runBlocking {
-        val app = RuntimeEnvironment.getApplication()
-        shadowOf(app.getSystemService(ActivityManager::class.java)).setMemoryInfo(
-            ActivityManager.MemoryInfo().apply { totalMem = 8L shl 30; availMem = 4L shl 30 }
-        )
-        val viewModel = DeviceDetailViewModel(app)
-        val observer = launch(Dispatchers.IO) { viewModel.observe() }
-        withTimeout(30_000) { while (viewModel.batteryDetailsData.value.isEmpty()) delay(20) }
-        viewModel.show(InfoTab.DISPLAY.parts)
-        delay(1_300)
-        val ram = viewModel.live.value.ram.tick
-        assertTrue(ram > 0)
-        val battery = viewModel.batteryDetailsData.value
-        delay(2_500)
-        assertEquals(ram, viewModel.live.value.ram.tick)
-        assertTrue(battery === viewModel.batteryDetailsData.value)
-
-        val ticks = mutableListOf<Int>()
-        repeat(3) {
-            viewModel.show(InfoTab.MEMORY.parts)
-            val before = viewModel.live.value.ram.tick
-            withTimeout(900) { while (viewModel.live.value.ram.tick == before) delay(5) }
-            ticks += viewModel.live.value.ram.tick - before
-            viewModel.show(InfoTab.DISPLAY.parts)
-            delay(1_300)
+        val app = CountingContext()
+        val viewModel = DeviceDetailViewModel(app).apply { refreshIntervalMs = 50 }
+        suspend fun await(message: String, condition: () -> Boolean) {
+            withTimeoutOrNull(30_000) { while (!condition()) delay(10); true } ?: throw AssertionError(message)
         }
-        assertEquals(listOf(1, 1, 1), ticks)
+        suspend fun awaitCpuPasses(more: Int) = app.count(Context.POWER_SERVICE).let { before ->
+            await("no CPU readings") { app.count(Context.POWER_SERVICE) >= before + more }
+        }
+        val observer = launch(Dispatchers.IO) { viewModel.observe() }
+        await("nothing is loaded") { viewModel.batteryDetailsData.value.isNotEmpty() }
+        viewModel.show(InfoTab.CPU_GPU.parts)
+        // Прохід, який уже тривав, міг ще стосуватися всіх вкладок.
+        awaitCpuPasses(2)
+        expireCaches()
+        val battery = app.count("battery")
+        awaitCpuPasses(3)
+        assertEquals(battery, app.count("battery"))
+
+        // Наступний плановий прохід настав би значно пізніше за межу очікування.
+        viewModel.refreshIntervalMs = 600_000
+        delay(500)
+        viewModel.show(InfoTab.BATTERY.parts)
+        await("the opened tab waits its turn") { app.count("battery") > battery }
         observer.cancelAndJoin()
     }
 }
