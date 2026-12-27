@@ -8,6 +8,7 @@ import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import com.craftforge.app.R
+import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.TweakProfiles
@@ -78,5 +79,52 @@ class HistoryWidgetTest {
         assertTrue(gate.allow(Refresh.MANUAL, true, 5000))
         assertTrue(gate.allow(Refresh.BATTERY, true, 60000))
         assertTrue(gate.allow(Refresh.CLEARED, false, 100))
+    }
+
+    private fun shownAt(id: Int, widget: Int) = shadowOf(AppWidgetManager.getInstance(app)).getViewFor(widget).findViewById<View>(id)
+
+    @Test
+    fun manualRefreshRedrawsOnlyItsOwnWidget() {
+        val history = BatteryHistory.get(app)
+        history.clear()
+        val host = shadowOf(AppWidgetManager.getInstance(app))
+        val memory = host.createWidgets(MemoryWidget::class.java, R.layout.widget_memory, 2)
+        val chart = host.createWidget(ChargeChartWidget::class.java, R.layout.widget_chart)
+        WidgetUpdates.refresh(app, Refresh.MANUAL)
+        assertEquals(View.VISIBLE, shownAt(R.id.widget_message, chart).visibility)
+        try {
+            history.add(BatterySample(System.currentTimeMillis() - 60_000, 50, false, true, TweakProfiles.STOCK))
+            host.setAlwaysRecreateViewsDuringUpdate(true)
+            val before = memory.map { host.getViewFor(it) }
+            val chartBefore = host.getViewFor(chart)
+            WidgetUpdates.refresh(app, Refresh.MANUAL, MemoryWidget::class.java)
+            memory.forEachIndexed { index, id -> assertNotSame(before[index], host.getViewFor(id)) }
+            assertSame(chartBefore, host.getViewFor(chart))
+            WidgetUpdates.refresh(app, Refresh.MANUAL, ChargeChartWidget::class.java)
+            assertEquals(View.GONE, shownAt(R.id.widget_message, chart).visibility)
+        } finally {
+            history.clear()
+        }
+    }
+
+    @Test
+    fun addingWidgetsDoesNotTurnRecordingOn() {
+        BatteryHistory.get(app).clear()
+        BatteryHistoryService.prefs(app).edit().clear().commit()
+        shadowOf(AppWidgetManager.getInstance(app)).createWidget(ChargeChartWidget::class.java, R.layout.widget_chart)
+        WidgetUpdates.refresh(app, Refresh.ADDED, ChargeChartWidget::class.java)
+        assertFalse(BatteryHistoryService.isEnabled(app))
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    @Test
+    fun parallelRequestsAllReturnHandled() {
+        val host = shadowOf(AppWidgetManager.getInstance(app))
+        val providers = listOf(MemoryWidget::class.java to R.layout.widget_memory, StorageWidget::class.java to R.layout.widget_storage, SleepWidget::class.java to R.layout.widget_sleep)
+        val ids = providers.map { (provider, layout) -> host.createWidget(provider, layout) }
+        val threads = (0 until 12).map { n -> Thread { WidgetUpdates.refresh(app, Refresh.MANUAL, providers[n % 3].first) }.apply { start() } }
+        threads.forEach { it.join(20_000) }
+        assertTrue(threads.none { it.isAlive })
+        ids.forEach { assertTrue(host.getViewFor(it).findViewById<TextView>(R.id.widget_time).text.isNotBlank()) }
     }
 }

@@ -249,4 +249,37 @@ class BatteryHistoryTest {
         assertEquals(listOf(false, true, false, true), samples.map { it.isStart })
         assertEquals(2.0, BatteryHistory.drain(samples).single().screenOn.perHour!!, 1e-9)
     }
+
+    @Test
+    fun `an unchanged history is read once and a change is seen at once`() {
+        val file = tmp.newFile("cache.csv")
+        val history = history(file)
+        now = 30 * hour
+        listOf(sample(1.0, 95), sample(2.0, 90), sample(8.0, 80)).forEach(history::add)
+        val first = history.period(day, true)
+        file.writeText("")
+        now += hour
+        val next = history.period(day, true)
+        assertEquals(now, next.samples.last().timeMs)
+        assertEquals(first.samples.filter { it.timeMs in 8 * hour until 30 * hour }, next.samples.filter { it.timeMs in 8 * hour until now })
+        assertEquals(BatteryHistory.period(listOf(sample(2.0, 90), sample(8.0, 80)), now - day, now, true), next)
+        // Ширший проміжок із прочитаного за добу не скласти.
+        assertTrue(history.period(7 * day, true).samples.isEmpty())
+
+        history.add(sample(31.0, 70))
+        assertEquals(70, history.period(day, true).samples.last().percent)
+        history.clear()
+        assertTrue(history.period(day, true).samples.isEmpty())
+    }
+
+    @Test
+    fun `expired records leave the file even when the history is already read`() {
+        val file = tmp.newFile("expire.csv")
+        val history = history(file)
+        history.add(sample(1.0, 95))
+        history.period(day, false)
+        now += 8 * day
+        history.period(day, false)
+        assertEquals(0L, file.length())
+    }
 }

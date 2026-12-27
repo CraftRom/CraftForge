@@ -49,6 +49,11 @@ class BatteryHistory internal constructor(private val file: File, private val cl
 
     private var prunedAt: Long? = null
 
+    /** Уже прочитані записи: віджети й екран часто питають про той самий файл. Діє до наступної зміни файла. */
+    private class Loaded(val since: Long, val samples: List<BatterySample>)
+
+    private var loaded: Loaded? = null
+
     /**
      * Видаляє записи, старші за [KEEP_MS]. Окремого таймера немає: файл чистимо, коли до нього звертаються,
      * і не частіше ніж раз на [PRUNE_MS], щоб не переписувати його з кожним записом.
@@ -63,13 +68,17 @@ class BatteryHistory internal constructor(private val file: File, private val cl
             val left = lines.filter { line -> parse(line)?.let { it.timeMs >= oldest } == true }
             // Обірваний рядок позначає перерву в записі, тож лишаємо його для наступного вимірювання.
             val tail = if (left.isEmpty()) "" else text.substringAfterLast('\n')
-            if (left.size < lines.size) file.replaceText(left.joinToString("") { "$it\n" } + tail)
+            if (left.size < lines.size) {
+                loaded = null
+                file.replaceText(left.joinToString("") { "$it\n" } + tail)
+            }
         }
         prunedAt = now
     }
 
     @Synchronized
     fun add(sample: BatterySample) {
+        loaded = null
         runCatching { prune() }
         if (file.length() > MAX_BYTES) {
             // Довгі назви профілів роблять рядки довшими, тож міряємо байтами: інакше файл лишався б завеликим
@@ -105,12 +114,25 @@ class BatteryHistory internal constructor(private val file: File, private val cl
     }
 
     /** @param isRecording останній записаний стан триває досі. */
-    fun period(periodMs: Long, isRecording: Boolean): BatteryPeriod = clock().let { now -> period(list(0), now - periodMs, now, isRecording) }
+    @Synchronized
+    fun period(periodMs: Long, isRecording: Boolean): BatteryPeriod {
+        val now = clock()
+        val since = now - periodMs
+        runCatching { prune() }
+        val samples = loaded?.takeIf { it.since <= since }?.samples ?: list(0).let { all ->
+            // Запис перед межею теж потрібен: він описує початок проміжку.
+            all.drop((all.indexOfLast { it.timeMs < since }).coerceAtLeast(0)).also { loaded = Loaded(since, it) }
+        }
+        return period(samples, since, now, isRecording)
+    }
 
     val isStarted: Boolean get() = file.length() > 0
 
     @Synchronized
-    fun clear() { file.delete() }
+    fun clear() {
+        loaded = null
+        file.delete()
+    }
 
     /** Назва профілю остання: у ній може бути й роздільник. */
     private fun format(it: BatterySample) = listOf(

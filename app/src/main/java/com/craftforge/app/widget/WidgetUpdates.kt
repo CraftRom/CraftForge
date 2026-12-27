@@ -31,12 +31,14 @@ abstract class SharedWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = dispatch(context, Refresh.ADDED)
     override fun onDisabled(context: Context) = dispatch(context, Refresh.RESTORE)
 
+    /** Кнопка та нова копія стосуються лише свого віджета. */
     private fun dispatch(context: Context, reason: Refresh) {
+        val only = javaClass.takeIf { reason == Refresh.MANUAL || reason == Refresh.ADDED }
         val pending = goAsync()
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                WidgetUpdates.refresh(app, reason)
+                WidgetUpdates.refresh(app, reason, only)
             } finally {
                 pending?.finish()
             }
@@ -59,7 +61,7 @@ internal class RefreshGate {
     fun completed(now: Long) { last = now }
 }
 
-/** One non-wakeup alarm and one serialized pass for every installed widget, including copies. */
+/** One non-wakeup alarm and one serialized pass for the installed widgets, including copies. */
 internal object WidgetUpdates {
     const val TICK = "com.craftforge.app.WIDGET_TICK"
     private val gate = RefreshGate()
@@ -80,24 +82,41 @@ internal object WidgetUpdates {
         }
     }
 
-    @Synchronized
-    fun refresh(context: Context, reason: Refresh) {
-        try {
-            refreshInstalled(context.applicationContext, reason)
-        } catch (e: Exception) {
-            Log.w("WidgetUpdates", "Cannot refresh widgets", e)
+    private data class Request(val reason: Refresh, val only: Class<out SharedWidget>?)
+
+    private val waiting = mutableSetOf<Request>()
+
+    /**
+     * Requests that arrive during a pass are merged into the next one. Returns after its own request is handled.
+     *
+     * @param only the single provider to redraw; null means every installed one.
+     */
+    fun refresh(context: Context, reason: Refresh, only: Class<out SharedWidget>? = null) {
+        synchronized(waiting) { waiting += Request(reason, only) }
+        synchronized(this) {
+            val requests = synchronized(waiting) { waiting.toList().also { waiting.clear() } }
+            if (requests.isEmpty()) return
+            try {
+                refreshInstalled(context.applicationContext, requests)
+            } catch (e: Exception) {
+                Log.w("WidgetUpdates", "Cannot refresh widgets", e)
+            }
         }
     }
 
-    private fun refreshInstalled(app: Context, reason: Refresh) {
+    private fun refreshInstalled(app: Context, requests: List<Request>) {
         val interactive = app.getSystemService(PowerManager::class.java)?.isInteractive == true
-        val allowed = gate.allow(reason, interactive, SystemClock.elapsedRealtime())
-        val reconcile = reason in listOf(Refresh.RESTORE, Refresh.ADDED, Refresh.OPEN)
+        val now = SystemClock.elapsedRealtime()
+        val accepted = requests.filter { gate.allow(it.reason, interactive, now) }
+        val isEvery = accepted.any { it.only == null }
+        val allowed = accepted.isNotEmpty()
+        val reasons = requests.map { it.reason }
+        val reconcile = reasons.any { it == Refresh.RESTORE || it == Refresh.ADDED || it == Refresh.OPEN }
         if (!allowed && !reconcile) return
         val manager = AppWidgetManager.getInstance(app) ?: return
         val installed = providers.associateWith { manager.getAppWidgetIds(ComponentName(app, it)) }
             .filterValues { it.isNotEmpty() }
-        if (reconcile || installed.isEmpty()) schedule(app, installed.isNotEmpty(), reason == Refresh.RESTORE)
+        if (reconcile || installed.isEmpty()) schedule(app, installed.isNotEmpty(), Refresh.RESTORE in reasons)
         if (installed.isEmpty()) {
             gate.completed(SystemClock.elapsedRealtime())
             return
@@ -108,6 +127,7 @@ internal object WidgetUpdates {
         val battery by lazy { BatteryNow.read(app) }
         val history by lazy { WidgetHistory.read(app) }
         for ((provider, ids) in installed) {
+            if (!isEvery && accepted.none { it.only == provider }) continue
             try {
                 val views = when (provider) {
                     StatusWidget::class.java -> StatusWidget.views(app, battery, memory)
@@ -123,6 +143,7 @@ internal object WidgetUpdates {
                 Log.w("WidgetUpdates", "Cannot update ${provider.simpleName}", e)
             }
         }
-        gate.completed(SystemClock.elapsedRealtime())
+        // Redrawing one widget must not delay the next shared pass for the others.
+        if (isEvery) gate.completed(SystemClock.elapsedRealtime())
     }
 }
