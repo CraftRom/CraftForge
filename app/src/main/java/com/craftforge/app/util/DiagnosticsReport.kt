@@ -59,7 +59,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         section("Background")
         val prefs = TweakPrefs.open(context)
         appendLine("service: ${if (TweaksService.isRunning) "running" else "stopped"}")
-        appendLine("battery history: ${if (BatteryHistoryService.isRunning) "running" else "stopped"}, enabled ${BatteryHistoryService.isEnabled(context)}")
+        appendLine("battery history: ${if (BatteryHistoryService.isRunning) "running" else "stopped"}, enabled ${BatteryHistoryService.isEnabled(context)}, failure ${BatteryHistoryService.startFailure.value}")
         appendLine("apply on boot: ${prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)}")
         appendLine("limited by the system: ${BackgroundAccess(context).isLimited(Privileged.level() != PrivilegeLevel.NONE)}")
         appendLine("notifications: ${NotificationManagerCompat.from(context).areNotificationsEnabled()}")

@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.service.BatteryHistoryService
+import com.craftforge.app.service.StartFailure
 import com.craftforge.app.ui.components.BatteryChart
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
@@ -64,6 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val REFRESH_MS = 60_000L
+internal const val START_TIMEOUT_MS = 10_000L
 private val CHARGE_LEVELS = listOf(70, 80, 85, 90, 95, 100)
 private val LIMIT_LEVELS = listOf(60, 70, 75, 80, 85, 90)
 private val HEAT_LEVELS = listOf(38, 40, 42, 45, 48)
@@ -81,6 +84,8 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     val isRecording by BatteryHistoryService.running.collectAsStateWithLifecycle()
     val isRooted by produceState(RootManager.rootState) { value = withContext(Dispatchers.IO) { RootManager.hasRoot() } }
     val alertPrefs = remember { BatteryHistoryService.prefs(app) }
+    val isWanted by rememberFromPrefs(alertPrefs) { BatteryHistoryService.isEnabled(app) }
+    val startFailure by BatteryHistoryService.startFailure.collectAsStateWithLifecycle()
     val limits by rememberFromPrefs(alertPrefs) { BatteryHistoryService.limits(alertPrefs) }
     val chargeLimit by rememberFromPrefs(alertPrefs) { BatteryHistoryService.chargeLimit(alertPrefs) }
     val isLimitRejected by BatteryHistoryService.limitRejected.collectAsStateWithLifecycle()
@@ -121,18 +126,8 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                 }
             }
             StyledBlockCard(title = "", styles = styles) {
-                SettingsSwitchRow(
-                    title = stringResource(R.string.battery_record), subtitle = stringResource(R.string.battery_record_text),
-                    checked = isRecording, styles = styles,
-                    onCheckedChange = { on ->
-                        if (!on) {
-                            BatteryHistoryService.disable(app)
-                        } else if (!BatteryHistoryService.enable(app)) {
-                            Toast.makeText(app, R.string.start_failed_title, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                )
-                if (isRecording || limits.isAny || chargeLimit > 0) BackgroundLimitRow(isRooted == true, styles)
+                RecordRows(isWanted, isRecording, startFailure, styles) { on -> if (on) BatteryHistoryService.enable(app) else BatteryHistoryService.disable(app) }
+                if (isWanted || limits.isAny || chargeLimit > 0) BackgroundLimitRow(isRooted == true, styles)
             }
             // Незавершене відновлення показуємо й тоді, коли root уже відкликано.
             if (canLimit || isLimitUnrestored) {
@@ -167,6 +162,52 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Перемикач показує вибір користувача, а підпис — чи справді триває запис. */
+@Composable
+internal fun RecordRows(isWanted: Boolean, isRecording: Boolean, failure: StartFailure?, styles: InfoCardStyles, onChange: (Boolean) -> Unit) {
+    val isStarting = isWanted && !isRecording && failure == null
+    // Прошивка може відкинути запуск мовчки, без жодної помилки.
+    var isSilent by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isStarting, attempt) {
+        isSilent = false
+        if (isStarting) {
+            delay(START_TIMEOUT_MS)
+            isSilent = true
+        }
+    }
+    val isBlocked = isWanted && !isRecording && (failure != null || isSilent)
+    val description = stringResource(R.string.battery_record_text)
+    val state = when {
+        !isWanted -> null
+        isRecording -> R.string.battery_state_running
+        isBlocked -> R.string.battery_state_blocked
+        else -> R.string.battery_state_starting
+    }
+    SettingsSwitchRow(
+        title = stringResource(R.string.battery_record), subtitle = listOfNotNull(state?.let { stringResource(it) }, description).joinToString(" "),
+        checked = isWanted, styles = styles, onCheckedChange = onChange
+    )
+    if (!isBlocked) return
+    SettingsDivider(styles)
+    SettingsNavigationRow(
+        title = stringResource(R.string.battery_start_retry),
+        subtitle = when (failure) {
+            StartFailure.Background -> stringResource(R.string.battery_blocked_background)
+            StartFailure.Denied -> stringResource(R.string.battery_blocked_denied)
+            StartFailure.Stopped -> stringResource(R.string.battery_blocked_stopped)
+            is StartFailure.Other -> stringResource(R.string.battery_blocked_other, failure.error)
+            null -> stringResource(R.string.battery_blocked_silent)
+        },
+        icon = AppIcons.Refresh,
+        styles = styles
+    ) {
+        isSilent = false
+        attempt++
+        onChange(true)
     }
 }
 

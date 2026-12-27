@@ -665,6 +665,15 @@
     <string name="battery_stop">Turn off</string>
     <string name="battery_record">Record the history</string>
     <string name="battery_record_text">Works separately from tweaks, without root, and continues after a reboot.</string>
+    <string name="battery_state_starting">Starting…</string>
+    <string name="battery_state_running">Recording.</string>
+    <string name="battery_state_blocked">Not recording.</string>
+    <string name="battery_start_retry">Try to start again</string>
+    <string name="battery_blocked_background">Android did not let the service start while the app was in the background.</string>
+    <string name="battery_blocked_denied">The system refused the permission needed for the service.</string>
+    <string name="battery_blocked_stopped">The system stopped the service.</string>
+    <string name="battery_blocked_silent">The system did not respond to the start. Check autostart and background limits for the app.</string>
+    <string name="battery_blocked_other">The service did not start: %1$s.</string>
     <string name="battery_start_failed">The system did not let the service start, so the battery history is not being recorded. Open the app to start it.</string>
     <string name="battery_clear">Delete the history</string>
     <string name="clear_text">This cannot be undone.</string>
