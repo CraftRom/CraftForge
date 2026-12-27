@@ -29,6 +29,7 @@ jobs:
   build:
     name: Build release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     outputs:
       version_name: ${{ steps.meta.outputs.version_name }}
