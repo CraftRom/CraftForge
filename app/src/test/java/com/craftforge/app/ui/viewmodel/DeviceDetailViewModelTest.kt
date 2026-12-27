@@ -1,21 +1,17 @@
 package com.craftforge.app.ui.viewmodel
 
-import android.annotation.SuppressLint
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
-import android.content.IntentFilter
 import android.os.SystemClock
 import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.data.DynamicDeviceInfo
 import com.craftforge.app.data.LivePart
 import com.craftforge.app.data.LiveStats
 import com.craftforge.app.ui.screens.InfoTab
+import com.craftforge.app.util.CountingContext
 import com.craftforge.app.util.GpuLoad
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.createFakeSu
-import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -135,20 +131,6 @@ class DeviceDetailViewModelTest {
         details.cancelAndJoin()
     }
 
-    /** Рахує звернення до системи: "battery" та назви служб. */
-    private class CountingContext : ContextWrapper(RuntimeEnvironment.getApplication()) {
-        val calls = ConcurrentLinkedQueue<String>()
-        fun count(name: String) = calls.count { it == name }
-        override fun getApplicationContext(): Context = this
-        override fun getSystemService(name: String): Any? = super.getSystemService(name).also { calls += name }
-
-        @SuppressLint("UnspecifiedRegisterReceiverFlag")
-        override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter?): Intent? {
-            calls += "battery"
-            return super.registerReceiver(receiver, filter)
-        }
-    }
-
     /** Попередні значення застарівають: далі кожне читання видно за зверненням до системи. */
     private fun expireCaches() = SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 60_000)
 
@@ -199,6 +181,32 @@ class DeviceDetailViewModelTest {
         viewModel.show(InfoTab.BATTERY.parts)
         await("the opened tab waits its turn") { app.count("battery") > battery }
         observer.cancelAndJoin()
+    }
+
+    @Test
+    fun `rotation and return to the screen keep one loop and the collected details`() = runBlocking {
+        val app = CountingContext()
+        val viewModel = DeviceDetailViewModel(app).apply { refreshIntervalMs = 50 }
+        viewModel.show(InfoTab.CPU_GPU.parts)
+        var screen = launch(Dispatchers.IO) { viewModel.observe() }
+        withTimeout(30_000) { while (viewModel.connectivityData.value.isEmpty()) delay(10) }
+        val sensors = app.count(Context.SENSOR_SERVICE)
+        val details = viewModel.overviewData.value
+        repeat(3) {
+            // Нова Activity починає спостерігати, коли стара ще не зупинилася.
+            val old = screen
+            screen = launch(Dispatchers.IO) { viewModel.observe() }
+            old.cancelAndJoin()
+        }
+        val passes = app.count(Context.POWER_SERVICE)
+        withTimeout(30_000) { while (app.count(Context.POWER_SERVICE) < passes + 3) delay(10) }
+        assertEquals(sensors, app.count(Context.SENSOR_SERVICE))
+        assertTrue(details === viewModel.overviewData.value)
+
+        screen.cancelAndJoin()
+        val stopped = app.calls.size
+        delay(500)
+        assertEquals("a loop is left behind", stopped, app.calls.size)
     }
 
     @Test

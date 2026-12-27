@@ -18,7 +18,7 @@ class BuildSummaryTest(unittest.TestCase):
 
     def test_missing_results_are_named(self):
         text = summary(self.build)
-        for line in ("Tests: no results", "Lint: no report", "Debug APK: not built"):
+        for line in ("Tests: no results", "Lint: no report", "Work per refresh: no results", "Debug APK: not built"):
             self.assertIn(line, text)
 
     def test_results_are_added_up(self):
@@ -28,6 +28,13 @@ class BuildSummaryTest(unittest.TestCase):
         text = summary(self.build)
         self.assertIn("Tests: 5, failed: 2, skipped: 1, 4 s in total", text)
         self.assertIn("Debug APK: 1.50 MB", text)
+
+    def test_work_rows_are_taken_from_the_test_output(self):
+        self.write("test-results/testDebugUnitTest/a.xml", '<testsuite tests="1"><system-out><![CDATA[work|CPU tab|1|2\nother|line\nwork|broken]]></system-out></testsuite>')
+        text = summary(self.build)
+        self.assertIn("| CPU tab | 1 | 2 |", text)
+        self.assertNotIn("other", text)
+        self.assertNotIn("broken", text)
 
     def test_only_new_findings_get_a_row(self):
         self.write("reports/lint-results-debug.xml", """<issues>
