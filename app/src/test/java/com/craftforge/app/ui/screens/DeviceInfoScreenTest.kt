@@ -22,6 +22,7 @@ import com.craftforge.app.data.DeviceInfoSection
 import com.craftforge.app.data.LiveSeries
 import com.craftforge.app.data.LiveStats
 import com.craftforge.app.ui.theme.DeviceTheme
+import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -84,5 +85,14 @@ class DeviceInfoScreenTest {
     fun `loading is announced`() {
         show(InfoTab.SYSTEM, emptyList())
         rule.onNode(hasContentDescription("Завантаження", substring = true)).assertExists()
+    }
+
+    @Test
+    fun `the screen asks only for the readings of the open tab`() {
+        val viewModel = DeviceDetailViewModel(rule.activity)
+        rule.setContent { DeviceTheme { DeviceDetailScreen(viewModel, onBack = {}) } }
+        rule.waitUntil(10_000) { viewModel.visibleParts == InfoTab.OVERVIEW.parts }
+        rule.onNodeWithText("Система").performClick()
+        rule.waitUntil(10_000) { viewModel.visibleParts.isEmpty() }
     }
 }

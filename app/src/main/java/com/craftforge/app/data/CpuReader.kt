@@ -61,8 +61,11 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
     private fun getCpuGovernor(): String? =
         readFirstNode(listOf("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"), isRooted)
 
-    fun snapshot(): CpuRuntimeSnapshot {
+    private var cached: CpuRuntimeSnapshot? = null
+
+    fun snapshot(maxAgeMs: Long = 0): CpuRuntimeSnapshot {
         val now = SystemClock.elapsedRealtime()
+        cached?.let { if (now - previousSampleMs < maxAgeMs) return it }
         val ticks = if (statReadable) CpuTicks.parse(readFirstLine("/proc/stat")) else null
         // Discard the baseline after a pause or when returning from another screen.
         val usage = if (now - previousSampleMs in 1..6_000L) ticks?.usageSince(previousTicks) else null
@@ -76,7 +79,7 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
             thermalStatus = getThermalStatus(),
             sensor = hottest?.first,
             usagePercent = usage
-        )
+        ).also { cached = it }
     }
 
     private fun getThermalStatus(): String {

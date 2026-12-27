@@ -44,6 +44,9 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     private val publicClock = PublicGpuClock(read = ::readFirstLine)
     private val gpuDevice by lazy { if (isDeviceRooted) GpuController.default.detect() else null }
 
+    private var gpuLoad: GpuLoad? = null
+    private var isGpuRead = false
+
     private val activityManager by lazy(LazyThreadSafetyMode.NONE) {
         appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     }
@@ -214,15 +217,22 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         val battery = battery.summary()
         return previous.nextSummary(
             memory.usedMb, memory.totalMem / MIB, storage,
-            battery.percent, battery.isCharging, battery.temperatureC, cpu.getCpuTemperature()
+            battery.percent, battery.isCharging, battery.temperatureC, cpu.getCpuTemperature(), SystemClock.elapsedRealtime()
         )
     }
 
-    fun getDynamicDeviceInfo(storage: Pair<Long, Long> = getStorageBytes()): DynamicDeviceInfo {
+    /** @param parts що виміряти зараз. Для решти беремо попередні значення; якщо їх ще немає, читаємо один раз. */
+    fun getDynamicDeviceInfo(
+        storage: Pair<Long, Long> = getStorageBytes(), parts: Set<LivePart> = LivePart.entries.toSet()
+    ): DynamicDeviceInfo {
         val memory = memoryInfo()
-        val battery = battery.snapshot()
-        val connectivity = network.snapshot()
-        val cpuRuntime = cpu.snapshot()
+        val battery = if (LivePart.BATTERY in parts) battery.snapshot() else battery.snapshot(ANY_AGE)
+        val connectivity = if (LivePart.NETWORK in parts) network.snapshot() else network.snapshot(ANY_AGE)
+        val cpuRuntime = cpu.snapshot(if (LivePart.CPU in parts) 0 else ANY_AGE)
+        if (LivePart.CPU in parts || !isGpuRead) {
+            gpuLoad = gpuDevice?.let(GpuController.default::readLoad) ?: publicClock.mhz()?.let { GpuLoad(it, null) }
+            isGpuRead = true
+        }
         val elapsed = SystemClock.elapsedRealtime()
         val awake = SystemClock.uptimeMillis()
 
@@ -250,7 +260,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             networkType = connectivity.networkType,
             ipv4Address = connectivity.ipv4Address,
             ipv6Address = connectivity.ipv6Address,
-            displayRefreshRate = getDisplayRefreshRateCached(),
+            displayRefreshRate = if (LivePart.DISPLAY in parts) getDisplayRefreshRateCached() else getDisplayRefreshRateCached(ANY_AGE),
             wifiLinkSpeedMbps = connectivity.wifiLinkSpeedMbps,
             wifiStandard = connectivity.wifiStandard,
             wifiFrequency = connectivity.wifiFrequency,
@@ -258,7 +268,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             cpuFrequencies = cpuRuntime.frequencies,
             cpuGovernor = cpuRuntime.governor,
             cpuTemperatureC = cpuRuntime.temperatureC,
-            gpuLoad = gpuDevice?.let(GpuController.default::readLoad) ?: publicClock.mhz()?.let { GpuLoad(it, null) },
+            gpuLoad = gpuLoad,
             thermalThrottlingStatus = cpuRuntime.thermalStatus,
             systemUptimeMs = elapsed,
             suspendMs = suspendedMs(elapsed, awake),
@@ -371,9 +381,9 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     private var storageReadAt = 0L
 
     // Binder queries for storage are much slower than sampling the CPU.
-    fun getStorageBytes(): Pair<Long, Long> {
+    fun getStorageBytes(isShown: Boolean = true): Pair<Long, Long> {
         val now = SystemClock.elapsedRealtime()
-        cachedStorage?.let { if (now - storageReadAt < 15_000L) return it }
+        cachedStorage?.let { if (!isShown || now - storageReadAt < 15_000L) return it }
         return readStorageBytes().also {
             cachedStorage = it
             storageReadAt = now
@@ -450,5 +460,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
 
     private companion object {
         const val MIB = 1024L * 1024L
+
+        /** Узяти попереднє значення, хоч яке воно давнє. */
+        const val ANY_AGE = Long.MAX_VALUE
     }
 }

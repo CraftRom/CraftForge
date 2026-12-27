@@ -54,4 +54,15 @@ class LiveStatsTest {
         assertEquals(0, LiveStats().ramPercent)
         assertEquals(75, LiveStats(storageFreeBytes = 25, storageTotalBytes = 100).storagePercent)
     }
+
+    @Test
+    fun `a chart starts again after a pause and keeps the animation counter`() {
+        val series = LiveSeries().next(10f, 1_000).next(20f, 2_000)
+        assertEquals(listOf(10f, 20f, 30f), series.next(30f, 2_000 + LiveSeries.MAX_GAP_MS).points)
+        val resumed = series.next(30f, 2_001 + LiveSeries.MAX_GAP_MS)
+        assertEquals(listOf(30f), resumed.points)
+        assertEquals(series.tick + 1, resumed.tick)
+        // Датчик, який не відповідав, теж залишає перерву.
+        assertEquals(listOf(5f), series.next(null, 9_000).next(5f, 20_000).points)
+    }
 }

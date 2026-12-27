@@ -14,6 +14,7 @@ import com.craftforge.app.data.DeviceInfoItem
 import com.craftforge.app.data.DeviceInfoProvider
 import com.craftforge.app.data.DeviceInfoSection
 import com.craftforge.app.data.DynamicDeviceInfo
+import com.craftforge.app.data.LivePart
 import com.craftforge.app.data.LiveStats
 import com.craftforge.app.data.NetworkMonitor
 import com.craftforge.app.data.StaticDeviceInfo
@@ -21,13 +22,16 @@ import com.craftforge.app.util.RootManager
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DeviceDetailViewModel(context: Context) : ViewModel() {
 
@@ -48,6 +52,13 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
 
     private var staticInfoCache: StaticDeviceInfo? = null
 
+    private val shown = MutableStateFlow(ALL_PARTS)
+
+    internal val visibleParts: Set<LivePart> get() = shown.value
+
+    /** Екран повідомляє, які показники на ньому видно; решту не опитуємо. */
+    fun show(parts: Set<LivePart>) { shown.value = parts }
+
     /** Попередній екран має зупинити спостереження, перш ніж його почне наступний. */
     private val watching = Mutex()
 
@@ -62,23 +73,34 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private suspend fun watch(detailed: Boolean) = coroutineScope {
         if (detailed) networkMonitor.start()
         try {
+            var nextAt = 0L
+            var isScheduled = true
+            var measured = emptySet<LivePart>()
             while (isActive) {
-                val loopStartedAt = SystemClock.elapsedRealtime()
+                val startedAt = SystemClock.elapsedRealtime()
+                if (isScheduled) measured = emptySet()
                 runCatching {
                     refreshProviderIfNeeded()
                     if (!detailed) {
                         live.value = provider.homeStats(live.value)
                         return@runCatching
                     }
-                    val storage = provider.getStorageBytes()
-                    val dynamic = provider.getDynamicDeviceInfo(storage)
+                    // Спершу заповнюємо всі вкладки: під час гортання сусідня має вже щось показувати.
+                    val parts = if (staticInfoCache == null) ALL_PARTS else shown.value - measured
+                    measured = measured + parts
+                    val storage = provider.getStorageBytes(isShown = LivePart.MEMORY in parts)
+                    val dynamic = provider.getDynamicDeviceInfo(storage, parts)
                     // Графіки не чекають на незмінні дані: перше їх збирання триває помітно довше.
-                    live.value = live.value.next(dynamic, storage, staticInfoCache?.cpuMaxFrequencies.orEmpty())
+                    live.value = live.value.next(dynamic, storage, staticInfoCache?.cpuMaxFrequencies.orEmpty(), parts, startedAt)
                     refreshStaticInfoIfNeeded(storage)
-                    staticInfoCache?.let { updateDynamicData(it, dynamic) }
+                    staticInfoCache?.let { updateDynamicData(it, dynamic, parts) }
                 }.onFailure { Log.w(TAG, "Unable to refresh device info", it) }
-                val spent = SystemClock.elapsedRealtime() - loopStartedAt
-                delay((refreshIntervalMs - spent).coerceAtLeast(400L))
+                val now = SystemClock.elapsedRealtime()
+                if (isScheduled) nextAt = maxOf(startedAt + refreshIntervalMs, now + 400L)
+                // Щойно відкрита вкладка не чекає своєї черги, а решта лишається у своєму ритмі.
+                isScheduled = withTimeoutOrNull(nextAt - now) {
+                    if (detailed) shown.first { !measured.containsAll(it) } else awaitCancellation()
+                } == null
             }
         } finally {
             if (detailed) networkMonitor.stop()
@@ -175,19 +197,15 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         )
     }
 
-    private fun updateDynamicData(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo) {
-        val ramUsedPercent = percent(dynamic.ramUsedMb, static.ramTotalMb)
-        val storageUsedGb = (static.internalTotalGb - dynamic.internalFreeGb).coerceAtLeast(0)
-        val storageUsedPercent = percent(storageUsedGb, static.internalTotalGb)
-        val chargePowerText = when {
-            !dynamic.isCharging -> str(R.string.value_battery_not_charging)
-            dynamic.batteryPowerWatts > 0.0 -> "${"%.1f".format(dynamic.batteryPowerWatts)} W"
-            else -> str(R.string.common_unknown)
-        }
-        val cycleText = dynamic.batteryCycleCount.takeIf { it >= 0 }?.toString() ?: str(R.string.common_unknown_or_unsupported)
-        val timeRemainingText = formatChargeTime(dynamic.chargeTimeRemainingMs)
-        val uptimeFormat = formatDuration(dynamic.systemUptimeMs)
+    private fun updateDynamicData(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo, parts: Set<LivePart>) {
+        if (LivePart.CPU in parts) updateCpu(static, dynamic)
+        if (LivePart.MEMORY in parts) updateMemory(static, dynamic)
+        if (LivePart.DISPLAY in parts) updateDisplay(static, dynamic)
+        if (LivePart.NETWORK in parts) updateConnectivity(static, dynamic)
+        if (LivePart.BATTERY in parts) updateBattery(static, dynamic)
+    }
 
+    private fun updateCpu(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo) {
         cpuGpuData.value = listOf(
             section(
                 R.string.info_sec_live_cpu,
@@ -228,6 +246,12 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_gpu_load, dynamic.gpuLoad?.percent?.let { "$it%" } ?: str(R.string.common_unavailable))
             )
         )
+    }
+
+    private fun updateMemory(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo) {
+        val ramUsedPercent = percent(dynamic.ramUsedMb, static.ramTotalMb)
+        val storageUsedGb = (static.internalTotalGb - dynamic.internalFreeGb).coerceAtLeast(0)
+        val storageUsedPercent = percent(storageUsedGb, static.internalTotalGb)
 
         memoryData.value = listOf(
             section(
@@ -253,7 +277,9 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 item(R.string.info_storage_usage, "$storageUsedPercent%")
             )
         )
+    }
 
+    private fun updateDisplay(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo) {
         displayCameraData.value = listOfNotNull(
             section(
                 R.string.info_sec_display,
@@ -275,7 +301,9 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             ),
             *static.cameras.map(::lensSection).toTypedArray()
         )
+    }
 
+    private fun updateConnectivity(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo) {
         connectivityData.value = listOfNotNull(
             section(
                 R.string.info_sec_telephony,
@@ -311,6 +339,17 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 DeviceInfoSection(str(R.string.info_sec_sensors), sensors.map { DeviceInfoItem(it.type, it.name.ifBlank { "—" }) })
             }
         )
+    }
+
+    private fun updateBattery(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo) {
+        val chargePowerText = when {
+            !dynamic.isCharging -> str(R.string.value_battery_not_charging)
+            dynamic.batteryPowerWatts > 0.0 -> "${"%.1f".format(dynamic.batteryPowerWatts)} W"
+            else -> str(R.string.common_unknown)
+        }
+        val cycleText = dynamic.batteryCycleCount.takeIf { it >= 0 }?.toString() ?: str(R.string.common_unknown_or_unsupported)
+        val timeRemainingText = formatChargeTime(dynamic.chargeTimeRemainingMs)
+        val uptimeFormat = formatDuration(dynamic.systemUptimeMs)
 
         batteryDetailsData.value = listOf(
             section(
@@ -396,6 +435,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
 
     companion object {
         private const val TAG = "DeviceDetailViewModel"
+        private val ALL_PARTS = LivePart.entries.toSet()
 
         fun provideFactory(context: Context): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
