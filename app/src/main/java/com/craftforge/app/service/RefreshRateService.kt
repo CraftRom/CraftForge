@@ -18,6 +18,7 @@ import com.craftforge.app.util.DeviceStateWatcher
 import com.craftforge.app.util.ForegroundApp
 import com.craftforge.app.util.RateRules
 import com.craftforge.app.util.RefreshRates
+import com.craftforge.app.util.ServiceLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -77,7 +78,10 @@ class RefreshRateService : Service() {
 
         private fun send(context: Context, action: (Intent) -> Unit): Boolean =
             runCatching { action(Intent(context, RefreshRateService::class.java)) }
-                .onFailure { Log.e(TAG, "Unable to reach the service", it) }
+                .onFailure {
+                    Log.e(TAG, "Unable to reach the service", it)
+                    ServiceLog.open(context).add(TAG, it)
+                }
                 .isSuccess
     }
 
@@ -99,6 +103,7 @@ class RefreshRateService : Service() {
             startForeground(NOTIFICATION_ID, notification(shownText.ifEmpty { getString(R.string.rate_system) }))
         } catch (e: Exception) {
             Log.e(TAG, "startForeground rejected", e)
+            ServiceLog.open(this).add(TAG, e)
             stopSelf()
             return START_NOT_STICKY
         }

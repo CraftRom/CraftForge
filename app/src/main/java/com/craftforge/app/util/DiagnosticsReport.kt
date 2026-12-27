@@ -76,6 +76,12 @@ class DiagnosticsReport internal constructor(private val root: String) {
         section("Crashes")
         CrashLog.open(context).list().forEach { appendLine("${Instant.ofEpochMilli(it.timeMs)} ${it.text}") }
 
+        section("Service problems")
+        ServiceLog.open(context).list().ifEmpty { listOf("-") }.forEach(::appendLine)
+
+        section("Process exits")
+        CrashLog.processExits(context).ifEmpty { listOf("-") }.forEach(::appendLine)
+
         section("Hidden settings")
         val hidden = HiddenSettingsResolver(context)
         appendLine("MIUI / HyperOS: ${hidden.isXiaomi}")
