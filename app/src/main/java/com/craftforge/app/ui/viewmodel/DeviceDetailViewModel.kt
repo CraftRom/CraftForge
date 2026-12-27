@@ -19,6 +19,8 @@ import com.craftforge.app.data.LiveStats
 import com.craftforge.app.data.NetworkMonitor
 import com.craftforge.app.data.StaticDeviceInfo
 import com.craftforge.app.util.RootManager
+import java.text.DateFormat
+import java.util.Date
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -200,7 +202,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         )
     }
 
-    private fun updateDynamicData(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo, parts: Set<LivePart>) {
+    internal fun updateDynamicData(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo, parts: Set<LivePart>) {
         if (LivePart.CPU in parts) updateCpu(static, dynamic)
         if (LivePart.MEMORY in parts) updateMemory(static, dynamic)
         if (LivePart.DISPLAY in parts) updateDisplay(static, dynamic)
@@ -208,17 +210,26 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         if (LivePart.BATTERY in parts) updateBattery(static, dynamic)
     }
 
+    /** Чому показника немає: порожнє місце чи нуль схожі на справжнє значення. */
+    private fun missing(dynamic: DynamicDeviceInfo) = str(if (dynamic.isRooted) R.string.reading_no_driver else R.string.reading_no_root)
+
+    /** Вкладку оновлюємо лише разом із виміром, тож це і є його час. */
+    private fun measuredNow() = item(R.string.reading_time, DateFormat.getTimeInstance(DateFormat.MEDIUM, appContext.resources.configuration.locales[0]).format(Date()))
+
     private fun updateCpu(static: StaticDeviceInfo, dynamic: DynamicDeviceInfo) {
+        val isClockKnown = dynamic.cpuFrequencies.any { it > 0 }
         cpuGpuData.value = listOf(
             section(
                 R.string.info_sec_live_cpu,
-                item(R.string.cpu_total_usage, dynamic.cpuUsagePercent?.let { "$it%" } ?: str(R.string.common_unavailable)),
+                item(R.string.cpu_total_usage, dynamic.cpuUsagePercent?.let { "$it%" } ?: if (dynamic.isCpuUsagePending) str(R.string.reading_pending) else missing(dynamic)),
                 dynamic.suspendMs?.let { item(R.string.cpu_sleep_since_boot, formatDuration(it)) },
-                item(R.string.info_cpu_governor, dynamic.cpuGovernor ?: str(R.string.common_unknown)),
-                item(R.string.info_current_freqs, dynamic.cpuFrequencies.joinToString(", ") { if (it > 0) "$it MHz" else "—" }.ifEmpty { str(R.string.common_unavailable) }),
-                item(R.string.info_cpu_temp, dynamic.cpuTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.common_unknown)),
+                item(R.string.info_cpu_governor, dynamic.cpuGovernor ?: missing(dynamic)),
+                item(R.string.info_current_freqs, if (isClockKnown) dynamic.cpuFrequencies.joinToString(", ") { if (it > 0) "$it MHz" else "—" } else missing(dynamic)),
+                if (isClockKnown) item(R.string.reading_clock_source, str(R.string.reading_clock_meaning)) else null,
+                item(R.string.info_cpu_temp, dynamic.cpuTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: missing(dynamic)),
                 dynamic.cpuSensor?.let { item(R.string.cpu_sensor_name, it) },
-                item(R.string.info_thermal_status, dynamic.thermalThrottlingStatus)
+                item(R.string.info_thermal_status, dynamic.thermalThrottlingStatus),
+                measuredNow()
             ),
             section(
                 R.string.info_sec_cpu,
@@ -245,8 +256,9 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 static.glInfo?.maxTexture?.let { item(R.string.hw_texture, "$it × $it px") },
                 static.glInfo?.compression?.let { item(R.string.hw_compression, it) },
                 item(R.string.info_vulkan, static.gpuVulkanVersion ?: str(R.string.common_unknown_or_unsupported)),
-                item(R.string.info_gpu_clock, dynamic.gpuLoad?.mhz?.let { "$it MHz" } ?: str(R.string.common_unavailable)),
-                item(R.string.info_gpu_load, dynamic.gpuLoad?.percent?.let { "$it%" } ?: str(R.string.common_unavailable))
+                item(R.string.info_gpu_clock, dynamic.gpuLoad?.mhz?.let { "$it MHz" } ?: missing(dynamic)),
+                item(R.string.info_gpu_load, dynamic.gpuLoad?.percent?.let { "$it%" } ?: missing(dynamic)),
+                dynamic.gpuSource?.let { item(R.string.reading_gpu_source, it) }
             )
         )
     }
@@ -369,7 +381,9 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 R.string.info_sec_battery_health,
                 item(R.string.info_health, dynamic.batteryHealth),
                 item(R.string.info_technology, dynamic.batteryTechnology),
-                item(R.string.info_temperature, dynamic.batteryTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.common_unknown)),
+                item(R.string.info_temperature, dynamic.batteryTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.reading_no_system)),
+                item(R.string.reading_battery_source, str(R.string.reading_battery_system)),
+                measuredNow(),
                 item(R.string.info_voltage, if (dynamic.batteryVoltageMv > 0) "${dynamic.batteryVoltageMv} mV" else str(R.string.common_unknown)),
                 item(R.string.info_current, if (dynamic.batteryCurrentMa > 0) "${dynamic.batteryCurrentMa} mA" else str(R.string.common_unknown)),
                 item(R.string.info_charging_power, chargePowerText),

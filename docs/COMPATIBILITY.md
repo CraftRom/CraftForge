@@ -12,5 +12,20 @@ Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` with JDK 21 and Androi
 | MediaTek GED | Compare the current limit with the explicit OPP index in the driver table. Test missing rows, duplicate indices and writes using GpuDriversTest and MediaTekOppTest, without changing hardware limits. |
 | Narrow phone or split screen | At 320 dp and 150% font size, check that the confirmation question, countdown and both actions fit. TrialUiTest shows the banner without applying a tweak. |
 | Tablet or unfolded phone | Resize the window and rotate. Verify centered content, accessible navigation and no overlap with system bars or cutouts. |
+| Widgets at the smallest and a wide size | Check both themes, a 150% font and TalkBack. No label may be cut. Switch the phone theme without refreshing the widget: the chart must stay readable. WidgetLookTest covers the layout, not the launcher. |
+| Any device without a reading | The row must name the reason, never show zero. Compare the frequency source and the time of the last reading with the open tab. |
+
+## Results on hardware
+
+No configuration has been checked on hardware for the current plan yet. Replace the status only with a report as described below.
+
+| Device | Status |
+| --- | --- |
+| Redmi 15 5G, HyperOS 3, Android 16, no root | Not checked |
+| Google Pixel | Not checked |
+| Samsung | Not checked |
+| Xiaomi or Realme with MediaTek | Not checked |
+| Android 12 device with little RAM | Not checked |
+| Recoverable rooted device: swap state and return to Stock | Not checked |
 
 For hardware reports, record Android version, model, SoC, kernel version, root status, expected and observed readings. Leave apply-on-boot disabled during hardware checks.

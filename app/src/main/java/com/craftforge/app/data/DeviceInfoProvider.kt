@@ -273,7 +273,10 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             systemUptimeMs = elapsed,
             suspendMs = suspendedMs(elapsed, awake),
             cpuSensor = cpuRuntime.sensor,
-            cpuUsagePercent = cpuRuntime.usagePercent
+            cpuUsagePercent = cpuRuntime.usagePercent,
+            isCpuUsagePending = cpuRuntime.isUsagePending,
+            gpuSource = gpuLoad?.takeIf { it.mhz != null || it.percent != null }?.let { gpuDevice?.run { loadPath ?: clockPath } ?: publicClock.path },
+            isRooted = isDeviceRooted
         )
     }
 

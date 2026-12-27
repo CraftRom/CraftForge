@@ -8,9 +8,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.SystemClock
 import com.craftforge.app.data.DeviceInfoProvider
+import com.craftforge.app.data.DynamicDeviceInfo
 import com.craftforge.app.data.LivePart
 import com.craftforge.app.data.LiveStats
 import com.craftforge.app.ui.screens.InfoTab
+import com.craftforge.app.util.GpuLoad
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.createFakeSu
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -197,5 +199,41 @@ class DeviceDetailViewModelTest {
         viewModel.show(InfoTab.BATTERY.parts)
         await("the opened tab waits its turn") { app.count("battery") > battery }
         observer.cancelAndJoin()
+    }
+
+    @Test
+    fun `a missing reading names the reason and a known one names the source`() {
+        val viewModel = DeviceDetailViewModel(RuntimeEnvironment.getApplication())
+        val provider = DeviceInfoProvider(RuntimeEnvironment.getApplication())
+        val static = provider.getStaticDeviceInfo()
+        val silent = provider.getDynamicDeviceInfo().copy(
+            cpuFrequencies = listOf(0, 0), cpuGovernor = null, cpuTemperatureC = null, cpuUsagePercent = null, isCpuUsagePending = false,
+            gpuLoad = null, gpuSource = null, batteryTemperatureC = null, isRooted = false
+        )
+        fun show(dynamic: DynamicDeviceInfo): Map<String, String> {
+            viewModel.updateDynamicData(static, dynamic, setOf(LivePart.CPU, LivePart.BATTERY))
+            return (viewModel.cpuGpuData.value + viewModel.batteryDetailsData.value).flatMap { it.items }.associate { it.label to it.value }
+        }
+        val readings = listOf(
+            "Завантаження CPU (усі ядра)", "Частоти за даними драйвера", "Температура CPU", "Частота GPU за даними драйвера", "Навантаження GPU"
+        )
+        val withoutRoot = show(silent)
+        readings.forEach { assertEquals(it, "Без root недоступно", withoutRoot[it]) }
+        assertEquals("Система не повідомляє", withoutRoot["Температура"])
+        assertTrue("Джерело частоти" !in withoutRoot && "Джерело даних GPU" !in withoutRoot)
+        assertTrue(withoutRoot["Останній вимір"].orEmpty().matches(Regex("\\d{1,2}:\\d{2}:\\d{2}.*")))
+
+        val rooted = show(silent.copy(isRooted = true, isCpuUsagePending = true))
+        assertEquals("Потрібен ще один вимір", rooted[readings.first()])
+        readings.drop(1).forEach { assertEquals(it, "Драйвер не повідомляє", rooted[it]) }
+
+        // Справжній нуль лишається нулем.
+        val known = show(silent.copy(cpuFrequencies = listOf(1800, 0), cpuUsagePercent = 0, gpuLoad = GpuLoad(null, 0), gpuSource = "/sys/gpu/load"))
+        assertEquals("0%", known[readings.first()])
+        assertEquals("1800 MHz, —", known["Частоти за даними драйвера"])
+        assertTrue("Джерело частоти" in known)
+        assertEquals("0%", known["Навантаження GPU"])
+        assertEquals("Без root недоступно", known["Частота GPU за даними драйвера"])
+        assertEquals("/sys/gpu/load", known["Джерело даних GPU"])
     }
 }

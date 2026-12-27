@@ -78,7 +78,8 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
             temperatureC = hottest?.second,
             thermalStatus = getThermalStatus(),
             sensor = hottest?.first,
-            usagePercent = usage
+            usagePercent = usage,
+            isUsagePending = usage == null && ticks != null
         ).also { cached = it }
     }
 

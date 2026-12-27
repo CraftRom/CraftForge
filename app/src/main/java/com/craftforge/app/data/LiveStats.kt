@@ -16,11 +16,11 @@ data class LiveSeries(val points: List<Float> = emptyList(), val tick: Int = 0, 
     val last: Float? get() = points.lastOrNull()
 
     /**
-     * Значення, якого не вдалося прочитати, пропускаємо. Після довшої перерви починаємо графік знову: він
+     * Значення, якого не вдалося прочитати, пропускаємо; якщо датчик мовчить довго, старе вже не показуємо. Після довшої перерви починаємо графік знову: він
      * показує рівні проміжки, і старі точки поруч із новими виглядали б як безперервний запис.
      */
     fun next(value: Float?, nowMs: Long = atMs): LiveSeries = when {
-        value == null -> this
+        value == null -> if (nowMs - atMs > MAX_GAP_MS) LiveSeries(tick = tick) else this
         nowMs - atMs > MAX_GAP_MS -> LiveSeries(listOf(value), tick + 1, nowMs)
         else -> LiveSeries((points + value).takeLast(CAPACITY), tick + 1, nowMs)
     }
