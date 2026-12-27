@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.data.BYTES_IN_GB
 import com.craftforge.app.data.DeviceInfoSection
+import com.craftforge.app.data.LivePart
 import com.craftforge.app.data.LiveSeries
 import com.craftforge.app.data.LiveStats
 import com.craftforge.app.ui.components.CoresCard
@@ -53,14 +55,15 @@ import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.util.PermissionManager
 import kotlinx.coroutines.launch
 
-enum class InfoTab(@param:StringRes val title: Int, val icon: ImageVector) {
-    OVERVIEW(R.string.detail_tab_overview, AppIcons.Device),
+/** @param parts живі показники вкладки: доки її не видно, їх не читаємо. */
+enum class InfoTab(@param:StringRes val title: Int, val icon: ImageVector, val parts: Set<LivePart> = emptySet()) {
+    OVERVIEW(R.string.detail_tab_overview, AppIcons.Device, setOf(LivePart.MEMORY, LivePart.BATTERY)),
     SYSTEM(R.string.detail_tab_system, AppIcons.Info),
-    CPU_GPU(R.string.detail_tab_cpu_gpu, AppIcons.Cpu),
-    MEMORY(R.string.detail_tab_memory, AppIcons.Memory),
-    BATTERY(R.string.detail_tab_battery, AppIcons.Battery),
-    DISPLAY(R.string.detail_tab_display, AppIcons.Camera),
-    CONNECTIVITY(R.string.detail_tab_connectivity, AppIcons.Wifi)
+    CPU_GPU(R.string.detail_tab_cpu_gpu, AppIcons.Cpu, setOf(LivePart.CPU)),
+    MEMORY(R.string.detail_tab_memory, AppIcons.Memory, setOf(LivePart.MEMORY)),
+    BATTERY(R.string.detail_tab_battery, AppIcons.Battery, setOf(LivePart.BATTERY)),
+    DISPLAY(R.string.detail_tab_display, AppIcons.Camera, setOf(LivePart.DISPLAY)),
+    CONNECTIVITY(R.string.detail_tab_connectivity, AppIcons.Wifi, setOf(LivePart.NETWORK))
 }
 
 @Composable
@@ -69,6 +72,11 @@ fun DeviceDetailScreen(viewModel: DeviceDetailViewModel, onBack: () -> Unit) {
     val styles = infoCardStyles()
     val pager = rememberPagerState { InfoTab.entries.size }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(pager, viewModel) {
+        // Під час гортання видно дві вкладки, і свіжими мають бути обидві.
+        snapshotFlow { pager.layoutInfo.visiblePagesInfo.map { it.index } }
+            .collect { pages -> if (pages.isNotEmpty()) viewModel.show(pages.flatMap { InfoTab.entries[it].parts }.toSet()) }
+    }
 
     ConfigScreenLayout(title = stringResource(R.string.detail_title), styles = styles, onBack = onBack) {
         PrimaryScrollableTabRow(
