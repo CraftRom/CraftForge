@@ -1,8 +1,12 @@
 package com.craftforge.app.util
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.yield
 
 /**
  * Одна черга записів на всі екрани та службу. М'ютекс справедливий, тож швидкі послідовні вибори
@@ -13,23 +17,16 @@ object TweakQueue {
     private val order = Mutex()
 
     /**
-     * Місце в черзі займаємо в потоці того, хто викликав, а звільняємо одразу після запису: інакше
-     * служба чекала б, доки головний потік дійде до відповіді.
+     * Місце в черзі займаємо в потоці того, хто викликав, а дочікуємося її та звільняємо вже в IO: інакше
+     * черга стояла б, доки головний потік дійде до своєї, а якщо він її не дочекається, то й назавжди.
      */
-    suspend fun <T> run(action: suspend () -> T): T {
-        order.lock()
-        var started = false
-        try {
-            return withContext(Dispatchers.IO) {
-                started = true
-                try {
-                    action()
-                } finally {
-                    order.unlock()
-                }
+    suspend fun <T> run(action: suspend () -> T): T = coroutineScope {
+        async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) {
+            order.withLock {
+                // Вільну чергу зайнято ще в потоці того, хто викликав; далі працюємо лише в IO.
+                yield()
+                action()
             }
-        } finally {
-            if (!started) order.unlock()
-        }
+        }.await()
     }
 }

@@ -21,6 +21,8 @@ jobs:
   build:
     name: Tests and debug APK
     runs-on: ubuntu-latest
+    # Usually 3-6 minutes; a hung test must not hold the job for hours.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
