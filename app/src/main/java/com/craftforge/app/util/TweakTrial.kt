@@ -172,8 +172,15 @@ class TweakTrial internal constructor(
     /** Є зміни, на які користувач ще не відповів. Викликати всередині [TweakQueue]. */
     val isActive: Boolean @Synchronized get() = journal != null
 
-    /** Набір твіків замінюють цілком, тож попередній вибір уже не має значення. Викликати всередині [TweakQueue]. */
-    fun drop() = clear()
+    /**
+     * Набір твіків замінюють цілком. Непідтверджений вибір усе ж скасовуємо: якщо процес зникне до заміни,
+     * він лишився б збереженим уже без журналу. Викликати всередині [TweakQueue].
+     */
+    @Synchronized
+    fun drop() {
+        journal?.let(::undoChoices)
+        clear()
+    }
 
     private suspend fun revertNow(id: String) = TweakQueue.run { if (journalId() == id) undo() }
 

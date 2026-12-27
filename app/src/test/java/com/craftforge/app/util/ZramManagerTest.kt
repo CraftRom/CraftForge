@@ -344,4 +344,75 @@ class ZramManagerTest {
                 .map { line -> if (" > " in line) line.substringAfterLast('/').substringBefore(" ||") else line.substringBefore(" '") }
         )
     }
+
+    private class Killed : Error()
+
+    /** Виконує [ZramManager.recovery] на моделі так, як це зробила б оболонка. */
+    private fun recoverLikeShell(kernel: FakeKernel, script: String) {
+        fun run(command: String): Boolean = when {
+            command == "exit 1" -> throw AssertionError("recovery stopped")
+            command.startsWith("echo ") -> command.removePrefix("echo ").split(" > ").let { (value, path) -> kernel.write(path, value.trim('\'')).ok }
+            else -> kernel.exec(command.removePrefix("timeout 20 "), 20).ok
+        }
+        script.lines().forEach { line -> line.split(" || ").any(::run) }
+    }
+
+    @Test
+    fun `swap and the way back survive a crash after every step`() {
+        var steps = 0
+        var outcomes = emptySet<String>()
+        while (true) {
+            val kernel = FakeKernel()
+            var left = steps
+            var script: String? = null
+            var isGuarded = false
+            var isArmed = false
+            var stock: String? = null
+            fun step() { if (left-- <= 0) throw Killed() }
+            val backend = object : ZramBackend {
+                override fun exists(path: String): Boolean { step(); return kernel.exists(path) }
+                override fun read(path: String): String? { step(); return kernel.read(path) }
+                override fun write(path: String, value: String): RootManager.CmdResult { step(); return kernel.write(path, value) }
+                override fun exec(cmd: String, timeoutSec: Long): RootManager.CmdResult { step(); return kernel.exec(cmd, timeoutSec) }
+                override fun swapOff(device: String, timeoutSec: Long): RootManager.CmdResult { step(); isArmed = true; return kernel.exec("swapoff $device", timeoutSec) }
+                override fun startGuard(recovery: String, name: String): Boolean { step(); script = recovery; isGuarded = true; return true }
+                override fun stopGuard() { step(); isGuarded = false }
+            }
+            val result = runCatching {
+                runBlocking { ZramManager(backend, swapOffPollMs = 1) { _, before -> step(); stock = before }.applyCompressionAlgorithm("zstd") }
+            }
+            if (isGuarded && isArmed && !kernel.swapOn) recoverLikeShell(kernel, script!!)
+            kernel.assertIntact(kernel.algorithm)
+            if (kernel.algorithm == "zstd") assertEquals("original algorithm is lost after $steps steps", "lz4", stock)
+            outcomes = outcomes + kernel.algorithm
+            if (result.isSuccess) break
+            steps++
+        }
+        assertTrue("$steps", steps > 15)
+        assertEquals(setOf("lz4", "zstd"), outcomes)
+    }
+
+    @Test
+    fun `a new guard does not replace the one that waits for a running swapoff`() {
+        val dir = java.nio.file.Files.createTempDirectory("swapoff").toFile()
+        try {
+            val tools = java.io.File(dir, "bin").apply { mkdir() }
+            fun tool(name: String, text: String) = java.io.File(tools, name).apply { writeText("#!/bin/sh\n$text\n"); setExecutable(true) }
+            listOf("timeout", "swapoff", "mkswap", "swapon", "setsid").forEach { tool(it, "exit 0") }
+            val token = java.io.File(dir, "token").apply { writeText("old") }
+            val armed = java.io.File(dir, "token.armed").apply { writeText("old") }
+            fun prepare(isRunning: Boolean): Int {
+                tool("pidof", if (isRunning) "[ \"${'$'}1\" = swapoff ] && echo 5" else "exit 1")
+                return ProcessBuilder("sh", "-c", ZramManager.guardPrepare(token.path, "new"))
+                    .apply { environment()["PATH"] = "${tools.path}:${System.getenv("PATH")}" }.start().waitFor()
+            }
+            assertTrue(prepare(isRunning = true) != 0)
+            assertEquals(listOf("old", "old"), listOf(token, armed).map { it.readText().trim() })
+            assertEquals(0, prepare(isRunning = false))
+            assertEquals("new", token.readText().trim())
+            assertFalse(armed.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
