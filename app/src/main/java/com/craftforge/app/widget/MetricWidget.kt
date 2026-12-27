@@ -2,9 +2,6 @@ package com.craftforge.app.widget
 
 import android.app.ActivityManager
 import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Environment
@@ -21,13 +18,10 @@ import com.craftforge.app.R
 import com.craftforge.app.data.suspendedMs
 import java.util.Date
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
-class MemoryWidget : MetricWidget(Metric.MEMORY)
-class StorageWidget : MetricWidget(Metric.STORAGE)
-class SleepWidget : MetricWidget(Metric.SLEEP)
+class MemoryWidget : SharedWidget()
+class StorageWidget : SharedWidget()
+class SleepWidget : SharedWidget()
 
 internal data class Reading(val amount: Long, val total: Long) {
     fun percent(): Int? = if (total > 0 && amount in 0..total) {
@@ -35,7 +29,7 @@ internal data class Reading(val amount: Long, val total: Long) {
     } else null
 }
 
-internal enum class Metric(@param:LayoutRes val layout: Int, val provider: Class<out MetricWidget>) {
+internal enum class Metric(@param:LayoutRes val layout: Int, val provider: Class<out SharedWidget>) {
     MEMORY(R.layout.widget_memory, MemoryWidget::class.java),
     STORAGE(R.layout.widget_storage, StorageWidget::class.java),
     SLEEP(R.layout.widget_sleep, SleepWidget::class.java);
@@ -75,44 +69,10 @@ internal enum class Metric(@param:LayoutRes val layout: Int, val provider: Class
         }
     }
 
-    fun update(context: Context) {
-        try {
-            updateInstalled(context)
-        } catch (e: RuntimeException) {
-            Log.w("MetricWidget", "Cannot update $name", e)
-        }
-    }
-
-    private fun updateInstalled(context: Context) {
-        val manager = AppWidgetManager.getInstance(context) ?: return
-        val component = ComponentName(context, provider)
-        if (manager.getAppWidgetIds(component).isEmpty()) return
-        val reading = try {
-            read(context)
-        } catch (e: RuntimeException) {
-            Log.w("MetricWidget", "Cannot read $name", e)
-            null
-        }
-        manager.updateAppWidget(component, views(context, reading))
-    }
-}
-
-abstract class MetricWidget internal constructor(private val metric: Metric) : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context)
-
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == StatusWidget.ACTION_REFRESH) refresh(context) else super.onReceive(context, intent)
-    }
-
-    private fun refresh(context: Context) {
-        val pending = goAsync()
-        val app = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                metric.update(app)
-            } finally {
-                pending?.finish()
-            }
-        }
+    fun safeRead(context: Context): Reading? = try {
+        read(context)
+    } catch (e: RuntimeException) {
+        Log.w("MetricWidget", "Cannot read $name", e)
+        null
     }
 }

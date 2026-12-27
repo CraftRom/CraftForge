@@ -24,8 +24,8 @@ import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.PermissionManager
 import com.craftforge.app.util.RootManager
-import com.craftforge.app.widget.Metric
-import com.craftforge.app.widget.StatusWidget
+import com.craftforge.app.widget.Refresh
+import com.craftforge.app.widget.WidgetUpdates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -91,8 +91,7 @@ class MainActivity : ComponentActivity() {
         RefreshRateService.restore(this)
         lifecycleScope.launch(Dispatchers.IO) { RefreshRateService.cleanUp(applicationContext) }
         lifecycleScope.launch(Dispatchers.IO) {
-            StatusWidget.update(applicationContext)
-            Metric.entries.forEach { it.update(applicationContext) }
+            WidgetUpdates.refresh(applicationContext, Refresh.OPEN)
         }
     }
 
