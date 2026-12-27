@@ -17,23 +17,24 @@ import com.craftforge.app.R
 import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.ui.screens.profileTitle
 import com.craftforge.app.util.BatteryHistory
-import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.BatteryNow
+import com.craftforge.app.util.BatteryPeriod
+import com.craftforge.app.util.BatterySample
 import com.craftforge.app.util.Drain
 import java.util.Date
 import kotlin.math.roundToInt
 
 internal class WidgetHistory(
-    private val samples: List<BatterySample>,
-    private val now: Long,
+    private val period: BatteryPeriod,
     private val recording: Boolean
 ) {
+    private val samples = period.samples
+    private val now = period.to
+
     companion object {
-        fun read(app: Context): WidgetHistory {
-            val now = System.currentTimeMillis()
-            val samples = BatteryHistory.get(app).list(now - BatteryHistory.DAY_MS).filter { it.timeMs <= now }
-            return WidgetHistory(samples, now, BatteryHistoryService.isRunning)
-        }
+        fun read(app: Context) = WidgetHistory(
+            BatteryHistory.get(app).period(BatteryHistory.DAY_MS, BatteryHistoryService.isLastSampleCurrent), BatteryHistoryService.isRunning
+        )
     }
 
     private fun base(app: Context, chart: Boolean, empty: Boolean): RemoteViews {
@@ -94,14 +95,13 @@ internal class WidgetHistory(
             previous = point
         }
         samples.forEach(::draw)
-        if (recording) draw(samples.last().copy(timeMs = now, isStart = false))
         views.setImageViewBitmap(R.id.widget_graph, image)
         return views
     }
 
     fun profiles(app: Context): RemoteViews {
         // Bound the RemoteViews parcel for devices with many saved or deleted profiles.
-        val profiles = BatteryHistory.drain(samples).take(20)
+        val profiles = period.drain.take(20)
         val views = base(app, false, profiles.isEmpty())
         val peak = profiles.maxOfOrNull { maxOf(it.screenOn.perHour ?: 0.0, it.screenOff.perHour ?: 0.0) } ?: 0.0
         val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)

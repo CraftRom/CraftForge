@@ -1,6 +1,8 @@
 package com.craftforge.app.util
 
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -18,6 +20,9 @@ class BatteryHistoryTest {
     val tmp = TemporaryFolder()
 
     private val hour = 3_600_000L
+    private val day = 24 * hour
+    private var now = 10 * hour
+    private fun history(file: File) = BatteryHistory(file) { now }
     private fun sample(hours: Double, percent: Int, screen: Boolean = true, profile: String = "stock", charging: Boolean = false, mah: Int? = null, start: Boolean = false) =
         BatterySample((hours * hour).toLong(), percent, charging, screen, profile, mah, start)
 
@@ -25,10 +30,10 @@ class BatteryHistoryTest {
     fun `samples survive a restart, damaged lines are skipped`() {
         val file = tmp.newFile("h.csv")
         val samples = listOf(sample(1.0, 80, profile = "profile:Гра, ніч", mah = 4000, start = true), sample(2.0, 79, screen = false, charging = true))
-        samples.forEach(BatteryHistory(file)::add)
+        samples.forEach(history(file)::add)
         file.appendText("7200000,7")
-        assertEquals(samples, BatteryHistory(file).list(0))
-        assertEquals(samples.drop(1), BatteryHistory(file).list(hour + 1))
+        assertEquals(samples, history(file).list(0))
+        assertEquals(samples.drop(1), history(file).list(hour + 1))
     }
 
     @Test
@@ -68,16 +73,17 @@ class BatteryHistoryTest {
         val file = tmp.newFile("h.csv")
         file.writeText("1,50,0,1,0,,stock\n".repeat(60_000))
         val fresh = BatterySample(BatteryHistory.KEEP_MS * 2, 40, false, true, "stock")
-        BatteryHistory(file).add(fresh)
-        assertEquals(listOf(fresh), BatteryHistory(file).list(0))
+        now = fresh.timeMs
+        history(file).add(fresh)
+        assertEquals(listOf(fresh), history(file).list(0))
     }
 
     @Test
     fun `an oversized file keeps the latest half`() {
         val file = tmp.newFile("big.csv")
-        val history = BatteryHistory(file)
+        val history = history(file)
         val name = "profile:" + "ї".repeat(TweakProfiles.MAX_NAME)
-        val line = tmp.newFile("line.csv").also { BatteryHistory(it).add(sample(1.0, 50, profile = name)) }.readText().substringAfter(',')
+        val line = tmp.newFile("line.csv").also { history(it).add(sample(1.0, 50, profile = name)) }.readText().substringAfter(',')
         file.writeText((1..12_000).joinToString("") { "$it,$line" })
         assertTrue(file.length() > BatteryHistory.MAX_BYTES)
         history.add(sample(1.0, 49, profile = name))
@@ -90,7 +96,7 @@ class BatteryHistoryTest {
     @Test
     fun `a partial write cannot swallow the next sample`() {
         val file = tmp.newFile("partial.csv")
-        val history = BatteryHistory(file)
+        val history = history(file)
         history.add(sample(1.0, 85))
         file.appendText("7200000,7")
         history.add(sample(3.0, 80))
@@ -103,7 +109,7 @@ class BatteryHistoryTest {
     @Test
     fun `profile names cannot inject a row and malformed flags are skipped`() {
         val file = tmp.newFile("flags.csv")
-        val history = BatteryHistory(file)
+        val history = history(file)
         history.add(sample(1.0, 80, profile = "night\r1,99,0,1,0,,fake"))
         file.appendText("2,51,?,1,0,,broken\n")
         assertEquals(listOf(80), history.list(0).map { it.percent })
@@ -112,5 +118,135 @@ class BatteryHistoryTest {
     @Test
     fun `an overflowing charge counter is ignored before narrowing to int`() {
         assertNull(BatteryHistory.chargeMah((4_294_967_296L + 2500L) * 1000, 50))
+    }
+
+    @Test
+    fun `a small file does not keep samples longer than a week`() {
+        val file = tmp.newFile("week.csv")
+        now = 20 * day
+        file.writeText("${now - 8 * day},60,0,1,0,,stock\n${now - 6 * day},50,0,1,0,,stock\n")
+        assertEquals(listOf(50), history(file).list(0).map { it.percent })
+        assertEquals(1, file.readLines().size)
+        now += 2 * day
+        val fresh = BatterySample(now, 40, false, true, "stock")
+        history(file).add(fresh)
+        assertEquals(listOf(fresh), history(file).list(0))
+        assertEquals(1, file.readLines().size)
+    }
+
+    @Test
+    fun `the file is cleaned at most once an hour`() {
+        val file = tmp.newFile("rare.csv")
+        now = 20 * day
+        file.writeText("${now - BatteryHistory.KEEP_MS},60,0,1,0,,stock\n${now - day},50,0,1,0,,stock\n")
+        val history = history(file)
+        history.list(0)
+        now += BatteryHistory.PRUNE_MS - 1
+        history.list(0)
+        assertEquals(2, file.readLines().size)
+        now += 1
+        history.list(0)
+        assertEquals(1, file.readLines().size)
+    }
+
+    @Test
+    fun `cleaning does not hide an interrupted write`() {
+        val file = tmp.newFile("tail.csv")
+        now = 20 * day
+        file.writeText("${now - 8 * day},90,0,1,0,,stock\n${now - 2 * hour},80,0,1,0,,stock\n${now - hour},7")
+        val history = history(file)
+        assertEquals(listOf(80), history.list(0).map { it.percent })
+        history.add(BatterySample(now, 70, false, true, "stock"))
+        assertTrue(history.list(0).last().isStart)
+        assertTrue(BatteryHistory.drain(history.list(0)).isEmpty())
+    }
+
+    @Test
+    fun `clearing leaves nothing on the disk`() {
+        val file = tmp.newFile("clear.csv")
+        val history = history(file)
+        history.add(sample(1.0, 80))
+        history.clear()
+        assertFalse(file.exists())
+        assertTrue(history.period(day, true).samples.isEmpty())
+        assertNull(history.period(day, true).current)
+    }
+
+    private fun period(samples: List<BatterySample>, now: Double, isRecording: Boolean = true) =
+        BatteryHistory.period(samples, (now * hour).toLong() - day, (now * hour).toLong(), isRecording)
+
+    @Test
+    fun `a sample before the window describes its beginning`() {
+        // Ніч без жодного запису: від 0:00 до 8:00, а межа доби припадає на 2:00.
+        val period = period(listOf(sample(0.0, 88, screen = false), sample(8.0, 80, screen = false)), now = 26.0, isRecording = false)
+        assertEquals(listOf(2 * hour to 86, 8 * hour to 80), period.samples.map { it.timeMs to it.percent })
+        assertEquals(2 * hour, period.from)
+        val drain = period.drain.single().screenOff
+        assertEquals(6 * hour, drain.timeMs)
+        assertEquals(1.0, drain.perHour!!, 1e-9)
+    }
+
+    @Test
+    fun `nothing is assumed before the first sample after a gap`() {
+        val period = period(listOf(sample(0.0, 88), sample(8.0, 80, start = true), sample(9.0, 75)), now = 26.0, isRecording = false)
+        assertEquals(listOf(80, 75), period.samples.map { it.percent })
+        assertEquals(hour, period.drain.single().screenOn.timeMs)
+        assertTrue(period(listOf(sample(0.0, 88)), now = 26.0, isRecording = false).samples.isEmpty())
+    }
+
+    @Test
+    fun `the unfinished interval is shown but not counted as zero drain`() {
+        val samples = listOf(sample(0.0, 90, screen = false), sample(1.0, 88, screen = false))
+        val period = period(samples, now = 6.0)
+        assertEquals(6 * hour, period.samples.last().timeMs)
+        assertEquals(2.0, period.drain.single().screenOff.perHour!!, 1e-9)
+        assertEquals(hour, period.drain.single().screenOff.timeMs)
+        assertEquals(CurrentState(isCharging = false, isScreenOn = false, timeMs = 6 * hour, pendingMs = 5 * hour), period.current)
+        val stopped = period(samples, now = 6.0, isRecording = false)
+        assertNull(stopped.current)
+        assertEquals(hour, stopped.samples.last().timeMs)
+    }
+
+    @Test
+    fun `a quiet day without new samples still has a chart`() {
+        val period = period(listOf(sample(0.0, 90)), now = 30.0)
+        assertEquals(listOf(6 * hour, 30 * hour), period.samples.map { it.timeMs })
+        assertTrue(period.drain.isEmpty())
+        assertEquals(30 * hour, period.current!!.pendingMs)
+    }
+
+    @Test
+    fun `the current state starts at its own change or at the service restart`() {
+        val samples = listOf(sample(0.0, 90), sample(1.0, 89, screen = false), sample(2.0, 88, screen = false, start = true), sample(3.0, 87, screen = false))
+        assertEquals(2 * hour, period(samples, now = 4.0).current!!.timeMs)
+        assertEquals(3 * hour, period(samples.map { it.copy(isStart = false) }, now = 4.0).current!!.timeMs)
+    }
+
+    @Test
+    fun `half an hour is enough and 29 minutes is not`() {
+        fun rate(minutes: Int) = BatteryHistory.drain(listOf(sample(0.0, 90), sample(minutes / 60.0, 89))).single().screenOn.perHour
+        assertNull(rate(29))
+        assertEquals(2.0, rate(30)!!, 1e-9)
+    }
+
+    @Test
+    fun `profile switched while charging adds no drain`() {
+        val drain = BatteryHistory.drain(listOf(
+            sample(0.0, 50, charging = true), sample(1.0, 70, charging = true, profile = "economy"), sample(2.0, 80, profile = "economy"), sample(3.0, 76, profile = "economy")
+        ))
+        assertEquals("economy", drain.single().profile)
+        assertEquals(4.0, drain.single().screenOn.perHour!!, 1e-9)
+        assertEquals(hour, drain.single().screenOn.timeMs)
+    }
+
+    @Test
+    fun `clock moved back does not join unrelated samples`() {
+        val history = history(tmp.newFile("clock.csv"))
+        // О 5:00 годинник перевели на 1:30.
+        listOf(sample(1.0, 90), sample(5.0, 70), sample(1.5, 69), sample(2.5, 67)).forEach(history::add)
+        val samples = history.list(0)
+        assertEquals(listOf(90, 69, 67, 70), samples.map { it.percent })
+        assertEquals(listOf(false, true, false, true), samples.map { it.isStart })
+        assertEquals(2.0, BatteryHistory.drain(samples).single().screenOn.perHour!!, 1e-9)
     }
 }

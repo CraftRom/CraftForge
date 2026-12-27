@@ -209,4 +209,13 @@ class BatteryHistoryServiceTest {
             RootManager.resetForTests(emptyList())
         }
     }
+
+    @Test
+    fun `a line left by the previous run is not extended to the present`() {
+        history.add(BatterySample(System.currentTimeMillis() - 3_600_000, 50, false, true, "stock"))
+        BatteryHistoryService.enable(app)
+        run()
+        assertTrue(BatteryHistoryService.isRunning)
+        assertFalse(BatteryHistoryService.isLastSampleCurrent)
+    }
 }

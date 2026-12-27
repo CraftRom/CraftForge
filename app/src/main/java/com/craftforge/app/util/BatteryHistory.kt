@@ -3,6 +3,7 @@ package com.craftforge.app.util
 import android.content.Context
 import java.io.File
 import java.io.RandomAccessFile
+import kotlin.math.roundToInt
 
 /**
  * Стан від цієї миті й до наступного запису.
@@ -25,11 +26,51 @@ data class Drain(val timeMs: Long, val perHour: Double?)
 
 data class ProfileDrain(val profile: String, val screenOn: Drain, val screenOff: Drain)
 
+/**
+ * Стан, що триває досі.
+ *
+ * @param timeMs скільки він уже триває.
+ * @param pendingMs час після останнього запису. Скільки витрачено за нього, ще не відомо, тож у [Drain] його немає.
+ */
+data class CurrentState(val isCharging: Boolean, val isScreenOn: Boolean, val timeMs: Long, val pendingMs: Long)
+
+/**
+ * Один розрахунок для екрана й віджетів.
+ *
+ * @param samples точки графіка: на межі проміжку та в поточну мить їх додано, якщо стан тоді відомий.
+ * @param drain витрата лише за завершені проміжки між записами.
+ */
+data class BatteryPeriod(
+    val samples: List<BatterySample>, val drain: List<ProfileDrain>, val from: Long, val to: Long, val current: CurrentState? = null
+)
+
 /** Журнал батареї у файлі: один рядок на зміну. Викликати поза головним потоком. */
-class BatteryHistory internal constructor(private val file: File) {
+class BatteryHistory internal constructor(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
+
+    private var prunedAt: Long? = null
+
+    /**
+     * Видаляє записи, старші за [KEEP_MS]. Окремого таймера немає: файл чистимо, коли до нього звертаються,
+     * і не частіше ніж раз на [PRUNE_MS], щоб не переписувати його з кожним записом.
+     */
+    private fun prune() {
+        val now = clock()
+        if (prunedAt?.let { now - it in 0 until PRUNE_MS } == true) return
+        if (file.length() > 0) {
+            val oldest = now - KEEP_MS
+            val text = file.readText()
+            val lines = text.substringBeforeLast('\n', "").lines().filter { it.isNotEmpty() }
+            val left = lines.filter { line -> parse(line)?.let { it.timeMs >= oldest } == true }
+            // Обірваний рядок позначає перерву в записі, тож лишаємо його для наступного вимірювання.
+            val tail = if (left.isEmpty()) "" else text.substringAfterLast('\n')
+            if (left.size < lines.size) file.replaceText(left.joinToString("") { "$it\n" } + tail)
+        }
+        prunedAt = now
+    }
 
     @Synchronized
     fun add(sample: BatterySample) {
+        runCatching { prune() }
         if (file.length() > MAX_BYTES) {
             // Довгі назви профілів роблять рядки довшими, тож міряємо байтами: інакше файл лишався б завеликим
             // і переписувався з кожним записом.
@@ -53,9 +94,18 @@ class BatteryHistory internal constructor(private val file: File) {
     @Synchronized
     fun list(sinceMs: Long): List<BatterySample> {
         if (!file.exists()) return emptyList()
-        // Годинник могли перевести, тому далі порядок має бути за часом.
-        return file.useLines { lines -> lines.mapNotNull(::parse).filter { it.timeMs >= sinceMs }.toList() }.sortedBy { it.timeMs }
+        // Без вільного місця файл не переписати, але прочитати його можна.
+        runCatching { prune() }
+        // Годинник могли перевести назад, тому далі порядок має бути за часом. Сусідні за часом записи, які
+        // зроблено не один за одним, проміжку між собою не описують.
+        val sorted = file.useLines { lines -> lines.mapNotNull(::parse).toList() }.withIndex().sortedBy { it.value.timeMs }
+        return sorted.mapIndexed { at, (index, sample) ->
+            if (at > 0 && sorted[at - 1].index != index - 1) sample.copy(isStart = true) else sample
+        }.filter { it.timeMs >= sinceMs }
     }
+
+    /** @param isRecording останній записаний стан триває досі. */
+    fun period(periodMs: Long, isRecording: Boolean): BatteryPeriod = clock().let { now -> period(list(0), now - periodMs, now, isRecording) }
 
     val isStarted: Boolean get() = file.length() > 0
 
@@ -86,6 +136,7 @@ class BatteryHistory internal constructor(private val file: File) {
         const val KEEP_MS = 7 * DAY_MS
         internal const val MAX_BYTES = 1_000_000L
         private const val MIN_TIME_MS = 30 * 60_000L
+        internal const val PRUNE_MS = 3_600_000L
 
         @Volatile
         private var instance: BatteryHistory? = null
@@ -102,23 +153,51 @@ class BatteryHistory internal constructor(private val file: File) {
             return mah.takeIf { it * 100 / percent in 500L..50_000L }?.toInt()
         }
 
-        /** Витрата без заряджання окремо для кожного профілю, з увімкненим і вимкненим екраном. */
-        fun drain(samples: List<BatterySample>): List<ProfileDrain> {
+        internal fun period(all: List<BatterySample>, since: Long, now: Long, isRecording: Boolean): BatteryPeriod {
+            val known = all.filter { it.timeMs <= now }
+            val inside = known.filter { it.timeMs >= since }
+            val last = known.lastOrNull()?.takeIf { isRecording }
+            val end = last?.copy(timeMs = now, isStart = false)
+            // Запис перед межею описує й початок проміжку: без нього зник би, наприклад, увесь нічний простій.
+            val before = known.lastOrNull { it.timeMs < since }
+            val after = inside.firstOrNull() ?: end
+            val edge = if (before == null || after == null || after.isStart || after.timeMs == since) null else {
+                val share = (since - before.timeMs).toDouble() / (after.timeMs - before.timeMs)
+                before.copy(timeMs = since, percent = (before.percent + (after.percent - before.percent) * share).roundToInt(), chargeMah = null, isStart = true)
+            }
+            val samples = listOfNotNull(edge) + inside + listOfNotNull(end)
+            val current = last?.let {
+                var index = known.lastIndex
+                while (index > 0 && !known[index].isStart && known[index - 1].isCharging == it.isCharging && known[index - 1].isScreenOn == it.isScreenOn) index--
+                CurrentState(it.isCharging, it.isScreenOn, now - known[index].timeMs, now - it.timeMs)
+            }
+            val from = maxOf(since, samples.firstOrNull()?.timeMs ?: since).coerceAtMost(now - 1)
+            return BatteryPeriod(samples, drain(known, since), from, now, current)
+        }
+
+        /**
+         * Витрата без заряджання окремо для кожного профілю, з увімкненим і вимкненим екраном.
+         *
+         * @param since проміжок, який почався раніше, враховуємо лише в тій частці, що після цього часу.
+         */
+        fun drain(samples: List<BatterySample>, since: Long = Long.MIN_VALUE): List<ProfileDrain> {
             val fullMah = samples.filter { it.percent >= 20 }.mapNotNull { sample -> sample.chargeMah?.takeIf { it > 0 }?.let { it * 100.0 / sample.percent } }
                 .sorted().let { it.getOrNull(it.size / 2) }
 
             class Sum(var timeMs: Long = 0, var percent: Double = 0.0)
             val sums = linkedMapOf<Pair<String, Boolean>, Sum>()
             samples.zipWithNext { from, to ->
-                if (to.isStart || from.isCharging) return@zipWithNext
+                if (to.isStart || from.isCharging || to.timeMs <= since) return@zipWithNext
+                val timeMs = to.timeMs - maxOf(from.timeMs, since)
+                val share = if (from.timeMs < since) timeMs.toDouble() / (to.timeMs - from.timeMs) else 1.0
                 val spent = if (fullMah != null && from.chargeMah != null && to.chargeMah != null) {
                     (from.chargeMah - to.chargeMah) * 100 / fullMah
                 } else {
                     (from.percent - to.percent).toDouble()
                 }
                 sums.getOrPut(from.profile to from.isScreenOn) { Sum() }.apply {
-                    timeMs += to.timeMs - from.timeMs
-                    percent += spent
+                    this.timeMs += timeMs
+                    percent += spent * share
                 }
             }
             fun drain(profile: String, screenOn: Boolean): Drain {

@@ -603,6 +603,8 @@
     <string name="battery_drain_off">Без екрана</string>
     <string name="battery_drain_value">%1$s%% за годину, протягом %2$s</string>
     <string name="battery_drain_little">Поки замало даних</string>
+    <string name="battery_now">Поточний стан</string>
+    <string name="battery_now_pending">Останні %1$s увійдуть у витрату, коли зміниться рівень заряду або стан.</string>
     <string name="battery_empty">Даних ще немає</string>
     <string name="battery_empty_text">Перші точки з\'являться, коли зміниться рівень заряду.</string>
     <string name="battery_channel_desc">Показує, що історія батареї записується.</string>
@@ -614,7 +616,7 @@
     <string name="battery_start_failed">Система не дозволила запустити службу, тому історія батареї не записується. Відкрийте застосунок, щоб запустити її.</string>
     <string name="battery_clear">Видалити історію</string>
     <string name="clear_text">Повернути дані буде неможливо.</string>
-    <string name="battery_clear_text">Вона зберігається лише на цьому телефоні.</string>
+    <string name="battery_clear_text">Вона зберігається лише на цьому телефоні. Записи, старші за 7 днів, видаляються, коли застосунок наступного разу читає або доповнює історію.</string>
     <string name="auto_disabled_title">Автоматичні профілі вимкнено</string>
     <string name="auto_disabled_text">Телефон двічі перезавантажився невдовзі після автоматичного перемикання профілю. Перевірте вибрані профілі й увімкніть перемикання знову.</string>
     <string name="start_failed_title">CraftForge не запустився у фоні</string>
