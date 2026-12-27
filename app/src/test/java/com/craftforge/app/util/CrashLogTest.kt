@@ -37,4 +37,21 @@ class CrashLogTest {
             Thread.setDefaultUncaughtExceptionHandler(before)
         }
     }
+
+    @Test
+    fun `repeated crash is described once`() {
+        fun crash(time: Long, id: String) = CrashLog.Crash(time, "CraftForge v1\nat a.b\nSuppressed: g: [q{Cancelling}@$id, Main]")
+        val text = CrashLog.describe(listOf(crash(3_000, "4b7ced2"), CrashLog.Crash(2_000, "ANR"), crash(1_000, "849d7a1")))
+        assertEquals(2, text.size)
+        assertTrue(text[0], text[0].startsWith("1970-01-01T00:00:03Z CraftForge v1"))
+        assertTrue(text[0], "the same earlier: 1970-01-01T00:00:01Z" in text[0])
+        assertTrue(text[1], "ANR" in text[1])
+    }
+
+    @Test
+    fun `memory that was not measured is not shown as zero`() {
+        assertEquals(", pss 2 MB", CrashLog.memory(2_048, 4_096))
+        assertEquals(", rss 4 MB", CrashLog.memory(0, 4_096))
+        assertEquals("", CrashLog.memory(0, 0))
+    }
 }

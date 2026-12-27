@@ -3,6 +3,7 @@ package com.craftforge.app.data
 import android.content.Context
 import android.os.Build
 import com.craftforge.app.R
+import com.craftforge.app.util.SystemProps
 import com.craftforge.app.util.RootTool
 import java.io.File
 import java.util.Locale
@@ -196,6 +197,7 @@ class PlatformReader(context: Context) : InfoReader(context) {
             type = type
         )
 
+        SystemProps.loadHidden()
         DeviceFacts.detectRom { prop(it) }?.let { rom ->
             return versioned(rom.name, rom.family, rom.version, if (rom.isCustom) str(R.string.value_rom_custom) else "OEM")
         }

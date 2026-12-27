@@ -42,6 +42,8 @@ object DeviceFacts {
         RomRule("LineageOS", "LineageOS", "ro.lineage.version")
     )
 
+    val CUSTOM_ROM_PROPS: List<String> = CUSTOM_RULES.flatMap { it.props.toList() }
+
     private const val MAX_OFFICIAL_UPGRADES = 7
     private val XIAOMI_ROMS = setOf("MIUI", "HyperOS")
 
@@ -74,7 +76,8 @@ object DeviceFacts {
             keys.firstNotNullOfOrNull { key -> HardwareFacts.valid(prop(key)) }
 
         for (rule in CUSTOM_RULES) {
-            first(rule.props)?.let { return RomMatch(rule.name, rule.family, it, isCustom = true) }
+            // 24.0-20261010-UNOFFICIAL-...: далі йдуть дата й назва збірки.
+            first(rule.props)?.let { return RomMatch(rule.name, rule.family, if (rule.name == "LineageOS") it.substringBefore('-') else it, isCustom = true) }
         }
         return xiaomiRom(::first) ?: oplusRom(::first) ?: vivoRom(::first) ?: huaweiRom(::first)
             ?: SIMPLE_OEM_RULES.firstNotNullOfOrNull { rule ->

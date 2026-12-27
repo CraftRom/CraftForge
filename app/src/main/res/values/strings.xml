@@ -1248,8 +1248,8 @@
     <string name="boot_events_none_text">Android keeps such records for a few days.</string>
     <string name="boot_kernel">Kernel log</string>
     <string name="boot_kernel_root">The kernel log can be read only with root.</string>
-    <string name="boot_crash_log">Log before the crash</string>
-    <string name="boot_crash_log_text">What the kernel wrote before the last failure.</string>
+    <string name="boot_crash_log">Log before the restart</string>
+    <string name="boot_crash_log_text">What the kernel wrote before the phone last restarted.</string>
     <string name="boot_dmesg">Current kernel log</string>
     <string name="boot_dmesg_text">Messages since the phone started.</string>
     <string name="boot_log_empty">The log is empty.</string>

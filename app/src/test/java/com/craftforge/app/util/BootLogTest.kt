@@ -49,4 +49,22 @@ class BootLogTest {
         assertNull(report.events)
         assertFalse(report.canReadKernel)
     }
+
+    @Test
+    fun `kernel logs are shortened one by one and cleaned`() {
+        val flood = (0 until 100).joinToString("\n") { "[  100.%06d] init: same message $it".format(java.util.Locale.ROOT, it) }
+        var out = "== console-ramoops-0 ==\n$flood\n[  101.000000] serialno=ab12cd\n\n== dmesg-ramoops-0 ==\n[  102.000000] Kernel panic - not syncing\n"
+        val log = BootLog({ RootManager.CmdResult(0, out, "") }, { PrivilegeLevel.ROOT })
+        val crash = log.crash()
+        assertTrue(crash, crash.startsWith("== console-ramoops-0 ==\nNo signs of a kernel crash"))
+        assertTrue(crash, "== dmesg-ramoops-0 ==\nSigns of a kernel crash:" in crash)
+        assertTrue(crash, "100 times" in crash && "serialno=***" in crash)
+
+        out = "cut line\n$flood"
+        val kernel = log.kernel()
+        assertFalse(kernel, "cut line" in kernel)
+        assertTrue(kernel, kernel.lines().size < 15)
+        out = ""
+        assertEquals("", log.kernel() + log.crash())
+    }
 }

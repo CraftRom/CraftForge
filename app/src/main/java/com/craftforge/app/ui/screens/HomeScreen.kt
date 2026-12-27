@@ -81,7 +81,9 @@ fun HomeScreen(
     }
     val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
     val update by remember { Updater.get(context) }.state.collectAsStateWithLifecycle()
-    val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
+    val hiddenProps by SystemProps.hidden.collectAsStateWithLifecycle()
+    LaunchedEffect(status.root, shizuku) { withContext(Dispatchers.IO) { SystemProps.loadHidden() } }
+    val rom = remember(hiddenProps) { DeviceFacts.detectRom(SystemProps::get) }
     val android = "Android ${Build.VERSION.RELEASE}"
     val stats = live.value
     val heat = MaterialTheme.colorScheme.tertiary

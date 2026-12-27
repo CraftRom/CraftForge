@@ -1,5 +1,6 @@
 package com.craftforge.app.util
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
@@ -59,17 +60,35 @@ class CrashLog internal constructor(private val folder: File, private val system
             prefs(context).edit { putLong(KEY_CLEARED_AT, System.currentTimeMillis()) }
         }
 
+        private val OBJECT_ID = Regex("@[0-9a-f]+")
+
+        /** Той самий збій, що повторився, показуємо раз: інакше він витісняє зі звіту все інше. */
+        internal fun describe(crashes: List<Crash>): List<String> = crashes.groupBy { it.text.replace(OBJECT_ID, "@") }.values.map { same ->
+            val earlier = same.drop(1).joinToString { Instant.ofEpochMilli(it.timeMs).toString() }
+            "${Instant.ofEpochMilli(same.first().timeMs)} ${same.first().text.trimEnd()}\n" + if (earlier.isEmpty()) "" else "the same earlier: $earlier\n"
+        }
+
         private fun prefs(context: Context) = context.getSharedPreferences("CrashLog", Context.MODE_PRIVATE)
 
         /** Чому система завершувала процес: без цього не видно, звідки перерви в роботі служб. Опис може містити чужі назви, тож його немає. */
         fun processExits(context: Context): List<String> = runCatching {
             context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, MAX_EXITS).map {
                 val reason = EXIT_REASONS[it.reason] ?: "reason ${it.reason}"
-                "${Instant.ofEpochMilli(it.timestamp)} $reason, status ${it.status}, importance ${it.importance}, pss ${it.pss / 1024} MB"
+                "${Instant.ofEpochMilli(it.timestamp)} $reason, status ${it.status}, importance ${it.importance}${memory(it.pss, it.rss)}"
             }
         }.getOrDefault(emptyList())
 
+        /** Нуль означає, що система не встигла виміряти пам'ять, а не що її не було. */
+        internal fun memory(pssKb: Long, rssKb: Long): String = when {
+            pssKb > 0 -> ", pss ${pssKb / 1024} MB"
+            rssKb > 0 -> ", rss ${rssKb / 1024} MB"
+            else -> ""
+        }
+
         private const val MAX_EXITS = 15
+
+        // Числа нових причин старіший Android просто не поверне.
+        @SuppressLint("InlinedApi")
         private val EXIT_REASONS = mapOf(
             ApplicationExitInfo.REASON_EXIT_SELF to "exited itself",
             ApplicationExitInfo.REASON_SIGNALED to "killed by a signal",
@@ -83,6 +102,9 @@ class CrashLog internal constructor(private val folder: File, private val system
             ApplicationExitInfo.REASON_USER_REQUESTED to "stopped by the user",
             ApplicationExitInfo.REASON_USER_STOPPED to "user profile stopped",
             ApplicationExitInfo.REASON_DEPENDENCY_DIED to "dependency died",
+            ApplicationExitInfo.REASON_FREEZER to "frozen app was called",
+            ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE to "package was disabled or changed",
+            ApplicationExitInfo.REASON_PACKAGE_UPDATED to "app was updated",
             ApplicationExitInfo.REASON_OTHER to "stopped by the system"
         )
 

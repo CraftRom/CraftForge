@@ -1193,8 +1193,8 @@
     <string name="boot_events_none_text">Android зберігає такі записи кілька днів.</string>
     <string name="boot_kernel">Журнал ядра</string>
     <string name="boot_kernel_root">Журнал ядра можна прочитати лише з root.</string>
-    <string name="boot_crash_log">Журнал перед збоєм</string>
-    <string name="boot_crash_log_text">Що ядро записало перед останнім збоєм.</string>
+    <string name="boot_crash_log">Журнал перед перезапуском</string>
+    <string name="boot_crash_log_text">Що ядро записало перед останнім перезапуском телефона.</string>
     <string name="boot_dmesg">Поточний журнал ядра</string>
     <string name="boot_dmesg_text">Повідомлення від запуску телефона.</string>
     <string name="boot_log_empty">Журнал порожній.</string>
