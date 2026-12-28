@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -19,6 +20,8 @@ import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.navigation.CraftForgeApp
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.DeviceTheme
+import com.craftforge.app.ui.theme.fadeOutSplash
+import com.craftforge.app.ui.theme.splashTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
@@ -52,9 +55,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        fadeOutSplash()
         val appearance = AppearanceStore.get(this)
         setContent {
             val current by appearance.state.collectAsStateWithLifecycle()
+            LaunchedEffect(current) { splashScreen.setSplashScreenTheme(current.splashTheme()) }
             val openHistory by isHistoryRequested.collectAsStateWithLifecycle()
             DeviceTheme(current) {
                 CraftForgeApp(deviceInfo, current, appearance::set, openHistory = openHistory, onHistoryOpened = { isHistoryRequested.value = false })
