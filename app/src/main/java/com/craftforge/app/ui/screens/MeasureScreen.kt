@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -124,9 +125,9 @@ fun MeasureScreen(onBack: () -> Unit) {
                     )
                     if (isRunning) {
                         LinearProgressIndicator({ model.progress }, Modifier.fillMaxWidth().padding(top = 16.dp), drawStopIndicator = {})
-                        OutlinedButton(onClick = model::stop, Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.measure_stop)) }
+                        OutlinedButton(onClick = model::stop, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.measure_stop)) }
                     } else {
-                        Button(onClick = model::start, Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                        Button(onClick = model::start, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
                             Text(stringResource(if (all.isEmpty()) R.string.measure_start else R.string.measure_again))
                         }
                     }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -216,21 +217,21 @@ private fun InstallControls(
             UpdateStep.NONE -> {
                 if (!isSupported) Text(stringResource(R.string.update_unsupported), style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isSupported) Button({ onInstall(release) }) { Text(stringResource(R.string.update_install)) }
-                    OutlinedButton({ openPage(context, release.page) }) { Text(stringResource(R.string.update_page)) }
+                    if (isSupported) Button({ onInstall(release) }, ButtonDefaults.shapes()) { Text(stringResource(R.string.update_install)) }
+                    OutlinedButton({ openPage(context, release.page) }, ButtonDefaults.shapes()) { Text(stringResource(R.string.update_page)) }
                 }
             }
             UpdateStep.DOWNLOADING -> {
                 Text(stringResource(R.string.update_downloading, (state.progress * 100).toInt()), style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator({ state.progress }, Modifier.fillMaxWidth())
-                OutlinedButton(onCancel) { Text(stringResource(R.string.common_cancel)) }
+                OutlinedButton(onCancel, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) }
             }
             UpdateStep.INSTALLING -> {
                 Text(stringResource(R.string.update_installing), style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onOpenInstaller) { Text(stringResource(R.string.update_open_installer)) }
-                    OutlinedButton(onCancel) { Text(stringResource(R.string.common_cancel)) }
+                    Button(onOpenInstaller, ButtonDefaults.shapes()) { Text(stringResource(R.string.update_open_installer)) }
+                    OutlinedButton(onCancel, ButtonDefaults.shapes()) { Text(stringResource(R.string.common_cancel)) }
                 }
             }
         }

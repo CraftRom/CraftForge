@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -84,9 +85,11 @@ fun DeviceTheme(
     val scheme = colorsFor(appearance.wallpaperColors, darkTheme)
     MaterialTheme(
         colorScheme = if (darkTheme && appearance.blackBackground) scheme.onBlack() else scheme,
-        typography = AppTypography,
-        content = content
-    )
+        typography = AppTypography
+    ) {
+        val press = remember { PressIndication(ripple()) }
+        CompositionLocalProvider(LocalIndication provides press, content = content)
+    }
 }
 
 @Composable

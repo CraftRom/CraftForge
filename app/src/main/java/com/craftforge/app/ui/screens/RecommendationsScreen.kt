@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -120,7 +121,7 @@ internal fun RecommendationCards(items: List<Recommendation>, isBusy: Boolean, s
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(pluralStringResource(R.plurals.advice_count, items.size, items.size), style = MaterialTheme.typography.titleMedium, color = styles.titleTextColor)
             Text(stringResource(R.string.advice_intro), style = MaterialTheme.typography.bodyMedium, color = styles.mutedTextColor, modifier = Modifier.padding(top = 4.dp))
-            Button(onClick = { onApply(items) }, enabled = !isBusy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            Button(onClick = { onApply(items) }, shapes = ButtonDefaults.shapes(), enabled = !isBusy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Text(stringResource(R.string.advice_apply_all))
             }
         }
@@ -132,7 +133,7 @@ internal fun RecommendationCards(items: List<Recommendation>, isBusy: Boolean, s
                 Text(stringResource(item.advice.title), style = MaterialTheme.typography.titleMedium, color = styles.titleTextColor)
                 Text(stringResource(R.string.advice_change, item.current, recommended(item)), style = MaterialTheme.typography.bodyMedium, color = styles.accentColor, modifier = Modifier.padding(top = 2.dp))
                 Text(stringResource(item.advice.reason), style = MaterialTheme.typography.bodyMedium, color = styles.mutedTextColor, modifier = Modifier.padding(top = 4.dp))
-                OutlinedButton(onClick = { onApply(listOf(item)) }, enabled = !isBusy, modifier = Modifier.padding(top = 8.dp)) {
+                OutlinedButton(onClick = { onApply(listOf(item)) }, shapes = ButtonDefaults.shapes(), enabled = !isBusy, modifier = Modifier.padding(top = 8.dp)) {
                     Text(stringResource(R.string.advice_apply))
                 }
             }
