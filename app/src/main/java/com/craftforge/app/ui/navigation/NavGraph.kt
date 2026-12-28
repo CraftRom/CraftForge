@@ -40,6 +40,7 @@ import com.craftforge.app.ui.screens.UpdateScreen
 import com.craftforge.app.ui.theme.Appearance
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.util.TweakTrial
+import kotlinx.coroutines.flow.first
 
 private val SCREEN_SHIFT = 30.dp
 
@@ -54,7 +55,7 @@ fun CraftForgeApp(
 ) {
     val entry by navController.currentBackStackEntryAsState()
 
-    WatchDevice(deviceInfo, entry?.destination?.route)
+    WatchDevice(deviceInfo, navController, entry?.destination?.route)
 
     LaunchedEffect(openHistory, entry != null) {
         // Граф ще не готовий, поки немає жодного екрана.
@@ -113,12 +114,16 @@ fun CraftForgeApp(
     }
 }
 
-/** Показники опитуємо лише для екранів, де їх видно. */
+/**
+ * Показники опитуємо лише для екранів, де їх видно, і тільки після переходу: перші дані заповнюють
+ * увесь екран, і посеред анімації це був би помітний ривок.
+ */
 @Composable
-private fun WatchDevice(deviceInfo: DeviceDetailViewModel, route: String?) {
+private fun WatchDevice(deviceInfo: DeviceDetailViewModel, navController: NavHostController, route: String?) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(route, lifecycle) {
         if (route != HOME_ROUTE && route != DETAILS_ROUTE) return@LaunchedEffect
+        navController.visibleEntries.first { it.size <= 1 }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { deviceInfo.observe(detailed = route == DETAILS_ROUTE) }
     }
 }
