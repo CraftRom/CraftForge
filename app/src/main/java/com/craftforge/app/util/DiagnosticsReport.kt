@@ -34,87 +34,102 @@ class DiagnosticsReport internal constructor(private val root: String) {
     fun build(context: Context): String = buildString {
         // Спершу root: без нього частину властивостей системи не видно.
         val isRooted = RootManager.hasRoot(retryNow = true)
-        SystemProps.loadHidden()
-        val rom = DeviceFacts.detectRom(SystemProps::get)
-        section("CraftForge ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-        appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
-        appendLine("soc: ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}, board ${Build.BOARD}, hardware ${Build.HARDWARE}")
-        appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), patch ${Build.VERSION.SECURITY_PATCH}")
-        appendLine("rom: ${rom?.let { "${it.name} ${it.version}" } ?: "-"}, build ${Build.DISPLAY}")
-        appendLine("kernel: ${System.getProperty("os.version")}")
-        val gl = runCatching { GlInfoReader.read() }.getOrNull()
-        appendLine("gpu: ${gl?.let { "${it.renderer} | ${it.vendor} | ${it.version}" } ?: "-"}")
-
-        section("Root")
-        appendLine(if (isRooted) "granted" else "no root access")
-        RootTool.detect(context)?.let { tool ->
-            appendLine("tool: ${tool.name} ${tool.version} (${tool.code})")
-            tool.managers.forEach { appendLine("manager: ${it.name} ${it.version}") }
-        }
-        appendLine("shizuku: ${ShizukuAccess.state.value}, uid ${ShizukuAccess.uid ?: "-"}")
-        RootManager.suFailures.forEach(::appendLine)
-        // Без розблокованого завантажувача root на телефоні бути не може.
-        listOf("ro.boot.flash.locked", "ro.boot.vbmeta.device_state", "ro.boot.verifiedbootstate").forEach { name ->
-            appendLine("$name = ${SystemProps.get(name).ifBlank { shellOrOwn("getprop $name") }}")
-        }
-
-        section("Background")
+        runCatching { SystemProps.loadHidden() }
         val prefs = TweakPrefs.open(context)
-        appendLine("service: ${if (TweaksService.isRunning) "running" else "stopped"}")
-        appendLine("battery history: ${if (BatteryHistoryService.isRunning) "running" else "stopped"}, enabled ${BatteryHistoryService.isEnabled(context)}, failure ${BatteryHistoryService.startFailure.value}")
-        appendLine("apply on boot: ${prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)}")
-        appendLine("limited by the system: ${BackgroundAccess(context).isLimited(Privileged.level() != PrivilegeLevel.NONE)}")
-        appendLine("notifications: ${NotificationManagerCompat.from(context).areNotificationsEnabled()}")
-        appendLine("usage access: ${ForegroundApp.hasAccess(context)}")
-        appendLine("usage data: ${AppUsageStats.open(context).describe()}")
-
-        section("Saved tweaks")
-        TweakPrefs.saved(prefs).toSortedMap().map { (key, value) -> "$key = $value" }.ifEmpty { listOf("-") }.forEach(::appendLine)
-
-        section("Detected")
-        val disk = DataDisk.detect(root)
-        appendLine("data disk: ${disk?.let { "${it.name}, layers ${it.layers}" } ?: if (isRooted) "-" else "needs root"}")
-        appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
-
-        section("Crashes")
-        CrashLog.describe(CrashLog.open(context).list()).ifEmpty { listOf("-") }.forEach(::appendLine)
-
-        section("Service problems")
-        ServiceLog.open(context).list().ifEmpty { listOf("-") }.forEach(::appendLine)
-
-        section("Process exits")
-        CrashLog.processExits(context).ifEmpty { listOf("-") }.forEach(::appendLine)
-
-        section("Hidden settings")
-        val hidden = HiddenSettingsResolver(context)
-        appendLine("MIUI / HyperOS: ${hidden.isXiaomi}")
-        hidden.resolve().forEach {
-            appendLine("${it.setting.origin} ${it.access} ${it.setting.id} ${it.component.flattenToShortString()}")
+        val rom = DeviceFacts.detectRom(SystemProps::get)
+        section("CraftForge ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") {
+            appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
+            appendLine("soc: ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}, board ${Build.BOARD}, hardware ${Build.HARDWARE}")
+            appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), patch ${Build.VERSION.SECURITY_PATCH}")
+            appendLine("rom: ${rom?.let { "${it.name} ${it.version}" } ?: "-"}, build ${Build.DISPLAY}")
+            appendLine("kernel: ${System.getProperty("os.version")}")
+            val gl = runCatching { GlInfoReader.read() }.getOrNull()
+            appendLine("gpu: ${gl?.let { "${it.renderer} | ${it.vendor} | ${it.version}" } ?: "-"}")
         }
 
-        section("Refresh rate")
-        val rates = RefreshRates.get(context)
-        appendLine("supported ${RefreshRates.supported(context)}, rules ${rates.rules.value.apps.size}, enabled ${rates.rules.value.enabled}, changed ${rates.isChanged}")
-        appendLine(refreshRate())
+        section("Root") {
+            appendLine(if (isRooted) "granted" else "no root access")
+            RootTool.detect(context)?.let { tool ->
+                appendLine("tool: ${tool.name} ${tool.version} (${tool.code})")
+                tool.managers.forEach { appendLine("manager: ${it.name} ${it.version}") }
+            }
+            appendLine("shizuku: ${ShizukuAccess.state.value}, uid ${ShizukuAccess.uid ?: "-"}")
+            RootManager.suFailures.forEach(::appendLine)
+            // Без розблокованого завантажувача root на телефоні бути не може.
+            listOf("ro.boot.flash.locked", "ro.boot.vbmeta.device_state", "ro.boot.verifiedbootstate").forEach { name ->
+                appendLine("$name = ${SystemProps.get(name).ifBlank { shellOrOwn("getprop $name") }}")
+            }
+        }
 
-        section("Battery control")
-        appendLine("charge limit: ${BatteryHistoryService.chargeLimit(BatteryHistoryService.prefs(context))}, rejected ${BatteryHistoryService.limitRejected.value}, unrestored ${BatteryHistoryService.limitUnrestored.value}")
-        // Лише числа: за номерами видно формат, а назв застосунків тут немає.
-        appendLine("use by apps:" + if (isRooted || canUseShell()) "\n" + shellOrOwn("dumpsys batterystats --usage | grep -iE '^ *(uid |capacity)' | head -n 5") else " needs root or Shizuku")
+        section("Background") {
+            appendLine("service: ${if (TweaksService.isRunning) "running" else "stopped"}")
+            appendLine("battery history: ${if (BatteryHistoryService.isRunning) "running" else "stopped"}, enabled ${BatteryHistoryService.isEnabled(context)}, failure ${BatteryHistoryService.startFailure.value}")
+            appendLine("apply on boot: ${prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)}")
+            appendLine("limited by the system: ${BackgroundAccess(context).isLimited(Privileged.level() != PrivilegeLevel.NONE)}")
+            appendLine("notifications: ${NotificationManagerCompat.from(context).areNotificationsEnabled()}")
+            appendLine("usage access: ${ForegroundApp.hasAccess(context)}")
+            appendLine("usage data: ${AppUsageStats.open(context).describe()}")
+        }
 
-        section("Firmware")
-        appendLine(shellOrOwn("getprop | grep -E '^\\[ro\\.(modversion|build\\.(flavor|type)|product\\.first_api_level|[a-z0-9_]+\\.([a-z_]+\\.)?version)\\]' | head -n 60"))
+        section("Saved tweaks") {
+            TweakPrefs.saved(prefs).toSortedMap().map { (key, value) -> "$key = $value" }.ifEmpty { listOf("-") }.forEach(::appendLine)
+        }
+
+        section("Detected") {
+            val disk = DataDisk.detect(root)
+            appendLine("data disk: ${disk?.let { "${it.name}, layers ${it.layers}" } ?: if (isRooted) "-" else "needs root"}")
+            appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
+        }
+
+        section("Crashes") {
+            CrashLog.describe(CrashLog.open(context).list()).ifEmpty { listOf("-") }.forEach(::appendLine)
+        }
+
+        section("Service problems") {
+            ServiceLog.open(context).list().ifEmpty { listOf("-") }.forEach(::appendLine)
+        }
+
+        section("Process exits") {
+            CrashLog.processExits(context).ifEmpty { listOf("-") }.forEach(::appendLine)
+        }
+
+        section("Hidden settings") {
+            val hidden = HiddenSettingsResolver(context)
+            appendLine("MIUI / HyperOS: ${hidden.isXiaomi}")
+            hidden.resolve().forEach {
+                appendLine("${it.setting.origin} ${it.access} ${it.setting.id} ${it.component.flattenToShortString()}")
+            }
+        }
+
+        section("Refresh rate") {
+            val rates = RefreshRates.get(context)
+            appendLine("supported ${RefreshRates.supported(context)}, rules ${rates.rules.value.apps.size}, enabled ${rates.rules.value.enabled}, changed ${rates.isChanged}")
+            appendLine(refreshRate())
+        }
+
+        section("Battery control") {
+            appendLine("charge limit: ${BatteryHistoryService.chargeLimit(BatteryHistoryService.prefs(context))}, rejected ${BatteryHistoryService.limitRejected.value}, unrestored ${BatteryHistoryService.limitUnrestored.value}")
+            // Лише числа: за номерами видно формат, а назв застосунків тут немає.
+            appendLine("use by apps:" + if (isRooted || canUseShell()) "\n" + shellOrOwn("dumpsys batterystats --usage | grep -iE '^ *(uid |capacity)' | head -n 5") else " needs root or Shizuku")
+        }
+
+        section("Firmware") {
+            appendLine(shellOrOwn("getprop | grep -E '^\\[ro\\.(modversion|build\\.(flavor|type)|product\\.first_api_level|[a-z0-9_]+\\.([a-z_]+\\.)?version)\\]' | head -n 60"))
+        }
 
         if (!isRooted) {
-            section("Kernel nodes")
-            appendLine("read without root${if (canUseShell()) ", as shell and as the app" else ""}: some values are missing")
+            section("Kernel nodes") {
+                appendLine("read without root${if (canUseShell()) ", as shell and as the app" else ""}: some values are missing")
+            }
         }
         SECTIONS.forEach { (title, paths) ->
-            section(title)
-            appendLine(readNodes(paths))
+            section(title) {
+                appendLine(readNodes(paths))
+            }
         }
-        section("Block devices")
-        appendLine(blockDevices())
+        section("Block devices") {
+            appendLine(blockDevices())
+        }
     }
 
     /** `режим шлях = значення`. Час на вузол обмежено: читання деяких службових файлів може зависнути. */
@@ -180,9 +195,12 @@ class DiagnosticsReport internal constructor(private val root: String) {
 
     private fun String.removeRootPrefix() = if (root.isEmpty()) this else replace(root, "")
 
-    private fun StringBuilder.section(title: String) {
+    /** Звіт потрібен саме тоді, коли щось зламалося, тож помилка в одному розділі не забирає решти. */
+    private fun StringBuilder.section(title: String, content: StringBuilder.() -> Unit) {
         if (isNotEmpty()) appendLine()
         appendLine("== $title ==")
+        // Повідомлення помилки може містити чужі назви, тож лишаємо тільки її вид.
+        runCatching { content() }.onFailure { appendLine("failed: ${it.javaClass.simpleName}") }
     }
 
     companion object {
