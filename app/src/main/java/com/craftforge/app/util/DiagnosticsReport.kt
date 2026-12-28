@@ -66,6 +66,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         appendLine("limited by the system: ${BackgroundAccess(context).isLimited(Privileged.level() != PrivilegeLevel.NONE)}")
         appendLine("notifications: ${NotificationManagerCompat.from(context).areNotificationsEnabled()}")
         appendLine("usage access: ${ForegroundApp.hasAccess(context)}")
+        appendLine("usage data: ${AppUsageStats.open(context).describe()}")
 
         section("Saved tweaks")
         TweakPrefs.saved(prefs).toSortedMap().map { (key, value) -> "$key = $value" }.ifEmpty { listOf("-") }.forEach(::appendLine)

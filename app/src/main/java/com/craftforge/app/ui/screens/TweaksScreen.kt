@@ -40,7 +40,7 @@ enum class TweaksRoute(val needsRoot: Boolean = true, val isSystem: Boolean = fa
     MAIN(needsRoot = false), PROFILES, RECOMMENDED, AUTO, CPU_CONFIG, TASKS_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
     MEASURE(needsRoot = false),
     SYSTEM(needsRoot = false, isSystem = true), ACCESS(isSystem = true), HIDDEN(needsRoot = false, isSystem = true),
-    HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true), BATTERY(needsRoot = false, isSystem = true),
+    HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true), APP_USAGE(needsRoot = false, isSystem = true), BATTERY(needsRoot = false, isSystem = true),
     APP_POWER(needsRoot = false, isSystem = true), REFRESH_RATE(needsRoot = false, isSystem = true), BOOT_LOG(needsRoot = false, isSystem = true)
 }
 
@@ -83,7 +83,8 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.BATTERY -> BatteryHistoryScreen(onBack)
             TweaksRoute.ACCESS -> AccessScreen(isRooted, onRetry = { rootState = null; retries++ }, onBack)
             TweaksRoute.RECOMMENDED -> RecommendationsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
-            TweaksRoute.APP_POWER -> AppPowerScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
+            TweaksRoute.APP_USAGE -> AppUsageScreen(onBack)
+            TweaksRoute.APP_POWER -> AppPowerScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onUsage = { onNavigate(TweaksRoute.APP_USAGE) }, onBack)
             TweaksRoute.REFRESH_RATE -> RefreshRateScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.BOOT_LOG -> BootLogScreen(onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.APPS -> SystemAppsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)

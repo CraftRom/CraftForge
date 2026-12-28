@@ -49,16 +49,17 @@
 
 | Access | What you can do |
 | --- | --- |
-| Standard Android access | Inspect hardware and live readings, record battery history, compare performance, customize the interface and open public [hidden settings](docs/HIDDEN_SETTINGS.md). |
+| Standard Android access | Inspect hardware and live readings, record battery history, compare performance, see app screen time and traffic, customize the interface and open public [hidden settings](docs/HIDDEN_SETTINGS.md). |
 | [Shizuku](https://shizuku.rikka.app/) or root | Manage preinstalled apps, inspect app battery use, adjust background restrictions and per-app refresh rates, and change supported HyperOS flags. |
 | Root | Tune CPU, GPU, memory, storage, task groups and networking. Apply kernel profiles, set a supported charge limit and read the kernel log. |
 
-Availability varies by device, firmware and permissions. The app includes a Shizuku connection guide. Automatic rules for the foreground app also need Android usage access.
+Availability varies by device, firmware and permissions. The app includes a Shizuku connection guide. Automatic rules for the foreground app and **App activity** also need Android usage access.
 
 ## Explore your device
 
 - **Hardware** — Check CPU instructions, GPU driver limits, memory, storage, display modes, Camera2 capabilities and battery counters. Camera details come from metadata without opening the camera. An ≈ marks estimated RAM.
 - **Battery History** — Record up to seven days of charge levels locally and compare screen-on and screen-off drain by profile.
+- **App activity** — See screen time, background traffic, size and the approximate battery drain of each app without root. The data is read on demand and never stored.
 - **Before and After** — Run a 15-second comparison of CPU, memory, storage and wake-up latency. CraftForge flags changes within the measurement error.
 - **System** — Find available Android and Xiaomi settings, review permissions, investigate restarts and restore supported system apps removed for the current user.
 

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.provider.Settings
+import android.util.LruCache
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
@@ -276,7 +278,9 @@ internal suspend fun grantUsageAccess(app: Context): Boolean = withContext(Dispa
 }
 
 internal fun openUsageAccess(context: Context) {
-    runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+    // Одразу сторінка CraftForge, а де її немає — загальний список.
+    runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, "package:${context.packageName}".toUri())) }
+        .recoverCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         .onFailure { Toast.makeText(context.applicationContext, R.string.common_unavailable, Toast.LENGTH_LONG).show() }
 }
 
@@ -337,11 +341,18 @@ internal fun AppPicker(excluded: Set<String>, onDismiss: () -> Unit, onPick: (St
     )
 }
 
+/** Довгі списки прокручують туди й назад: малювати ті самі значки щоразу заново дорого. */
+private val icons = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+}
+
 @Composable
 internal fun AppIcon(packageName: String) {
     val packages = LocalContext.current.packageManager
-    val icon by produceState<Bitmap?>(null, packageName) {
-        value = withContext(Dispatchers.IO) { runCatching { packages.getApplicationIcon(packageName).toBitmap(96, 96) }.getOrNull() }
+    val icon by produceState(icons[packageName], packageName) {
+        value = icons[packageName] ?: withContext(Dispatchers.IO) {
+            runCatching { packages.getApplicationIcon(packageName).toBitmap(96, 96) }.getOrNull()?.also { icons.put(packageName, it) }
+        }
     }
     Box(Modifier.size(36.dp)) { icon?.let { Image(it.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize()) } }
 }

@@ -308,12 +308,12 @@ class BatteryHistory internal constructor(private val file: File, private val cl
             )
         }
 
-        private fun fullMah(samples: List<BatterySample>): Double? =
+        internal fun fullMah(samples: List<BatterySample>): Double? =
             samples.filter { it.percent >= 20 }.mapNotNull { sample -> sample.chargeMah?.takeIf { it > 0 }?.let { it * 100.0 / sample.percent } }
                 .sorted().let { it.getOrNull(it.size / 2) }
 
         /** Витрачені відсотки та крок виміру: 1 мА·год за лічильником або цілий відсоток. */
-        private fun spent(from: BatterySample, to: BatterySample, fullMah: Double?): Pair<Double, Double> =
+        internal fun spent(from: BatterySample, to: BatterySample, fullMah: Double?): Pair<Double, Double> =
             if (fullMah != null && from.chargeMah != null && to.chargeMah != null) (from.chargeMah - to.chargeMah) * 100 / fullMah to 100 / fullMah
             else (from.percent - to.percent).toDouble() to 1.0
 

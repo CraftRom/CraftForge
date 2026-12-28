@@ -1,5 +1,7 @@
 package com.craftforge.app.ui.navigation
 
+import android.app.AppOpsManager
+import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -165,9 +168,17 @@ class NavigationTest {
 
     @Test
     fun `battery use by apps leads to Shizuku without access`() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.getSystemService(AppOpsManager::class.java))
+            .setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName, AppOpsManager.MODE_DEFAULT)
         open("Батарея, приховані налаштування, застосунки, root і Shizuku")
         open("Витрата батареї програмами")
         assertEquals(TweaksRoute.APP_POWER.path, route)
+        compose.onNodeWithText("Активність застосунків").performClick()
+        compose.waitForIdle()
+        assertEquals(TweaksRoute.APP_USAGE.path, route)
+        compose.onNodeWithText("Потрібен доступ до статистики").assertExists()
+        tapBack()
         compose.onNode(hasText("Витрату батареї за застосунками", substring = true)).performClick()
         assertEquals(TweaksRoute.ACCESS.path, route)
     }
