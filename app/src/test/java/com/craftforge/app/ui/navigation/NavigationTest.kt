@@ -88,7 +88,7 @@ class NavigationTest {
             "Root-доступ" to TweaksRoute.ACCESS.path,
             "Рекомендовані налаштування" to TweaksRoute.RECOMMENDED.path,
             "Системні твіки" to TweaksRoute.MAIN.path,
-            "Приховані налаштування, застосунки, root і Shizuku" to TweaksRoute.SYSTEM.path,
+            "Батарея, приховані налаштування, застосунки, root і Shizuku" to TweaksRoute.SYSTEM.path,
             "Пошук" to SEARCH_ROUTE,
             "Резервна копія" to BACKUP_ROUTE,
             "Оформлення" to APPEARANCE_ROUTE,
@@ -106,7 +106,7 @@ class NavigationTest {
 
     @Test
     fun `screens inside a section return to its menu`() {
-        open("Приховані налаштування, застосунки, root і Shizuku")
+        open("Батарея, приховані налаштування, застосунки, root і Shizuku")
         open("Без root")
         assertEquals(TweaksRoute.HIDDEN.path, route)
         tapBack()
@@ -142,7 +142,7 @@ class NavigationTest {
 
     @Test
     fun `refresh rate and kernel log open without root`() {
-        open("Приховані налаштування, застосунки, root і Shizuku")
+        open("Батарея, приховані налаштування, застосунки, root і Shizuku")
         open("Частота екрана для застосунків")
         assertEquals(TweaksRoute.REFRESH_RATE.path, route)
         tapBack()
@@ -152,8 +152,20 @@ class NavigationTest {
     }
 
     @Test
+    fun `battery history opens from the system section`() {
+        open("Системні твіки")
+        compose.onNodeWithText("Історія батареї").assertDoesNotExist()
+        tapBack()
+        open("Батарея, приховані налаштування, застосунки, root і Shizuku")
+        open("Історія батареї")
+        assertEquals(TweaksRoute.BATTERY.path, route)
+        tapBack()
+        assertEquals(TweaksRoute.SYSTEM.path, route)
+    }
+
+    @Test
     fun `battery use by apps leads to Shizuku without access`() {
-        open("Приховані налаштування, застосунки, root і Shizuku")
+        open("Батарея, приховані налаштування, застосунки, root і Shizuku")
         open("Витрата батареї програмами")
         assertEquals(TweaksRoute.APP_POWER.path, route)
         compose.onNode(hasText("Витрату батареї за застосунками", substring = true)).performClick()

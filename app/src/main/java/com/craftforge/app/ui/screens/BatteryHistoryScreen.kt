@@ -7,11 +7,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -59,8 +66,8 @@ import com.craftforge.app.util.ChargeLimiter
 import com.craftforge.app.util.Comparison
 import com.craftforge.app.util.Coverage
 import com.craftforge.app.util.CurrentState
-import com.craftforge.app.util.DrainDifference
 import com.craftforge.app.util.Drain
+import com.craftforge.app.util.DrainDifference
 import com.craftforge.app.util.Night
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.widget.Refresh
@@ -72,6 +79,10 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 private const val REFRESH_MS = 60_000L
+private const val MIN_SHOWN_MS = 60_000L
+
+/** Кілька хвилин на витрату за годину не впливають, тож пояснювати їх нічого. */
+private const val MIN_PENDING_MS = 10 * 60_000L
 internal const val START_TIMEOUT_MS = 10_000L
 private val CHARGE_LEVELS = listOf(70, 80, 85, 90, 95, 100)
 private val LIMIT_LEVELS = listOf(60, 70, 75, 80, 85, 90)
@@ -237,15 +248,9 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
             SettingsRow(stringResource(R.string.battery_empty), stringResource(R.string.battery_empty_text), styles = styles)
         }
     }
-    StyledBlockCard(title = stringResource(R.string.battery_level), styles = styles) {
-        BatteryChart(period.samples, period.from, period.to, styles)
-        period.current?.let {
-            SettingsDivider(styles)
-            CurrentStateRow(it, styles)
-        }
-        SettingsDivider(styles)
-        SettingsRow(stringResource(R.string.battery_coverage), coverageText(period.coverage), styles = styles)
-    }
+    period.current?.let { CurrentStateCard(it, styles) }
+    StyledBlockCard(title = stringResource(R.string.battery_level), styles = styles) { BatteryChart(period.samples, period.from, period.to, styles) }
+    CoverageCard(period.coverage, styles)
     if (period.nights.isNotEmpty()) NightsCard(period.nights, styles)
     if (period.drain.isEmpty()) return
     val context = LocalContext.current
@@ -267,13 +272,50 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
     if (period.drain.size > 1) ComparisonCard(BatteryHistory.compare(period.drain), styles)
 }
 
+/** Частки проміжку однією смугою, а під нею — ті самі частки словами: колір не має бути єдиною підказкою. */
 @Composable
-private fun coverageText(coverage: Coverage): String = listOfNotNull(
-    stringResource(R.string.battery_coverage_recorded, duration(coverage.recordedMs)),
-    if (coverage.chargingMs > 0) stringResource(R.string.battery_coverage_charging, duration(coverage.chargingMs)) else null,
-    if (coverage.missingMs >= 60_000) stringResource(R.string.battery_coverage_missing, duration(coverage.missingMs)) else null,
-    if (coverage.breaks > 0) stringResource(R.string.battery_coverage_breaks, coverage.breaks, duration(coverage.longestBreakMs)) else null
-).joinToString("\n")
+private fun CoverageCard(coverage: Coverage, styles: InfoCardStyles) = StyledBlockCard(title = stringResource(R.string.battery_coverage), styles = styles) {
+    val parts = listOf(
+        Triple(R.string.battery_on_battery, coverage.recordedMs - coverage.chargingMs, styles.accentColor),
+        Triple(R.string.battery_charging, coverage.chargingMs, MaterialTheme.colorScheme.tertiary),
+        Triple(R.string.battery_coverage_missing, coverage.missingMs, styles.mutedTextColor.copy(alpha = 0.4f))
+    ).filter { it.second >= MIN_SHOWN_MS }
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.battery_coverage_recorded, coverage.percentText()), style = MaterialTheme.typography.titleMedium, color = styles.titleTextColor)
+        if (parts.isNotEmpty()) Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(4.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            val total = parts.sumOf { it.second }.toFloat()
+            // Кілька хвилин із доби інакше були б тонші за піксель.
+            parts.forEach { (_, timeMs, color) -> Box(Modifier.weight((timeMs / total).coerceAtLeast(0.01f)).fillMaxHeight().background(color)) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            parts.forEach { (label, timeMs, color) ->
+                Row(
+                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(Modifier.size(8.dp).background(color, CircleShape))
+                    Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = styles.mutedTextColor)
+                    Text(duration(timeMs), style = MaterialTheme.typography.bodyMedium, color = styles.titleTextColor)
+                }
+            }
+        }
+        if (coverage.breaks > 0) Text(
+            stringResource(R.string.battery_coverage_breaks, coverage.breaks, duration(coverage.longestBreakMs)),
+            style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor
+        )
+    }
+}
+
+/** Округлюємо вниз: «100%» поруч із проміжком без даних суперечило б саме собі. */
+internal fun Coverage.percentText(): String {
+    val total = recordedMs + missingMs
+    val percent = when {
+        total <= 0 -> 0
+        missingMs < MIN_SHOWN_MS -> 100
+        else -> (recordedMs * 100 / total).toInt()
+    }
+    return if (percent == 0 && recordedMs >= MIN_SHOWN_MS) "<1%" else "$percent%"
+}
 
 @Composable
 private fun NightsCard(nights: List<Night>, styles: InfoCardStyles) {
@@ -334,14 +376,25 @@ private fun differenceText(difference: DrainDifference?): String {
 
 /** Поточний проміжок показуємо окремо: у витраті він здавався б часом, коли заряд не зменшувався. */
 @Composable
-private fun CurrentStateRow(state: CurrentState, styles: InfoCardStyles) {
-    val text = listOf(
-        stringResource(if (state.isCharging) R.string.battery_charging else R.string.battery_on_battery),
-        stringResource(if (state.isScreenOn) R.string.battery_drain_on else R.string.battery_drain_off),
-        duration(state.timeMs)
-    ).joinToString(" · ")
-    val pending = if (state.isCharging || state.pendingMs < 60_000) "" else "\n" + stringResource(R.string.battery_now_pending, duration(state.pendingMs))
-    SettingsRow(stringResource(R.string.battery_now), text + pending, styles = styles)
+private fun CurrentStateCard(state: CurrentState, styles: InfoCardStyles) = StyledBlockCard(title = stringResource(R.string.battery_now), styles = styles) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Великий шрифт переносить показник у новий рядок, а не ламає слово.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            StateValue(R.string.battery_now_power, stringResource(if (state.isCharging) R.string.battery_charging else R.string.battery_on_battery), styles)
+            StateValue(R.string.battery_now_screen, stringResource(if (state.isScreenOn) R.string.battery_now_on else R.string.battery_now_off), styles)
+            StateValue(R.string.battery_now_time, duration(state.timeMs), styles)
+        }
+        if (!state.isCharging && state.pendingMs >= MIN_PENDING_MS) Text(
+            stringResource(R.string.battery_now_pending, duration(state.pendingMs)),
+            style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor
+        )
+    }
+}
+
+@Composable
+private fun StateValue(@StringRes label: Int, value: String, styles: InfoCardStyles) = Column(Modifier.semantics(mergeDescendants = true) {}) {
+    Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
+    Text(value, style = MaterialTheme.typography.titleSmall, color = styles.titleTextColor)
 }
 
 @Composable

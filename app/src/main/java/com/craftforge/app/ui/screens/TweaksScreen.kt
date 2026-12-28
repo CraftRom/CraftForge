@@ -38,9 +38,9 @@ import kotlinx.coroutines.withContext
 /** @param isSystem екран належить розділу «Система», а не «Твіки». */
 enum class TweaksRoute(val needsRoot: Boolean = true, val isSystem: Boolean = false) {
     MAIN(needsRoot = false), PROFILES, RECOMMENDED, AUTO, CPU_CONFIG, TASKS_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
-    MEASURE(needsRoot = false), BATTERY(needsRoot = false),
+    MEASURE(needsRoot = false),
     SYSTEM(needsRoot = false, isSystem = true), ACCESS(isSystem = true), HIDDEN(needsRoot = false, isSystem = true),
-    HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true),
+    HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true), BATTERY(needsRoot = false, isSystem = true),
     APP_POWER(needsRoot = false, isSystem = true), REFRESH_RATE(needsRoot = false, isSystem = true), BOOT_LOG(needsRoot = false, isSystem = true)
 }
 
@@ -281,13 +281,6 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                         icon = AppIcons.Measure,
                         styles = styles
                     ) { onNavigate(TweaksRoute.MEASURE) }
-                    SettingsDivider(styles)
-                    SettingsNavigationRow(
-                        title = stringResource(R.string.battery_history),
-                        subtitle = stringResource(R.string.battery_history_subtitle),
-                        icon = AppIcons.BatteryHistory,
-                        styles = styles
-                    ) { onNavigate(TweaksRoute.BATTERY) }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
             }

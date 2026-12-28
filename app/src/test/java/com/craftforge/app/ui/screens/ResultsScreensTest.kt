@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +16,7 @@ import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.BatteryHistory
 import com.craftforge.app.util.BatterySample
+import com.craftforge.app.util.Coverage
 import com.craftforge.app.util.Measurement
 import com.craftforge.app.util.Metric
 import com.craftforge.app.util.Night
@@ -71,7 +73,9 @@ class ResultsScreensTest {
         val samples = listOf(BatterySample(0, 90, false, false, TweakProfiles.STOCK), BatterySample(hour, 88, false, false, TweakProfiles.STOCK))
         val period = BatteryHistory.period(samples, 6 * hour - BatteryHistory.DAY_MS, 6 * hour, isRecording = true)
         compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(period) } } }
-        compose.onNodeWithText("Без екрана · 6 год 0 хв", substring = true).assertExists()
+        compose.onNode(hasText("Живлення") and hasText("Від батареї")).assertExists()
+        compose.onNode(hasText("Екран") and hasText("Вимкнено")).assertExists()
+        compose.onNode(hasText("Без змін") and hasText("6 год 0 хв")).assertExists()
         compose.onNodeWithText("Останні 5 год 0 хв", substring = true).assertExists()
         compose.onNodeWithText("за годину, протягом 1 год 0 хв", substring = true).assertExists()
     }
@@ -83,8 +87,10 @@ class ResultsScreensTest {
         val samples = listOf(sample(0, 95, TweakProfiles.STOCK), sample(5, 75, "economy"), sample(10, 65, "economy"), sample(14, 60, "economy", start = true))
         var period by mutableStateOf(BatteryHistory.period(samples, 14 * hour - BatteryHistory.DAY_MS, 14 * hour, isRecording = false))
         compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(period) } } }
-        compose.onNodeWithText("Записано: 10 год 0 хв", substring = true).assertExists()
-        compose.onNodeWithText("Без даних: 14 год 0 хв", substring = true).assertExists()
+        compose.onNodeWithText("Записано 41% часу").assertExists()
+        compose.onNode(hasText("Від батареї") and hasText("10 год 0 хв")).assertExists()
+        compose.onNode(hasText("Без даних") and hasText("14 год 0 хв")).assertExists()
+        compose.onNode(hasText("Заряджання") and hasText("0 хв")).assertDoesNotExist()
         compose.onNodeWithText("Перерв у записі: 1, найдовша 4 год 0 хв", substring = true).assertExists()
         compose.onNodeWithText("З екраном: замало даних для порівняння\nБез екрана: на 2,0% за годину менше").assertExists()
 
@@ -93,6 +99,27 @@ class ResultsScreensTest {
         compose.waitForIdle()
         compose.onNodeWithText("за годину менше", substring = true).assertDoesNotExist()
         compose.onNodeWithText("щонайменше 2 години без заряджання", substring = true).assertExists()
+    }
+
+    @Test
+    fun `a few pending minutes are not explained`() {
+        val minute = 60_000L
+        val samples = listOf(BatterySample(0, 90, false, true, TweakProfiles.STOCK), BatterySample(60 * minute, 88, false, true, TweakProfiles.STOCK))
+        val period = BatteryHistory.period(samples, 0, 62 * minute, isRecording = true)
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(period) } } }
+        compose.onNode(hasText("Екран") and hasText("Увімкнено")).assertExists()
+        compose.onNodeWithText("увійдуть у витрату", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Записано 100% часу").assertExists()
+    }
+
+    @Test
+    fun `coverage never rounds a gap away`() {
+        fun percent(recordedMinutes: Long, missingMinutes: Long) = Coverage(recordedMinutes * 60_000, 0, missingMinutes * 60_000, 0, 0).percentText()
+        assertEquals("99%", percent(1_436, 4))
+        assertEquals("100%", percent(1_440, 0))
+        assertEquals("<1%", percent(5, 10_000))
+        assertEquals("0%", percent(0, 1_440))
+        assertEquals("0%", percent(0, 0))
     }
 
     @Test
