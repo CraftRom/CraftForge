@@ -67,7 +67,7 @@ class AppUsageStats internal constructor(
         val byGroup = mutableMapOf<Any, Traffic>()
         bytes?.forEach { (uid, amount) ->
             if (uid < 0 || uid / SystemApps.USER_RANGE != user) return@forEach
-            val names = if (uid < Process.FIRST_APPLICATION_UID) emptyList() else packages.getPackagesForUid(uid)?.toList() ?: return@forEach
+            val names = if (uid < Process.FIRST_APPLICATION_UID) emptyList() else packages.getPackagesForUid(uid)?.toList()?.ifEmpty { null } ?: return@forEach
             val group = groupOf(uid)
             groups[group] = (groups[group].orEmpty() + names).distinct()
             val known = byGroup[group] ?: NO_TRAFFIC
