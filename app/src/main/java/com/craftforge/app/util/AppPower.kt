@@ -29,26 +29,28 @@ class AppPowerStats internal constructor(private val app: Context, private val e
     fun list(): List<AppPower>? {
         val usage = USAGE_COMMANDS.firstNotNullOfOrNull { command -> parse(exec("$command | grep -iE '^ *(uid |capacity)'").out).takeIf { it.byUid.isNotEmpty() } }
         val restricted = restricted() ?: return null
-        val safe = SystemApps(app)
         val total = usage?.total ?: 0.0
         fun share(mah: Double) = if (total > 0) mah / total else null
 
         val (system, apps) = usage?.byUid.orEmpty().entries.partition { it.key < Process.FIRST_APPLICATION_UID }
-        val own = apps.filter { it.key / SystemApps.USER_RANGE == user }.mapNotNull { (uid, mah) ->
-            val names = packages.getPackagesForUid(uid)?.sorted()?.sortedBy { packages.getLaunchIntentForPackage(it) == null }
+        val found = apps.filter { it.key / SystemApps.USER_RANGE == user }.mapNotNull { (uid, mah) ->
+            val names = packages.getPackagesForUid(uid)?.sorted().orEmpty()
             // Витрату видаленого застосунку система ще пам'ятає, але назвати його вже не може.
-            if (names.isNullOrEmpty()) null else describe(names, mah, share(mah), restricted, safe)
+            if (names.isEmpty()) null else (if (names.size > 1) names.sortedBy { packages.getLaunchIntentForPackage(it) == null } else names) to mah
         }
+        // Один раз на весь список: що зараз потрібне телефону, з'ясовує десяток запитів до системи.
+        val needed = SystemApps(app).protectedAmong(found.flatMap { it.first } + restricted)
+        val own = found.map { (names, mah) -> describe(names, mah, share(mah), restricted, needed) }
         val listed = own.flatMap { it.packages }.toSet()
-        val others = restricted.filter { it !in listed && label(it) != null }.map { describe(listOf(it), null, null, restricted, safe) }
+        val others = restricted.filter { it !in listed && label(it) != null }.map { describe(listOf(it), null, null, restricted, needed) }
         val systemMah = system.sumOf { it.value }
         val android = if (systemMah > 0) listOf(AppPower(null, emptyList(), systemMah, share(systemMah), isRestricted = false, isProtected = true)) else emptyList()
         return (own + others.sortedBy { it.name } + android).sortedByDescending { it.mah ?: -1.0 }
     }
 
-    private fun describe(names: List<String>, mah: Double?, share: Double?, restricted: Set<String>, safe: SystemApps) = AppPower(
+    private fun describe(names: List<String>, mah: Double?, share: Double?, restricted: Set<String>, needed: Set<String>) = AppPower(
         name = label(names.first()) ?: names.first(), packages = names, mah = mah, share = share,
-        isRestricted = names.any(restricted::contains), isProtected = safe.protectedAmong(names).isNotEmpty()
+        isRestricted = names.any(restricted::contains), isProtected = names.any(needed::contains)
     )
 
     private fun label(name: String): String? = runCatching { packages.getApplicationInfo(name, 0).loadLabel(packages).toString() }.getOrNull()
