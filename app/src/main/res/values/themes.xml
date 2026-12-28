@@ -3,5 +3,17 @@
     <!-- Фон вікна до першого кадру Compose; збігається з AppColors.BackgroundLight. -->
     <style name="Theme.CraftForge" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/brand</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="android:windowSplashScreenAnimationDuration">500</item>
+    </style>
+
+    <!-- Заставку малює система ще до запуску застосунку, тож вибраний у ньому фон вона дізнається лише з теми. -->
+    <style name="Theme.CraftForge.BlackSplash">
+        <item name="android:windowSplashScreenBackground">@color/splash_black</item>
+    </style>
+    <style name="Theme.CraftForge.WallpaperSplash">
+        <item name="android:windowSplashScreenBackground">@color/splash_wallpaper</item>
     </style>
 </resources>
