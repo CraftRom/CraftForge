@@ -36,13 +36,18 @@ internal fun SystemMenu(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
                     onNavigate(TweaksRoute.HIDDEN_ROOT)
                 }
             }
-            StyledBlockCard(title = stringResource(R.string.system_apps), styles = styles) {
-                SettingsNavigationRow(stringResource(R.string.apps_title), stringResource(R.string.apps_subtitle), styles, AppIcons.Apps) {
-                    onNavigate(TweaksRoute.APPS)
+            StyledBlockCard(title = stringResource(R.string.system_battery), styles = styles) {
+                SettingsNavigationRow(stringResource(R.string.battery_history), stringResource(R.string.battery_history_subtitle), styles, AppIcons.BatteryHistory) {
+                    onNavigate(TweaksRoute.BATTERY)
                 }
                 SettingsDivider(styles)
                 SettingsNavigationRow(stringResource(R.string.power_title), stringResource(R.string.power_subtitle), styles, AppIcons.Battery) {
                     onNavigate(TweaksRoute.APP_POWER)
+                }
+            }
+            StyledBlockCard(title = stringResource(R.string.system_apps), styles = styles) {
+                SettingsNavigationRow(stringResource(R.string.apps_title), stringResource(R.string.apps_subtitle), styles, AppIcons.Apps) {
+                    onNavigate(TweaksRoute.APPS)
                 }
                 SettingsDivider(styles)
                 SettingsNavigationRow(stringResource(R.string.rate_title), stringResource(R.string.rate_subtitle), styles, AppIcons.RefreshRate) {
