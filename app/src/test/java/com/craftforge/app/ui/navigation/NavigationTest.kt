@@ -168,19 +168,25 @@ class NavigationTest {
 
     @Test
     fun `battery use by apps leads to Shizuku without access`() {
+        open("Батарея, приховані налаштування, застосунки, root і Shizuku")
+        open("Витрата батареї програмами")
+        assertEquals(TweaksRoute.APP_POWER.path, route)
+        compose.onNodeWithText("Активність застосунків").assertDoesNotExist()
+        compose.onNode(hasText("Витрату батареї за застосунками", substring = true)).performClick()
+        assertEquals(TweaksRoute.ACCESS.path, route)
+    }
+
+    @Test
+    fun `app activity opens from the apps section and asks for access`() {
         val app = RuntimeEnvironment.getApplication()
         shadowOf(app.getSystemService(AppOpsManager::class.java))
             .setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName, AppOpsManager.MODE_DEFAULT)
         open("Батарея, приховані налаштування, застосунки, root і Shizuku")
-        open("Витрата батареї програмами")
-        assertEquals(TweaksRoute.APP_POWER.path, route)
-        compose.onNodeWithText("Активність застосунків").performClick()
-        compose.waitForIdle()
+        open("Активність застосунків")
         assertEquals(TweaksRoute.APP_USAGE.path, route)
         compose.onNodeWithText("Потрібен доступ до статистики").assertExists()
         tapBack()
-        compose.onNode(hasText("Витрату батареї за застосунками", substring = true)).performClick()
-        assertEquals(TweaksRoute.ACCESS.path, route)
+        assertEquals(TweaksRoute.SYSTEM.path, route)
     }
 
     @Test

@@ -45,7 +45,6 @@ import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
-import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
@@ -63,7 +62,7 @@ private sealed interface PowerState {
 }
 
 @Composable
-fun AppPowerScreen(isRooted: Boolean, onAccess: () -> Unit, onUsage: () -> Unit, onBack: () -> Unit) {
+fun AppPowerScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext
     val resources = LocalResources.current
     val styles = infoCardStyles()
@@ -83,8 +82,6 @@ fun AppPowerScreen(isRooted: Boolean, onAccess: () -> Unit, onUsage: () -> Unit,
         if (!hasAccess) {
             StyledBlockCard(title = "", styles = styles) {
                 SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.power_needs_shizuku), styles, AppIcons.Shizuku, onClick = onAccess)
-                SettingsDivider(styles)
-                SettingsNavigationRow(stringResource(R.string.usage_title), stringResource(R.string.usage_subtitle), styles, AppIcons.Measure, onClick = onUsage)
             }
             return@ConfigScreenLayout
         }
