@@ -1,0 +1,76 @@
+package com.craftforge.app.ui.intro
+
+import android.Manifest
+import android.content.Intent
+import android.os.Looper
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.test.core.app.ActivityScenario
+import com.craftforge.app.MainActivity
+import com.craftforge.app.util.RootManager
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class LaunchTest {
+
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val app = RuntimeEnvironment.getApplication()
+    private val icon = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    private val shade = Intent(app, MainActivity::class.java)
+
+    @Before
+    fun setUp() {
+        RootManager.resetForTests(emptyList())
+        compose.mainClock.autoAdvance = false
+    }
+
+    @After
+    fun tearDown() = RootManager.resetForTests(emptyList())
+
+    private fun scenes(): Int {
+        compose.mainClock.advanceTimeByFrame()
+        return compose.onAllNodesWithTag(INTRO_TAG).fetchSemanticsNodes().size
+    }
+
+    @Test
+    fun `every launch from the icon has the whole scene`() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        repeat(2) { launch -> ActivityScenario.launch<MainActivity>(icon).use { assertEquals("$launch", 1, scenes()) } }
+    }
+
+    @Test
+    fun `a rotation does not repeat the scene`() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        ActivityScenario.launch<MainActivity>(icon).use {
+            assertEquals(1, scenes())
+            it.recreate()
+            assertEquals(0, scenes())
+        }
+    }
+
+    @Test
+    fun `notifications and widgets open the app without the scene`() {
+        for (intent in listOf(shade, MainActivity.batteryHistoryIntent(app))) {
+            ActivityScenario.launch<MainActivity>(intent).use { assertEquals(0, scenes()) }
+        }
+    }
+
+    @Test
+    fun `return from recents is a launch too`() {
+        assertNotNull(Launch().intro(Intent(shade).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
+        assertNull(Launch().intro(shade))
+    }}

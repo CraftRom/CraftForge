@@ -27,10 +27,8 @@ import com.craftforge.app.R
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.theme.logoBounds
 import kotlin.math.abs
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,9 +45,6 @@ class IntroTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @After
-    fun tearDown() = IntroState.resetForTests()
 
     @Test
     fun `the scene starts and ends with the still logo`() {
@@ -136,12 +131,6 @@ class IntroTest {
         compose.onNodeWithTag(INTRO_TAG).performTouchInput { click() }
         compose.mainClock.advanceTimeBy(600)
         assertTrue(state.isOver)
-    }
-
-    @Test
-    fun `the scene is shown once in a process`() {
-        assertNotNull(IntroState.firstInProcess())
-        assertNull(IntroState.firstInProcess())
     }
 
     @Test
