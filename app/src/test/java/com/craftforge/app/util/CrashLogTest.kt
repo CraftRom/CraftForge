@@ -49,6 +49,14 @@ class CrashLogTest {
     }
 
     @Test
+    fun `the exact reason of an exit is named and the rest of the text is left out`() {
+        val exit = "ApplicationExitInfo(timestamp=1/1/26, 1:00 AM pid=1 reason=13 (OTHER KILLS BY SYSTEM) subreason=%s status=0 description=other.app state=empty)"
+        assertEquals(" (remove task)", CrashLog.detail(exit.format("22 (REMOVE TASK)")))
+        assertEquals("", CrashLog.detail(exit.format("0 (UNKNOWN)")))
+        assertEquals("", CrashLog.detail("another format"))
+    }
+
+    @Test
     fun `memory that was not measured is not shown as zero`() {
         assertEquals(", pss 2 MB", CrashLog.memory(2_048, 4_096))
         assertEquals(", rss 4 MB", CrashLog.memory(0, 4_096))

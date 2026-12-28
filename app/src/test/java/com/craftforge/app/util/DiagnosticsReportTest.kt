@@ -8,6 +8,7 @@ import com.craftforge.app.shell.ShizukuAccess
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -84,6 +85,34 @@ class DiagnosticsReportTest {
         node("sys/block/sda/queue/scheduler", "none\n")
         assertTrue("data disk: needs root" in DiagnosticsReport(root.path).build(app))
         assertFalse("Private name" in report)
+    }
+
+    @Test
+    fun `empty and closed places are named instead of looking absent`() {
+        RootManager.resetForTests(listOf("/nonexistent/su"))
+        val report = DiagnosticsReport(root.path).build(app)
+        assertTrue(report, "== Saved tweaks ==\n-\n" in report)
+        assertTrue(report, "== Crashes ==\n-\n" in report)
+        assertTrue(report, "use by apps: needs root or Shizuku" in report)
+        assertTrue(report, "/sys/block: nothing to list" in report)
+        assertFalse(report, "sectors=" in report)
+    }
+
+    @Test
+    fun `a folder that cannot be listed is told from an absent one`() {
+        RootManager.resetForTests(listOf("/nonexistent/su"))
+        node("sys/class/power_supply/battery/type", "Battery\n")
+        val folder = File(root, "sys/class/power_supply")
+        folder.setReadable(false, false)
+        // Для root заборон немає, тож відтворити це може лише звичайний користувач.
+        assumeTrue(folder.list() == null)
+        try {
+            val report = DiagnosticsReport(root.path).build(app)
+            assertTrue(report, "- /sys/class/power_supply/*/type: not listed" in report)
+            assertFalse(report, "/sys/class/thermal/thermal_zone*" in report)
+        } finally {
+            folder.setReadable(true, false)
+        }
     }
 
     @Test

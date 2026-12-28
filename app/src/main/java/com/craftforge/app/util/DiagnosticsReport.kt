@@ -68,7 +68,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         appendLine("usage access: ${ForegroundApp.hasAccess(context)}")
 
         section("Saved tweaks")
-        TweakPrefs.saved(prefs).toSortedMap().forEach { (key, value) -> appendLine("$key = $value") }
+        TweakPrefs.saved(prefs).toSortedMap().map { (key, value) -> "$key = $value" }.ifEmpty { listOf("-") }.forEach(::appendLine)
 
         section("Detected")
         val disk = DataDisk.detect(root)
@@ -76,7 +76,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
 
         section("Crashes")
-        CrashLog.describe(CrashLog.open(context).list()).forEach(::appendLine)
+        CrashLog.describe(CrashLog.open(context).list()).ifEmpty { listOf("-") }.forEach(::appendLine)
 
         section("Service problems")
         ServiceLog.open(context).list().ifEmpty { listOf("-") }.forEach(::appendLine)
@@ -99,7 +99,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         section("Battery control")
         appendLine("charge limit: ${BatteryHistoryService.chargeLimit(BatteryHistoryService.prefs(context))}, rejected ${BatteryHistoryService.limitRejected.value}, unrestored ${BatteryHistoryService.limitUnrestored.value}")
         // Лише числа: за номерами видно формат, а назв застосунків тут немає.
-        appendLine(shellOrOwn("dumpsys batterystats --usage | grep -iE '^ *(uid |capacity)' | head -n 5"))
+        appendLine("use by apps:" + if (isRooted || canUseShell()) "\n" + shellOrOwn("dumpsys batterystats --usage | grep -iE '^ *(uid |capacity)' | head -n 5") else " needs root or Shizuku")
 
         section("Firmware")
         appendLine(shellOrOwn("getprop | grep -E '^\\[ro\\.(modversion|build\\.(flavor|type)|product\\.first_api_level|[a-z0-9_]+\\.([a-z_]+\\.)?version)\\]' | head -n 60"))
@@ -122,7 +122,9 @@ class DiagnosticsReport internal constructor(private val root: String) {
         return nodes(
             "for f in $globs; do [ -f \"\$f\" ] || { " +
                 // Заборонений вузол не можна сплутати з відсутнім: від цього залежить, чи потрібна його підтримка.
-                "case \"\$(LC_ALL=C stat \"\$f\" 2>&1)\" in *'ermission denied'*) echo \"- \$f: denied\";; esac; continue; }; " +
+                "case \"\$(LC_ALL=C stat \"\$f\" 2>&1)\" in *'ermission denied'*) echo \"- \$f: denied\"; continue;; esac; " +
+                // Зірочка лишилася б і тоді, коли каталог є, але переглянути його не дозволено.
+                "case \$f in *\\**) d=\${f%%\\**}; d=\${d%/*}; [ -d \"\$d\" ] && { ls \"\$d\" >/dev/null 2>&1 || echo \"- \$f: not listed\"; };; esac; continue; }; " +
                 "m=\$(stat -L -c %a \"\$f\"); " +
                 "[ -r \"\$f\" ] || { echo \"\$m \$f: denied\"; continue; }; " +
                 "v=\$(timeout 1 head -c $MAX_VALUE \"\$f\" 2>/dev/null | tr '\\n\\t' '; '); " +
@@ -133,8 +135,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
     /** Який диск насправді зберігає /data: на різних пристроях це sda, sdc, mmcblk0 чи шар dm поверх них. */
     private fun blockDevices(): String = shellOrOwn(
         "grep ' /data ' $root/proc/mounts; " +
-            "echo \"userdata -> \$(readlink -f $root/dev/block/by-name/userdata)\"; " +
-            "for d in $root/sys/block/*; do n=\${d##*/}; case \$n in loop*|ram*) continue;; esac; " +
+            "u=\$(readlink -f $root/dev/block/by-name/userdata); echo \"userdata -> \${u:-not readable}\"; " +
+            "for d in $root/sys/block/*; do [ -d \"\$d\" ] || { echo \"$root/sys/block: nothing to list\"; break; }; n=\${d##*/}; case \$n in loop*|ram*) continue;; esac; " +
             "echo \"\$n sectors=\$(cat \$d/size) removable=\$(cat \$d/removable) slaves=\$(ls \$d/slaves | tr '\\n' ' ')\"; done"
     )
 
@@ -152,7 +154,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
         if (!canUseShell()) return own
         val shell = ShizukuAccess.exec("{ $command; } 2>/dev/null", SECTION_TIMEOUT_SEC).out.removeRootPrefix()
         val best = linkedMapOf<String, String>()
-        (own.lines() + shell.lines()).mapNotNull { line -> NODE.find(line)?.let { it.groupValues[1] to line } }.forEach { (path, line) ->
+        // Нерозкрита зірочка означає лише те, що каталог закрито для застосунку: у shell доступ інший.
+        (own.lines().filter { '*' !in it.substringBefore(" = ") } + shell.lines()).mapNotNull { line -> NODE.find(line)?.let { it.groupValues[1] to line } }.forEach { (path, line) ->
             val known = best[path]
             if (known == null || known.isEmptyNode()) best[path] = line
         }
@@ -164,7 +167,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         (if (canUseShell()) ShizukuAccess.exec("{ $command; } 2>/dev/null", SECTION_TIMEOUT_SEC).out.removeRootPrefix() else "")
             .ifBlank { output(command) }
 
-    private fun String.isEmptyNode() = endsWith(": denied") || endsWith(" = ")
+    private fun String.isEmptyNode() = endsWith(": denied") || endsWith(": not listed") || endsWith(" = ")
 
     private fun output(command: String): String {
         val quiet = "{ $command; } 2>/dev/null"
@@ -185,7 +188,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         val default = DiagnosticsReport(root = "")
 
         /** Режим, шлях, а далі значення або відмова. */
-        private val NODE = Regex("^\\S+ (/.+?)(?: = |: denied$)")
+        private val NODE = Regex("^\\S+ (/.+?)(?: = |: denied$|: not listed$)")
 
         private const val MAX_VALUE = 600
         private const val SECTION_TIMEOUT_SEC = 40L
@@ -237,7 +240,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "/proc/sys/vm/watermark_scale_factor", "/proc/sys/vm/dirty_*"
             ),
             "Network" to listOf(
-                "/proc/sys/net/ipv4/tcp_*congestion_control", "/proc/sys/net/ipv4/tcp_fastopen",
+                "/proc/sys/net/ipv4/tcp_congestion_control", "/proc/sys/net/ipv4/tcp_available_congestion_control", "/proc/sys/net/ipv4/tcp_fastopen",
                 "/proc/sys/net/ipv4/tcp_ecn", "/proc/sys/net/ipv4/tcp_window_scaling"
             ),
             "Thermal" to listOf("/sys/class/thermal/thermal_zone*/type", "/sys/class/thermal/thermal_zone*/temp"),
