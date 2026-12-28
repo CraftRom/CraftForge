@@ -51,8 +51,11 @@ fun BackupScreen(onBack: () -> Unit) {
     fun run(work: suspend () -> Unit) {
         isBusy = true
         tweakScope.launch {
-            work()
-            isBusy = false
+            try {
+                work()
+            } finally {
+                isBusy = false
+            }
         }
     }
 

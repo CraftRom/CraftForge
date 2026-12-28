@@ -40,28 +40,31 @@ class ProfileTileService : TileService() {
         val prefs = TweakPrefs.open(app)
         // Область застосунку: панель можуть закрити раніше, ніж завершиться запис.
         switching = tweakScope.launch {
-            show(getString(R.string.profile_applying))
-            val message = withContext(Dispatchers.IO) {
-                if (!RootManager.hasRoot()) return@withContext app.getString(R.string.profile_no_root)
-                val profiles = TweakProfiles.open(app)
-                if (profiles.economy() == null) profiles.createEconomy()
-                val all = choices()
-                val auto = AutoProfiles.get(app)
-                val saved = auto.base(prefs)
-                val active = all.indexOfFirst { it.tweaks == saved }
-                // Незбережений набір плитка не чіпає: він би просто зник.
-                if (active < 0) return@withContext app.getString(R.string.profile_unsaved)
-                val next = all[(active + 1) % all.size]
-                val summary = TweakApplier.switchTo(prefs, next.tweaks, auto)
-                when {
-                    summary.rebootNeeded -> app.getString(R.string.tweaks_reset_done)
-                    summary.failed > 0 -> app.getString(R.string.profile_applied_partly, next.name, summary.failed)
-                    else -> null
+            try {
+                show(getString(R.string.profile_applying))
+                val message = withContext(Dispatchers.IO) {
+                    if (!RootManager.hasRoot()) return@withContext app.getString(R.string.profile_no_root)
+                    val profiles = TweakProfiles.open(app)
+                    if (profiles.economy() == null) profiles.createEconomy()
+                    val all = choices()
+                    val auto = AutoProfiles.get(app)
+                    val saved = auto.base(prefs)
+                    val active = all.indexOfFirst { it.tweaks == saved }
+                    // Незбережений набір плитка не чіпає: він би просто зник.
+                    if (active < 0) return@withContext app.getString(R.string.profile_unsaved)
+                    val next = all[(active + 1) % all.size]
+                    val summary = TweakApplier.switchTo(prefs, next.tweaks, auto)
+                    when {
+                        summary.rebootNeeded -> app.getString(R.string.tweaks_reset_done)
+                        summary.failed > 0 -> app.getString(R.string.profile_applied_partly, next.name, summary.failed)
+                        else -> null
+                    }
                 }
+                message?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
+            } finally {
+                switching = null
+                show()
             }
-            message?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
-            switching = null
-            show()
         }
         TweaksService.holdForTile(app)
     }

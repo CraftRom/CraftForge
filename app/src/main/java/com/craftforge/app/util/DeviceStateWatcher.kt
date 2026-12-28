@@ -143,7 +143,8 @@ class ForegroundApp(private val context: Context) {
             val apps = flow {
                 val reader = ForegroundApp(app)
                 while (true) {
-                    val hasAccess = hasAccess(app)
+                    // Помилка зупинила б спільне опитування, і слухачі більше нічого не отримали б.
+                    val hasAccess = runCatching { hasAccess(app) }.getOrDefault(false)
                     emit(if (hasAccess) runCatching { reader.current() }.getOrNull() else null)
                     delay(if (hasAccess) POLL_MS else NO_ACCESS_POLL_MS)
                 }

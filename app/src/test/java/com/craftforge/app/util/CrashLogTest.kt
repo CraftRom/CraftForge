@@ -1,5 +1,10 @@
 package com.craftforge.app.util
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -36,6 +41,29 @@ class CrashLogTest {
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(before)
         }
+    }
+
+    @Test
+    fun `background error is written and does not reach the process`() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val passed = mutableListOf<Throwable>()
+        var isTold = false
+        val log = CrashLog(tmp.root, { emptyList() })
+        CrashLog.default = log
+        try {
+            Thread.setDefaultUncaughtExceptionHandler { _, error -> passed += error }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashLog.handler("Test") { isTold = true })
+            runBlocking {
+                scope.launch { error("boom") }.join()
+                scope.launch { }.join()
+            }
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+            CrashLog.default = null
+        }
+        assertTrue(passed.isEmpty())
+        assertTrue(isTold)
+        assertTrue("Test\njava.lang.IllegalStateException: boom" in log.list().single().text)
     }
 
     @Test

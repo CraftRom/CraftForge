@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
+import android.util.Log
 import androidx.core.content.edit
 import com.craftforge.app.BuildConfig
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.CoroutineExceptionHandler
 
 /** Збої застосунку. Лишаються на телефоні, доки користувач сам не поділиться звітом. */
 class CrashLog internal constructor(private val folder: File, private val systemCrashes: () -> List<Crash>, private val now: () -> Long = System::currentTimeMillis) {
@@ -47,6 +49,22 @@ class CrashLog internal constructor(private val folder: File, private val system
         private const val MAX_CRASHES = 5
         private const val MAX_CHARS = 8_000
         private const val KEY_CLEARED_AT = "cleared_at"
+
+        /** Журнал процесу; задає застосунок під час запуску. */
+        @Volatile
+        internal var default: CrashLog? = null
+
+        /** Помилка, після якої застосунок працює далі. */
+        internal fun record(source: String, error: Throwable) {
+            Log.e("CrashLog", "$source failed", error)
+            runCatching { default?.add("$source\n${error.stackTraceToString()}") }
+        }
+
+        /** Без обробника помилка однієї фонової дії закрила б увесь застосунок разом зі службами. */
+        internal fun handler(source: String, onError: () -> Unit = {}) = CoroutineExceptionHandler { _, error ->
+            record(source, error)
+            onError()
+        }
 
         fun open(context: Context): CrashLog {
             val app = context.applicationContext
