@@ -22,6 +22,7 @@ import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.PermissionManager
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.widget.Refresh
@@ -89,8 +90,8 @@ class MainActivity : ComponentActivity() {
         if (isNeeded && !TweaksService.isRunning) TweaksService.start(this)
         BatteryHistoryService.restore(this)
         RefreshRateService.restore(this)
-        lifecycleScope.launch(Dispatchers.IO) { RefreshRateService.cleanUp(applicationContext) }
-        lifecycleScope.launch(Dispatchers.IO) {
+        lifecycleScope.launch(Dispatchers.IO + CrashLog.handler("RefreshRate")) { RefreshRateService.cleanUp(applicationContext) }
+        lifecycleScope.launch(Dispatchers.IO + CrashLog.handler("Widgets")) {
             WidgetUpdates.refresh(applicationContext, Refresh.OPEN)
         }
     }

@@ -33,12 +33,11 @@ import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.ForegroundApp
 import com.craftforge.app.util.RateRules
 import com.craftforge.app.util.RefreshRates
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun RefreshRateScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) {
@@ -102,8 +101,11 @@ fun RefreshRateScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Uni
                 ) {
                     isProbing = true
                     scope.launch {
-                        works = withContext(Dispatchers.IO) { store.probe(rates, { RefreshRates.current(app) }) }
-                        isProbing = false
+                        try {
+                            works = CrashLog.loadOrNull("RefreshRate") { store.probe(rates, { RefreshRates.current(app) }) }
+                        } finally {
+                            isProbing = false
+                        }
                     }
                 }
                 // Нерухомий екран система сповільнює сама, і перевірка помилилася б.

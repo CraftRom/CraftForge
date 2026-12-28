@@ -65,6 +65,7 @@ import com.craftforge.app.util.BatteryPeriod
 import com.craftforge.app.util.ChargeLimiter
 import com.craftforge.app.util.Comparison
 import com.craftforge.app.util.Coverage
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.CurrentState
 import com.craftforge.app.util.Drain
 import com.craftforge.app.util.DrainDifference
@@ -115,7 +116,8 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     LaunchedEffect(periodMs, isRecording) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                period = withContext(Dispatchers.IO) { load(history, periodMs) }
+                // Після невдалого читання лишається попередня картина, а за мить буде нова спроба.
+                CrashLog.loadOrNull("BatteryHistory") { load(history, periodMs) }?.let { period = it }
                 delay(REFRESH_MS)
             }
         }
@@ -126,11 +128,11 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
         ConfirmDialog(R.string.battery_clear, stringResource(R.string.clear_text), R.string.profile_delete, { isClearing = false }) {
             isClearing = false
             scope.launch {
-                period = withContext(Dispatchers.IO) {
+                CrashLog.loadOrNull("BatteryHistory") {
                     history.clear()
                     WidgetUpdates.refresh(app, Refresh.CLEARED)
                     load(history, periodMs)
-                }
+                }?.let { period = it }
             }
         }
     }

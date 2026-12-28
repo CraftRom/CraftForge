@@ -37,6 +37,7 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.util.BackgroundAccess
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.ForegroundApp
 import com.craftforge.app.util.PermissionManager
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,7 @@ private fun rememberPermissions(isRooted: Boolean): Permissions {
     val isPrivileged = isRooted || shizuku == ShizukuState.READY
     val scope = rememberCoroutineScope()
     var missing by remember { mutableStateOf<Set<AppPermission>?>(null) }
-    fun refresh() = scope.launch { missing = withContext(Dispatchers.IO) { missingPermissions(app, isPrivileged) } }
+    fun refresh() = scope.launch { CrashLog.loadOrNull("Permissions") { missingPermissions(app, isPrivileged) }?.let { missing = it } }
     LifecycleResumeEffect(isPrivileged) {
         val check = refresh()
         onPauseOrDispose { check.cancel() }

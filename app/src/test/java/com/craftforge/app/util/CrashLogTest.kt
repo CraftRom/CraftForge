@@ -1,8 +1,11 @@
 package com.craftforge.app.util
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -64,6 +67,26 @@ class CrashLogTest {
         assertTrue(passed.isEmpty())
         assertTrue(isTold)
         assertTrue("Test\njava.lang.IllegalStateException: boom" in log.list().single().text)
+    }
+
+    @Test
+    fun `failed load gives no data, and leaving the screen still stops it`() = runBlocking {
+        val log = CrashLog(tmp.root, { emptyList() })
+        CrashLog.default = log
+        try {
+            assertEquals("data", CrashLog.loadOrNull("Test") { "data" })
+            repeat(3) { assertEquals(null, CrashLog.loadOrNull<String>("Load") { error("boom") }) }
+            var isOver = false
+            val job = launch(start = CoroutineStart.UNDISPATCHED) {
+                CrashLog.loadOrNull<String>("Test") { awaitCancellation() }
+                isOver = true
+            }
+            job.cancelAndJoin()
+            assertEquals(false, isOver)
+            assertEquals("cancellation is not an error, and a repeated one is written once", 1, log.list().size)
+        } finally {
+            CrashLog.default = null
+        }
     }
 
     @Test

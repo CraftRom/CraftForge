@@ -55,6 +55,7 @@ import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.AppAction
 import com.craftforge.app.util.AppSet
 import com.craftforge.app.util.AppState
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.SystemApp
 import com.craftforge.app.util.SystemApps
 import kotlinx.coroutines.Dispatchers
@@ -99,7 +100,10 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
     val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
     var apps by remember { mutableStateOf<List<SystemApp>?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { store.list() } }
+    suspend fun load() {
+        apps = CrashLog.loadOrNull("SystemApps") { store.list() } ?: apps.orEmpty()
+    }
+    LaunchedEffect(Unit) { load() }
 
     fun change(target: SystemApp, action: AppAction) {
         if (busy != null) return
@@ -112,7 +116,7 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
                 busy = null
             }
             if (error != null) Toast.makeText(app, resources.getString(R.string.apps_failed, target.name, error), Toast.LENGTH_LONG).show()
-            scope.launch { apps = withContext(Dispatchers.IO) { store.list() } }
+            scope.launch { load() }
         }
     }
 
@@ -128,7 +132,7 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
             val text = if (failed.isEmpty()) resources.getString(R.string.apps_set_done, targets.size)
             else resources.getString(R.string.apps_failed, failed.keys.joinToString(), failed.values.first())
             Toast.makeText(app, text, Toast.LENGTH_LONG).show()
-            scope.launch { apps = withContext(Dispatchers.IO) { store.list() } }
+            scope.launch { load() }
         }
     }
 

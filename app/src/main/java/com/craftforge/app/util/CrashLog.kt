@@ -9,7 +9,11 @@ import androidx.core.content.edit
 import com.craftforge.app.BuildConfig
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Збої застосунку. Лишаються на телефоні, доки користувач сам не поділиться звітом. */
 class CrashLog internal constructor(private val folder: File, private val systemCrashes: () -> List<Crash>, private val now: () -> Long = System::currentTimeMillis) {
@@ -54,10 +58,28 @@ class CrashLog internal constructor(private val folder: File, private val system
         @Volatile
         internal var default: CrashLog? = null
 
-        /** Помилка, після якої застосунок працює далі. */
+        private val recorded = ConcurrentHashMap.newKeySet<String>()
+
+        /**
+         * Помилка, після якої застосунок працює далі. Ту саму пишемо раз за запуск: екран повторює
+         * завантаження щомиті, і повтори витіснили б із журналу решту збоїв.
+         */
         internal fun record(source: String, error: Throwable) {
             Log.e("CrashLog", "$source failed", error)
-            runCatching { default?.add("$source\n${error.stackTraceToString()}") }
+            val log = default ?: return
+            if (recorded.add("$source ${error.javaClass.name} ${error.stackTrace.firstOrNull()}")) {
+                runCatching { log.add("$source\n${error.stackTraceToString()}") }
+            }
+        }
+
+        /** Дані для екрана: null замість винятку, бо виняток під час завантаження закрив би застосунок. */
+        internal suspend fun <T : Any> loadOrNull(source: String, load: suspend () -> T?): T? = try {
+            withContext(Dispatchers.IO) { load() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            record(source, e)
+            null
         }
 
         /** Без обробника помилка однієї фонової дії закрила б увесь застосунок разом зі службами. */
