@@ -123,19 +123,17 @@ fun HomeScreen(
                     styles = styles,
                     onClick = onProfiles
                 )
-                SettingsDivider(styles)
-                val count = adviceCount
-                SettingsNavigationRow(
-                    title = stringResource(R.string.advice_title),
-                    subtitle = when (count) {
-                        null -> stringResource(R.string.advice_subtitle)
-                        0 -> stringResource(R.string.advice_none)
-                        else -> pluralStringResource(R.plurals.advice_count, count, count)
-                    },
-                    icon = AppIcons.Check,
-                    styles = styles,
-                    onClick = onAdvice
-                )
+                // Постійне місце порад — у «Системних твіках»; тут лише сповіщаємо, що вони є.
+                adviceCount?.takeIf { it > 0 }?.let { count ->
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.advice_title),
+                        subtitle = pluralStringResource(R.plurals.advice_count, count, count),
+                        icon = AppIcons.Check,
+                        styles = styles,
+                        onClick = onAdvice
+                    )
+                }
             }
         }
         item(key = "links") {
