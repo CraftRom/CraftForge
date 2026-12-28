@@ -89,7 +89,6 @@ class NavigationTest {
         for ((title, path) in listOf(
             "Профіль: Заводський" to TweaksRoute.PROFILES.path,
             "Root-доступ" to TweaksRoute.ACCESS.path,
-            "Рекомендовані налаштування" to TweaksRoute.RECOMMENDED.path,
             "Системні твіки" to TweaksRoute.MAIN.path,
             "Батарея, приховані налаштування, застосунки, root і Shizuku" to TweaksRoute.SYSTEM.path,
             "Пошук" to SEARCH_ROUTE,
@@ -105,6 +104,14 @@ class NavigationTest {
             back()
             assertEquals(HOME_ROUTE, route)
         }
+    }
+
+    @Test
+    fun `advice stays in its section while there is nothing to change`() {
+        compose.onNodeWithText("Рекомендовані налаштування").assertDoesNotExist()
+        open("Системні твіки")
+        open("Рекомендовані налаштування")
+        assertEquals(TweaksRoute.RECOMMENDED.path, route)
     }
 
     @Test
