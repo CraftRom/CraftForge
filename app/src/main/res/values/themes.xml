@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Фон вікна до першого кадру Compose; збігається з AppColors.BackgroundLight. -->
     <style name="Theme.CraftForge" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
         <item name="android:windowSplashScreenBackground">@color/window_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
         <item name="android:windowSplashScreenAnimationDuration">500</item>
+        <!-- Без цього запуск зі шторки мав би порожню заставку, без логотипа. -->
+        <item name="android:windowSplashScreenBehavior" tools:targetApi="33">icon_preferred</item>
     </style>
 
     <!-- Заставку малює система ще до запуску застосунку, тож вибраний у ньому фон вона дізнається лише з теми. -->

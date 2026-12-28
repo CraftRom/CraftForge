@@ -18,7 +18,7 @@ import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.RefreshRateService
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.intro.IntroOverlay
-import com.craftforge.app.ui.intro.IntroState
+import com.craftforge.app.ui.intro.Launch
 import com.craftforge.app.ui.navigation.CraftForgeApp
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.DeviceTheme
@@ -52,14 +52,15 @@ class MainActivity : ComponentActivity() {
 
     private val deviceInfo: DeviceDetailViewModel by viewModels { DeviceDetailViewModel.provideFactory(applicationContext) }
 
+    private val launch: Launch by viewModels()
+
     /** Без дозволу застосунок працює так само, лише без сповіщень, тож відмову не коментуємо. */
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { checkRoot() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Хто відкрив історію зі сповіщення, прийшов по дані: сцени з логотипом не показуємо.
-        val intro = IntroState.firstInProcess()?.takeIf { savedInstanceState == null && !intent.getBooleanExtra(EXTRA_BATTERY, false) }
+        val intro = launch.intro(intent)
         if (intro != null) handOverSplash(intro) else fadeOutSplash()
         val appearance = AppearanceStore.get(this)
         setContent {

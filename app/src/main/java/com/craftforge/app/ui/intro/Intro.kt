@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.intro
 
+import android.content.Intent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -37,8 +38,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import com.craftforge.app.R
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -66,15 +69,26 @@ internal class IntroState {
     fun finish() { isOver = true }
     suspend fun awaitStart() { withTimeoutOrNull(SPLASH_WAIT_MS) { started.await() } }
 
-    companion object {
-        private var isShown = false
+    suspend fun awaitEnd() { snapshotFlow { isOver }.first { it } }
+}
 
-        /** Раз за життя процесу: повернення до відкритої програми чекати не змушує. */
-        fun firstInProcess(): IntroState? = if (isShown) null else IntroState().also { isShown = true }
+/**
+ * Сцена впізнавана лише тоді, коли вона щоразу та сама, тож грає повністю при кожному запуску програми.
+ * ViewModel переживає поворот екрана, а він запуском не є.
+ */
+internal class Launch : ViewModel() {
+    private var isHandled = false
 
-        internal fun resetForTests() { isShown = false }
+    /** @return сцена, а коли досить самої заставки, у якій сідає шолом, — null. */
+    fun intro(intent: Intent): IntroState? = if (isHandled) null else {
+        isHandled = true
+        if (intent.isAppLaunch()) IntroState() else null
     }
 }
+
+/** Значок програми чи «Недавні». Сповіщення та віджети ведуть по дані, і затримувати їх не варто. */
+private fun Intent.isAppLaunch(): Boolean =
+    hasCategory(Intent.CATEGORY_LAUNCHER) || flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
 
 /**
  * Продовження системної заставки: та анімує лише значок, і не довше за секунду. Екран програми тим часом

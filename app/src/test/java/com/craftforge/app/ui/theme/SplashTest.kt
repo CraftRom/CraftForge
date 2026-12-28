@@ -3,6 +3,7 @@ package com.craftforge.app.ui.theme
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.util.TypedValue
+import android.window.SplashScreen
 import android.view.ContextThemeWrapper
 import android.view.View
 import com.craftforge.app.R
@@ -49,6 +50,8 @@ class SplashTest {
             val theme = ContextThemeWrapper(app, appearance.splashTheme()).theme
             theme.resolveAttribute(android.R.attr.windowSplashScreenAnimatedIcon, value, true)
             assertTrue(app.getDrawable(value.resourceId) is AnimatedVectorDrawable)
+            theme.resolveAttribute(android.R.attr.windowSplashScreenBehavior, value, true)
+            assertEquals("also when opened from the shade", SplashScreen.SPLASH_SCREEN_STYLE_ICON, value.data)
         }
     }
 
