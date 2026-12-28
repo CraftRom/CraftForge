@@ -1,6 +1,7 @@
 package com.craftforge.app.util
 
 import android.app.Application
+import android.content.ContextWrapper
 import android.provider.Settings
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
@@ -113,6 +114,18 @@ class DiagnosticsReportTest {
         } finally {
             folder.setReadable(true, false)
         }
+    }
+
+    @Test
+    fun `an error in one section does not lose the others`() {
+        val broken = object : ContextWrapper(app) {
+            override fun getApplicationContext() = this
+            override fun getSystemService(name: String): Any? = if (name == POWER_SERVICE) error("private.name") else super.getSystemService(name)
+        }
+        val report = DiagnosticsReport(root.path).build(broken)
+        assertTrue(report, "failed: IllegalStateException" in report)
+        assertFalse(report, "private.name" in report)
+        assertTrue(report, "== Block devices ==" in report)
     }
 
     @Test
