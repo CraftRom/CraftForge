@@ -70,13 +70,19 @@ class CrashLog internal constructor(private val folder: File, private val system
 
         private fun prefs(context: Context) = context.getSharedPreferences("CrashLog", Context.MODE_PRIVATE)
 
-        /** Чому система завершувала процес: без цього не видно, звідки перерви в роботі служб. Опис може містити чужі назви, тож його немає. */
+        /** Чому система завершувала процес: без цього не видно, звідки перерви в роботі служб. Опис може містити чужі назви, тож беремо лише назву уточненої причини. */
         fun processExits(context: Context): List<String> = runCatching {
             context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, MAX_EXITS).map {
                 val reason = EXIT_REASONS[it.reason] ?: "reason ${it.reason}"
-                "${Instant.ofEpochMilli(it.timestamp)} $reason, status ${it.status}, importance ${it.importance}${memory(it.pss, it.rss)}"
+                "${Instant.ofEpochMilli(it.timestamp)} $reason${detail(it.toString())}, status ${it.status}, importance ${it.importance}${memory(it.pss, it.rss)}"
             }
         }.getOrDefault(emptyList())
+
+        private val SUBREASON = Regex(" subreason=\\d+ \\(([A-Z_ ]+)\\)")
+
+        /** Уточнену причину Android віддає лише текстом. Без неї не видно, чи систему змусила пам'ять, чи застосунок закрила прошивка. */
+        internal fun detail(exit: String): String =
+            SUBREASON.find(exit)?.groupValues?.get(1)?.takeIf { it != "UNKNOWN" }?.let { " (${it.lowercase()})" }.orEmpty()
 
         /** Нуль означає, що система не встигла виміряти пам'ять, а не що її не було. */
         internal fun memory(pssKb: Long, rssKb: Long): String = when {
