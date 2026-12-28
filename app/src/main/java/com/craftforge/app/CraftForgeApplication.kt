@@ -4,6 +4,7 @@ import android.app.Application
 import android.widget.Toast
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.ui.screens.onTweakFailed
 import com.craftforge.app.ui.screens.tweakScope
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.util.AutoProfiles
@@ -19,7 +20,8 @@ import kotlinx.coroutines.launch
 class CraftForgeApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        CrashLog.open(this).install()
+        CrashLog.default = CrashLog.open(this).apply { install() }
+        onTweakFailed = { mainExecutor.execute { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_LONG).show() } }
         AppearanceStore.get(this)
         ShizukuAccess.init(this)
         StockValues.default = StockValues.open(this)

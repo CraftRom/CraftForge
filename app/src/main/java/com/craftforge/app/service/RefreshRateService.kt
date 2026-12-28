@@ -177,7 +177,7 @@ class RefreshRateService : Service() {
         scope.cancel()
         notifications.cancel(NOTIFICATION_ID)
         val rates = RefreshRates.get(this)
-        CoroutineScope(Dispatchers.IO).launch { if (!isAlive) rates.restore() }
+        CoroutineScope(Dispatchers.IO + CrashLog.handler(TAG)).launch { if (!isAlive) rates.restore() }
     }
 }
 

@@ -85,9 +85,12 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
     fun apply(profile: TweakProfile) {
         isApplying = true
         tweakScope.launch {
-            val summary = withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, profile.tweaks, auto) }
-            saved = auto.base(prefs)
-            isApplying = false
+            val summary = try {
+                withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, profile.tweaks, auto) }
+            } finally {
+                saved = auto.base(prefs)
+                isApplying = false
+            }
             toast(
                 when {
                     summary.rebootNeeded -> resources.getString(R.string.tweaks_reset_done)

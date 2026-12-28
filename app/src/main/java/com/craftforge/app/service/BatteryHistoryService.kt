@@ -197,7 +197,7 @@ class BatteryHistoryService : Service() {
         /** Без служби нікому повернути заряджання до початкового стану. */
         private fun releaseCharge(context: Context) {
             val app = context.applicationContext
-            CoroutineScope(Dispatchers.IO).launch {
+            CoroutineScope(Dispatchers.IO + CrashLog.handler(TAG)).launch {
                 val limiter = ChargeLimiter.get(app)
                 if (limiter.isActive) TweakQueue.run { if (!isAlive) _limitUnrestored.value = !limiter.release() }
             }

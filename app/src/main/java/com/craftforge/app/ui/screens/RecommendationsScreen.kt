@@ -52,7 +52,7 @@ internal fun applyRecommendations(
         val failure = runGuardedTweak {
             var firstError: Pair<Advice, String>? = null
             for (item in chosen) {
-                val result = write(item)
+                val result = runCatching { write(item) }.getOrElse(::failedResult)
                 if (!result.ok && firstError == null) firstError = item.advice to result.err
             }
             firstError

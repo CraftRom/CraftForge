@@ -226,14 +226,17 @@ private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: 
         busy[flag] = true
         // Перемикання має завершитися, навіть якщо вийти з екрана.
         tweakScope.launch {
-            val (result, state) = withContext(Dispatchers.IO) {
-                flagOrder.withLock {
-                    val result = if (enable) controller.enable(flag) else controller.disable(flag)
-                    result to controller.state(flag)
+            val (result, state) = try {
+                withContext(Dispatchers.IO) {
+                    flagOrder.withLock {
+                        val result = if (enable) controller.enable(flag) else controller.disable(flag)
+                        result to controller.state(flag)
+                    }
                 }
+            } finally {
+                busy[flag] = false
             }
             states[flag] = state
-            busy[flag] = false
             if (!result.ok) {
                 val text = resources.getString(R.string.tweak_apply_failed, resources.getString(flag.title), result.err)
                 Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()

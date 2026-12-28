@@ -13,6 +13,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import com.craftforge.app.BuildConfig
 import com.craftforge.app.data.HiddenSettingsResolver
+import com.craftforge.app.util.CrashLog
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -70,7 +71,7 @@ class Updater internal constructor(
     private val prefs = app.getSharedPreferences("Updates", Context.MODE_PRIVATE)
     private val folder = File(app.cacheDir, "updates")
     private val saved = File(folder, "releases.json")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashLog.handler("Updater"))
     private var work: Job? = null
 
     @Volatile

@@ -12,10 +12,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import com.craftforge.app.R
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.util.TweakTrial
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,7 +27,20 @@ import kotlinx.coroutines.launch
  * Живе довше за екран: якщо вийти одразу після вибору, ядро вже прийме значення, тож його треба
  * й зберегти, інакше після перезавантаження твік мовчки зникне.
  */
-internal val tweakScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+internal val tweakScope = CoroutineScope(
+    SupervisorJob() + Dispatchers.Main.immediate + CrashLog.handler("Action") { onTweakFailed() }
+)
+
+/** Дія обірвалася через помилку в самому застосунку; задає застосунок під час запуску. */
+@Volatile
+internal var onTweakFailed: () -> Unit = {}
+
+/** Виняток стає звичайною відмовою, інакше екран так і чекав би на відповідь. */
+internal fun failedResult(error: Throwable): RootManager.CmdResult {
+    if (error is CancellationException) throw error
+    CrashLog.record("Tweak", error)
+    return RootManager.CmdResult(-1, "", error.message ?: error.javaClass.simpleName)
+}
 
 /** Відмову системи показуємо: перемикач інакше просто не ввімкнувся б без пояснень. */
 internal fun startTweaksService(context: Context) {
@@ -91,7 +106,7 @@ class TweakWriter(
     ) {
         scope.launch {
             val results = runGuardedTweak {
-                action().also { results -> if (results.isNotEmpty() && results.all { it.ok }) save() }
+                runCatching { action() }.getOrElse { listOf(failedResult(it)) }.also { results -> if (results.isNotEmpty() && results.all { it.ok }) save() }
             }
             val failed = results.firstOrNull { !it.ok }
             if (failed == null && results.isNotEmpty()) {

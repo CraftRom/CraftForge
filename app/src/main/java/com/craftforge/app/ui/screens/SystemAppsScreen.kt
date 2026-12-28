@@ -106,9 +106,12 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
         busy = target.packageName
         // Дія має завершитися, навіть якщо вийти з екрана.
         tweakScope.launch {
-            val error = withContext(Dispatchers.IO) { store.change(target.packageName, action) }
+            val error = try {
+                withContext(Dispatchers.IO) { store.change(target.packageName, action) }
+            } finally {
+                busy = null
+            }
             if (error != null) Toast.makeText(app, resources.getString(R.string.apps_failed, target.name, error), Toast.LENGTH_LONG).show()
-            busy = null
             scope.launch { apps = withContext(Dispatchers.IO) { store.list() } }
         }
     }
@@ -117,11 +120,14 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
         if (busy != null || targets.isEmpty()) return
         busy = ""
         tweakScope.launch {
-            val failed = withContext(Dispatchers.IO) { if (turnOff) store.turnOff(targets) else store.restore(targets) }
+            val failed = try {
+                withContext(Dispatchers.IO) { if (turnOff) store.turnOff(targets) else store.restore(targets) }
+            } finally {
+                busy = null
+            }
             val text = if (failed.isEmpty()) resources.getString(R.string.apps_set_done, targets.size)
             else resources.getString(R.string.apps_failed, failed.keys.joinToString(), failed.values.first())
             Toast.makeText(app, text, Toast.LENGTH_LONG).show()
-            busy = null
             scope.launch { apps = withContext(Dispatchers.IO) { store.list() } }
         }
     }

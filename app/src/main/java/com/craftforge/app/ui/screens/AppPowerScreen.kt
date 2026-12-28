@@ -94,11 +94,14 @@ fun AppPowerScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) 
                 isBusy = true
                 // Дія має завершитися, навіть якщо вийти з екрана.
                 tweakScope.launch {
-                    val error = withContext(Dispatchers.IO) { store.setRestricted(target, on) }
-                    if (error != null) Toast.makeText(app, resources.getString(R.string.apps_failed, target.name.orEmpty(), error), Toast.LENGTH_LONG).show()
-                    scope.launch {
-                        load()
-                        isBusy = false
+                    try {
+                        val error = withContext(Dispatchers.IO) { store.setRestricted(target, on) }
+                        if (error != null) Toast.makeText(app, resources.getString(R.string.apps_failed, target.name.orEmpty(), error), Toast.LENGTH_LONG).show()
+                    } finally {
+                        scope.launch {
+                            load()
+                            isBusy = false
+                        }
                     }
                 }
             }

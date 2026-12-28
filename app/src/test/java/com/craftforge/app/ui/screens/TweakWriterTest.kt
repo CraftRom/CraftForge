@@ -87,6 +87,39 @@ class TweakWriterTest {
     }
 
     @Test
+    fun `an exception in a write is reported as a refusal`() {
+        lateinit var writer: TweakWriter
+        compose.setContent { writer = rememberTweakWriter() }
+        var failures = 0
+        var successes = 0
+        compose.runOnUiThread {
+            writer.run("A", "saved_broken", "1", onFailure = { failures++ }) { error("boom") }
+            writer.run("B", "saved_whole", "2", onFailure = { failures++ }, onSuccess = { successes++ }) { listOf(RootManager.CmdResult(0, "2", "")) }
+        }
+        compose.waitUntil(5_000) { compose.waitForIdle(); successes == 1 }
+        assertEquals(1, failures)
+        val prefs = TweakPrefs.open(compose.activity)
+        assertFalse(prefs.contains("saved_broken"))
+        assertEquals("2", prefs.getString("saved_whole", null))
+    }
+
+    @Test
+    fun `an exception in one recommendation does not stop the others`() {
+        val written = Collections.synchronizedList(mutableListOf<Advice>())
+        var error: Pair<Advice, String>? = null
+        compose.runOnUiThread {
+            applyRecommendations(listOf(Advice.WATERMARK, Advice.DIRTY_RATIO).map { Recommendation(it, "1", "10") }, { item ->
+                if (item.advice == Advice.WATERMARK) error("boom")
+                written += item.advice
+                RootManager.CmdResult(0, "", "")
+            }) { error = it }
+        }
+        compose.waitUntil(5_000) { compose.waitForIdle(); error != null }
+        assertEquals(Advice.WATERMARK to "boom", error)
+        assertEquals(listOf(Advice.DIRTY_RATIO), written.toList())
+    }
+
+    @Test
     fun `quick choices are written in the order they were made`() {
         val written = Collections.synchronizedList(mutableListOf<Int>())
         compose.runOnUiThread { repeat(30) { launchTweak { Thread.sleep((30L - it) / 4); written += it } } }

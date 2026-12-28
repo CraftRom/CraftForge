@@ -35,7 +35,7 @@ class TweakTrial internal constructor(
     private val bootCount: () -> Int,
     private val savedLimits: suspend () -> Map<String, String>,
     private val durationMs: () -> Long = { DURATION_MS },
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashLog.handler("TweakTrial")),
     private val root: String = ""
 ) {
     /** @param deadline за [SystemClock.elapsedRealtime]. */
