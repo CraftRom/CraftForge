@@ -10,8 +10,10 @@ import com.craftforge.app.MainActivity
 import com.craftforge.app.util.RootManager
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -73,4 +75,19 @@ class LaunchTest {
     fun `return from recents is a launch too`() {
         assertNotNull(Launch().intro(Intent(shade).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
         assertNull(Launch().intro(shade))
-    }}
+    }
+    @Test
+    fun `the permission request waits for the end of the scene`() {
+        ActivityScenario.launch<MainActivity>(icon).use { scenario ->
+            var isAsked = false
+            fun check() = scenario.onActivity { isAsked = shadowOf(it).lastRequestedPermission != null }
+            assertEquals(1, scenes())
+            check()
+            assertFalse(isAsked)
+            compose.mainClock.advanceTimeBy(INTRO_MS + 2_000L)
+            shadowOf(Looper.getMainLooper()).idle()
+            check()
+            assertTrue(isAsked)
+        }
+    }
+}
