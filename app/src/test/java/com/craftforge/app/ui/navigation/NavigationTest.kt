@@ -2,6 +2,7 @@ package com.craftforge.app.ui.navigation
 
 import android.app.AppOpsManager
 import android.os.Process
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -194,6 +195,40 @@ class NavigationTest {
         compose.onNodeWithText("Потрібен доступ до статистики").assertExists()
         tapBack()
         assertEquals(TweaksRoute.SYSTEM.path, route)
+    }
+
+    @Test
+    fun `the previous screen is gone before the next one appears`() {
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Оформлення"))
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Оформлення").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(APPEARANCE_ROUTE, route)
+        assertEquals("both screens take part in the transition", 2, nav.visibleEntries.value.size)
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals("and only one is left", 1, nav.visibleEntries.value.size)
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun `back gesture follows the finger and can be cancelled`() {
+        open("Оформлення")
+        val back = compose.activity.onBackPressedDispatcher
+        fun swipe(progress: Float) = BackEventCompat(progress * 100, 100f, progress, BackEventCompat.EDGE_LEFT)
+        compose.runOnUiThread { back.dispatchOnBackStarted(swipe(0f)) }
+        compose.waitForIdle()
+        compose.runOnUiThread { back.dispatchOnBackProgressed(swipe(0.4f)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Резервна копія").assertExists("the previous screen is already visible")
+        compose.runOnUiThread { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        assertEquals(APPEARANCE_ROUTE, route)
+        compose.onNodeWithText("Резервна копія").assertDoesNotExist()
+
+        compose.runOnUiThread { back.dispatchOnBackStarted(swipe(0f)); back.dispatchOnBackProgressed(swipe(0.6f)) }
+        compose.waitForIdle()
+        back()
+        assertEquals(HOME_ROUTE, route)
     }
 
     @Test

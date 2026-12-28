@@ -13,7 +13,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -39,6 +41,8 @@ import com.craftforge.app.ui.theme.Appearance
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.util.TweakTrial
 
+private val SCREEN_SHIFT = 30.dp
+
 @Composable
 fun CraftForgeApp(
     deviceInfo: DeviceDetailViewModel,
@@ -59,6 +63,8 @@ fun CraftForgeApp(
         onHistoryOpened()
     }
 
+    val shift = with(LocalDensity.current) { SCREEN_SHIFT.roundToPx() }
+    val transitions = remember(shift) { ScreenTransitions(shift) }
     val trial = TweakTrial.default
     val pending = trial?.pending?.collectAsStateWithLifecycle()?.value
     Scaffold(
@@ -71,10 +77,12 @@ fun CraftForgeApp(
             navController = navController,
             startDestination = HOME_ROUTE,
             modifier = Modifier.fillMaxSize().padding(innerPadding).wrapContentWidth().widthIn(max = 840.dp),
-            enterTransition = { enterForward() },
-            exitTransition = { exitForward() },
-            popEnterTransition = { enterBack() },
-            popExitTransition = { exitBack() }
+            enterTransition = { transitions.enterForward },
+            exitTransition = { transitions.exitForward },
+            popEnterTransition = { transitions.enterBack },
+            popExitTransition = { transitions.exitBack },
+            predictivePopEnterTransition = { transitions.enterGesture },
+            predictivePopExitTransition = { edge -> transitions.exitGesture(edge) }
         ) {
             composable(HOME_ROUTE) {
                 HomeScreen(
