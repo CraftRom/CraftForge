@@ -39,7 +39,6 @@ import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.ZramManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -49,7 +48,6 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val resources = LocalResources.current
     val prefs = TweakPrefs.open(context)
     val styles = infoCardStyles()
-    val scope = tweakScope
     val writer = rememberTweakWriter()
     val scrollState = rememberScrollState()
 
@@ -391,11 +389,13 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             progress = zram?.let { it.percent / 100f },
                             progressText = zram?.let { resources.getString(R.string.zram_row_progress_format, it.percent, zramStageText(it.stage)) }
                         ) { selected ->
-                            // NonCancellable: результат треба зберегти, навіть якщо екран закрили посеред операції.
-                            scope.launch(Dispatchers.IO) { withContext(NonCancellable) {
-                                val result = TweakApplier.setZram(prefs, selected) { stage, percent ->
-                                    KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
-                                }
+                            // Живе довше за екран: результат треба зберегти, навіть якщо екран закрили посеред операції.
+                            tweakScope.launch(Dispatchers.IO) {
+                                val result = runCatching {
+                                    TweakApplier.setZram(prefs, selected) { stage, percent ->
+                                        KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
+                                    }
+                                }.getOrElse(::failedResult)
                                 KernelOperationNotifier.showFinished(
                                     context, resources.getString(if (result.ok) R.string.zram_progress_done else R.string.zram_progress_failed), result.ok
                                 )
@@ -410,7 +410,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                     } else resources.getString(text)
                                     Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
                                 }
-                            } }
+                            }
                         }
                     }
 

@@ -51,6 +51,7 @@ import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.AppPower
 import com.craftforge.app.util.AppPowerStats
+import com.craftforge.app.util.CrashLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +75,7 @@ fun AppPowerScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) 
     var isBusy by remember { mutableStateOf(false) }
 
     suspend fun load() {
-        state = withContext(Dispatchers.IO) { store.list() }?.let(PowerState::Ready) ?: PowerState.Refused
+        state = CrashLog.loadOrNull("AppPower") { store.list() }?.let(PowerState::Ready) ?: PowerState.Refused
     }
     LaunchedEffect(hasAccess) { if (hasAccess) load() }
 

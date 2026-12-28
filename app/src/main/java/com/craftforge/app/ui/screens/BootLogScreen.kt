@@ -39,6 +39,7 @@ import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.BootCause
 import com.craftforge.app.util.BootLog
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.DiagnosticsReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -113,7 +114,7 @@ private fun LogRow(@StringRes title: Int, @StringRes subtitle: Int, file: String
     SettingsNavigationRow(stringResource(title), stringResource(subtitle), styles, AppIcons.Code, enabled = !isReading) {
         isReading = true
         scope.launch {
-            text = withContext(Dispatchers.IO) { read() }
+            text = CrashLog.loadOrNull("KernelLog") { read() }.orEmpty()
             isReading = false
         }
     }

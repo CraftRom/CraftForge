@@ -68,6 +68,7 @@ import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.AutoRules
 import com.craftforge.app.util.AutoTrigger
 import com.craftforge.app.util.BootGuard
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.ForegroundApp
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
@@ -305,7 +306,7 @@ internal fun AppPicker(excluded: Set<String>, onDismiss: () -> Unit, onPick: (St
     val app = LocalContext.current.applicationContext
     var query by rememberSaveable { mutableStateOf("") }
     var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
-    LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { installedApps(app) } }
+    LaunchedEffect(Unit) { apps = CrashLog.loadOrNull("Apps") { installedApps(app) }.orEmpty() }
 
     AlertDialog(
         onDismissRequest = onDismiss,

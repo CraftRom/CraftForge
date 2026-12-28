@@ -63,11 +63,10 @@ import com.craftforge.app.util.AppSize
 import com.craftforge.app.util.AppUsageStats
 import com.craftforge.app.util.AppUse
 import com.craftforge.app.util.BatteryHistory
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.ForegroundApp
 import com.craftforge.app.util.UsageReport
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal enum class UsageSort(@param:StringRes val title: Int, val value: (AppUse) -> Long) {
     SCREEN(R.string.usage_sort_screen, { it.screenMs }),
@@ -100,7 +99,7 @@ fun AppUsageScreen(onBack: () -> Unit) {
     LaunchedEffect(hasAccess, isWeek, visits) {
         // Перший показ екрана рахувати двічі нема потреби.
         if (!hasAccess || visits == 0) return@LaunchedEffect
-        state = withContext(Dispatchers.IO) { stats.report(if (isWeek) BatteryHistory.KEEP_MS else BatteryHistory.DAY_MS) }?.let(UsageState::Ready) ?: UsageState.Refused
+        state = CrashLog.loadOrNull("AppUsage") { stats.report(if (isWeek) BatteryHistory.KEEP_MS else BatteryHistory.DAY_MS) }?.let(UsageState::Ready) ?: UsageState.Refused
     }
 
     ConfigScreenLayout(title = stringResource(R.string.usage_title), styles = styles, onBack = onBack) {
@@ -192,7 +191,7 @@ private fun AppUsageRow(item: AppUse, sort: UsageSort, top: Long, styles: InfoCa
 @Composable
 private fun UsageDialog(item: AppUse, hasTraffic: Boolean, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val size by produceState<AppSize?>(null, item.key) { value = withContext(Dispatchers.IO) { AppUsageStats.size(context, item.packages) } }
+    val size by produceState<AppSize?>(null, item.key) { value = CrashLog.loadOrNull("AppSize") { AppUsageStats.size(context, item.packages) } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(item.name.orEmpty()) },

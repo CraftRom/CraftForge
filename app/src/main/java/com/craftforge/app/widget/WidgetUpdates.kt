@@ -11,6 +11,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import com.craftforge.app.util.BatteryNow
+import com.craftforge.app.util.CrashLog
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,7 @@ abstract class SharedWidget : AppWidgetProvider() {
         val only = javaClass.takeIf { reason == Refresh.MANUAL || reason == Refresh.ADDED }
         val pending = goAsync()
         val app = context.applicationContext
-        CoroutineScope(WidgetUpdates.background).launch {
+        CoroutineScope(WidgetUpdates.background + CrashLog.handler("Widgets")).launch {
             try {
                 WidgetUpdates.refresh(app, reason, only)
             } finally {
