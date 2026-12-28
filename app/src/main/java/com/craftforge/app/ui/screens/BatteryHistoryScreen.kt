@@ -392,7 +392,7 @@ private fun CurrentStateCard(state: CurrentState, styles: InfoCardStyles) = Styl
 }
 
 @Composable
-private fun StateValue(@StringRes label: Int, value: String, styles: InfoCardStyles) = Column(Modifier.semantics(mergeDescendants = true) {}) {
+internal fun StateValue(@StringRes label: Int, value: String, styles: InfoCardStyles) = Column(Modifier.semantics(mergeDescendants = true) {}) {
     Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
     Text(value, style = MaterialTheme.typography.titleSmall, color = styles.titleTextColor)
 }
@@ -411,7 +411,7 @@ private fun text(drain: Drain): String {
 }
 
 @Composable
-private fun duration(timeMs: Long): String {
+internal fun duration(timeMs: Long): String {
     val minutes = timeMs / 60_000
     return if (minutes >= 60) stringResource(R.string.value_duration_hours, (minutes / 60).toInt(), (minutes % 60).toInt())
     else stringResource(R.string.value_duration_minutes, minutes.toInt())
