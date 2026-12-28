@@ -73,7 +73,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Вікно root-менеджера не має з'являтися під запитом системи: там його легко не помітити.
-        if (savedInstanceState != null || !requestNotifications()) checkRoot()
+        val missing = if (savedInstanceState == null) missingPermission() else null
+        if (missing == null) checkRoot() else lifecycleScope.launch {
+            // Запит системи закрив би сцену, а під час першого запуску вона найважливіша.
+            intro?.awaitEnd()
+            notificationPermission.launch(missing)
+        }
         if (savedInstanceState == null) {
             // Повернення з «Недавніх» приносить той самий намір ще раз.
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handle(intent)
@@ -118,12 +123,9 @@ class MainActivity : ComponentActivity() {
         Updater.get(this).setVisible(false)
     }
 
-    /** @return чи показано запит; відповідь на нього прийде в [notificationPermission]. */
-    private fun requestNotifications(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
-        val permission = Manifest.permission.POST_NOTIFICATIONS
-        if (PermissionManager.hasPermission(this, permission)) return false
-        notificationPermission.launch(permission)
-        return true
+    /** Дозвіл на сповіщення, якщо його ще немає; до Android 13 він не потрібен. */
+    private fun missingPermission(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        return Manifest.permission.POST_NOTIFICATIONS.takeUnless { PermissionManager.hasPermission(this, it) }
     }
 }
