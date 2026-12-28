@@ -11,14 +11,21 @@ enum class PrivilegeLevel { NONE, SHELL, ROOT }
  */
 object Privileged {
 
+    /**
+     * Де root уже відмовив, а Shizuku готова, su перед кожною командою не запускаємо: це десяток зайвих процесів,
+     * а менеджер міг би ще й питати щоразу. Знову root перевіряють запуск застосунку та екрани, яким він потрібен.
+     */
+    private fun hasRoot(): Boolean =
+        if (RootManager.rootState == false && ShizukuAccess.state.value == ShizukuState.READY) false else RootManager.hasRoot()
+
     /** Викликати поза головним потоком. */
     fun level(): PrivilegeLevel = when {
-        RootManager.hasRoot() -> PrivilegeLevel.ROOT
+        hasRoot() -> PrivilegeLevel.ROOT
         ShizukuAccess.state.value != ShizukuState.READY -> PrivilegeLevel.NONE
         ShizukuAccess.uid == 0 -> PrivilegeLevel.ROOT
         else -> PrivilegeLevel.SHELL
     }
 
     fun exec(command: String, timeoutSec: Long = 30): RootManager.CmdResult =
-        if (RootManager.hasRoot()) RootManager.execRoot(command, timeoutSec) else ShizukuAccess.exec(command, timeoutSec)
+        if (hasRoot()) RootManager.execRoot(command, timeoutSec) else ShizukuAccess.exec(command, timeoutSec)
 }
