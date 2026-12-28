@@ -29,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -281,6 +282,7 @@ class AutoProfilesTest {
             .setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName, mode)
         access(AppOpsManager.MODE_DEFAULT)
         assertNull(ForegroundApp(app).current(now))
+        assertSame("one poll serves every listener", ForegroundApp.watch(app), ForegroundApp.watch(app))
 
         access(AppOpsManager.MODE_ALLOWED)
         assertTrue(ForegroundApp.hasAccess(app))

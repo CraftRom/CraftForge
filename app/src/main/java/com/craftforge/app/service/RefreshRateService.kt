@@ -140,7 +140,7 @@ class RefreshRateService : Service() {
     /** З вимкненим екраном не питаємо: лишається останній застосунок. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun apps(): Flow<String?> = DeviceStateWatcher(this, flowOf()).powerStates().map { it.isScreenOn }.distinctUntilChanged()
-        .flatMapLatest { if (it) ForegroundApp(this).watch() else emptyFlow() }
+        .flatMapLatest { if (it) ForegroundApp.watch(this) else emptyFlow() }
 
     @Synchronized
     private fun show(text: String) {

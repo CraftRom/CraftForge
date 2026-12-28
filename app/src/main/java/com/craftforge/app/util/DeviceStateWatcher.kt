@@ -11,7 +11,10 @@ import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.Process
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +46,7 @@ class DeviceStateWatcher(
         val needsApp = combine(rules, power) { rules, state -> rules.enabled && rules.apps.isNotEmpty() && state.isScreenOn }
         val app = needsApp.distinctUntilChanged()
             // Порожній потік лишає останнє значення: після вмикання екрана профіль не блимає.
-            .flatMapLatest { if (it) ForegroundApp(context).watch() else emptyFlow() }
+            .flatMapLatest { if (it) ForegroundApp.watch(context) else emptyFlow() }
             .onStart { emit(null) }
         combine(power, app.distinctUntilChanged()) { state, name -> state.copy(app = name) }
             .distinctUntilChanged().collect { send(it) }
@@ -94,13 +97,6 @@ class ForegroundApp(private val context: Context) {
         checkedAt = 0L
     }
 
-    fun watch(): Flow<String?> = flow {
-        while (true) {
-            emit(current())
-            delay(POLL_MS)
-        }
-    }
-
     internal fun current(now: Long = System.currentTimeMillis()): String? {
         if (!hasAccess(context)) {
             reset()
@@ -130,8 +126,31 @@ class ForegroundApp(private val context: Context) {
 
     companion object {
         private const val POLL_MS = 2_000L
+
+        /** Доступ дають зрідка, тож без нього питати щодві секунди нема чого. */
+        private const val NO_ACCESS_POLL_MS = 10_000L
         private const val OVERLAP_MS = 5_000L
         private const val FIRST_LOOK_MS = 3_600_000L
+
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private var shared: Pair<Context, Flow<String?>>? = null
+
+        /** Автопрофілі й частота екрана слухають одне опитування; без слухачів воно зупиняється. */
+        @Synchronized
+        fun watch(context: Context): Flow<String?> {
+            val app = context.applicationContext
+            shared?.takeIf { it.first === app }?.let { return it.second }
+            val apps = flow {
+                val reader = ForegroundApp(app)
+                while (true) {
+                    val hasAccess = hasAccess(app)
+                    emit(if (hasAccess) runCatching { reader.current() }.getOrNull() else null)
+                    delay(if (hasAccess) POLL_MS else NO_ACCESS_POLL_MS)
+                }
+            }.shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+            shared = app to apps
+            return apps
+        }
 
         fun hasAccess(context: Context): Boolean =
             context.getSystemService(AppOpsManager::class.java)
