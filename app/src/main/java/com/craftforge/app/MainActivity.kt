@@ -17,10 +17,13 @@ import androidx.lifecycle.lifecycleScope
 import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.RefreshRateService
 import com.craftforge.app.service.TweaksService
+import com.craftforge.app.ui.intro.IntroOverlay
+import com.craftforge.app.ui.intro.IntroState
 import com.craftforge.app.ui.navigation.CraftForgeApp
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.theme.fadeOutSplash
+import com.craftforge.app.ui.theme.handOverSplash
 import com.craftforge.app.ui.theme.splashTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.update.Updater
@@ -55,7 +58,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        fadeOutSplash()
+        // Хто відкрив історію зі сповіщення, прийшов по дані: сцени з логотипом не показуємо.
+        val intro = IntroState.firstInProcess()?.takeIf { savedInstanceState == null && !intent.getBooleanExtra(EXTRA_BATTERY, false) }
+        if (intro != null) handOverSplash(intro) else fadeOutSplash()
         val appearance = AppearanceStore.get(this)
         setContent {
             val current by appearance.state.collectAsStateWithLifecycle()
@@ -63,6 +68,7 @@ class MainActivity : ComponentActivity() {
             val openHistory by isHistoryRequested.collectAsStateWithLifecycle()
             DeviceTheme(current) {
                 CraftForgeApp(deviceInfo, current, appearance::set, openHistory = openHistory, onHistoryOpened = { isHistoryRequested.value = false })
+                if (intro != null) IntroOverlay(intro)
             }
         }
         // Вікно root-менеджера не має з'являтися під запитом системи: там його легко не помітити.

@@ -4,12 +4,17 @@ import android.app.Activity
 import android.view.View
 import android.view.animation.PathInterpolator
 import androidx.annotation.StyleRes
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import com.craftforge.app.R
+import com.craftforge.app.ui.intro.IntroState
 import java.time.Duration
 import java.time.Instant
 
 private const val EXIT_MS = 220L
 private const val EXIT_SCALE = 1.2f
+
+private const val MAX_VISIBLE_DP = 220
 
 /** Довше за саму анімацію емблеми чекати нема чого, хоч би що назвала прошивка. */
 private const val MAX_WAIT_MS = 500L
@@ -25,6 +30,30 @@ internal fun Appearance.splashTheme(): Int = when {
 /** Замість миттєвої заміни заставка розчиняється, відкриваючи вже готовий екран під нею. */
 internal fun Activity.fadeOutSplash() = splashScreen.setOnExitAnimationListener { splash ->
     hideSplash(splash, splash.iconView, splashWait(splash.iconAnimationStart, splash.iconAnimationDuration, Instant.now()), splash::remove)
+}
+
+/** Логотип заставки оживає вже в застосунку, на тому самому місці й того самого розміру. */
+internal fun Activity.handOverSplash(intro: IntroState) = splashScreen.setOnExitAnimationListener { splash ->
+    splash.postDelayed({
+        intro.place(splash.iconView?.let(::logoBounds))
+        // За два кадри застосунок уже намалює логотип під заставкою, тож її зникнення непомітне.
+        splash.postOnAnimation { splash.postOnAnimation { splash.remove(); intro.start() } }
+    }, splashWait(splash.iconAnimationStart, splash.iconAnimationDuration, Instant.now()))
+}
+
+private fun logoBounds(icon: View): Rect? {
+    val at = IntArray(2).also(icon::getLocationInWindow)
+    return logoBounds(at[0], at[1], icon.width, icon.height, icon.resources.displayMetrics.density)
+}
+
+/**
+ * Android показує лише середину значка, дві третини його сторони, і саме такий розмір має елемент заставки.
+ * Більший елемент означає, що прошивка вмістила в нього весь значок.
+ */
+internal fun logoBounds(left: Int, top: Int, width: Int, height: Int, density: Float): Rect? {
+    if (width <= 0 || height <= 0) return null
+    val side = if (width > MAX_VISIBLE_DP * density) width.toFloat() else width * 1.5f
+    return Rect(Offset(left + width / 2f, top + height / 2f), side / 2)
 }
 
 /** Скільки лишилося до кінця анімації емблеми. На повільному телефоні вона зазвичай уже завершилася. */

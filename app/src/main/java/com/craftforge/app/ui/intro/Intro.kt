@@ -1,0 +1,145 @@
+package com.craftforge.app.ui.intro
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.craftforge.app.R
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal const val INTRO_TAG = "intro"
+private const val FADE_MS = 260
+private const val EXIT_SCALE = 1.06f
+
+/** Прошивка може й не показати власної заставки, тож без її сигналу починаємо самі. */
+private const val SPLASH_WAIT_MS = 1_000L
+
+/** Розмір логотипа в заставці Android, коли прошивка не сказала свого. */
+private val LOGO_SIZE = 288.dp
+
+/** Живе разом з активністю й приймає логотип від системної заставки. */
+internal class IntroState {
+    /** Де система намалювала логотип, у пікселях вікна. Звідти він і оживає, без стрибка. */
+    var logo by mutableStateOf<Rect?>(null)
+        private set
+    var isOver by mutableStateOf(false)
+        private set
+    private val started = CompletableDeferred<Unit>()
+
+    fun place(logo: Rect?) { this.logo = logo }
+    fun start() { started.complete(Unit) }
+    fun finish() { isOver = true }
+    suspend fun awaitStart() { withTimeoutOrNull(SPLASH_WAIT_MS) { started.await() } }
+
+    companion object {
+        private var isShown = false
+
+        /** Раз за життя процесу: повернення до відкритої програми чекати не змушує. */
+        fun firstInProcess(): IntroState? = if (isShown) null else IntroState().also { isShown = true }
+
+        internal fun resetForTests() { isShown = false }
+    }
+}
+
+/**
+ * Продовження системної заставки: та анімує лише значок, і не довше за секунду. Екран програми тим часом
+ * готується під нею, а дотик пропускає решту сцени. Час читає тільки малювання, тож перекомпонування немає.
+ */
+@Composable
+internal fun IntroOverlay(state: IntroState) {
+    if (state.isOver) return
+    val time = remember { Animatable(0f) }
+    val exit = remember { Animatable(0f) }
+    var isSkipped by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        state.awaitStart()
+        val scene = launch { time.animateTo(INTRO_MS.toFloat(), tween(INTRO_MS, easing = LinearEasing)) }
+        launch { snapshotFlow { isSkipped }.collect { if (it) scene.cancel() } }.also { skip ->
+            scene.join()
+            skip.cancel()
+        }
+        exit.animateTo(1f, tween(FADE_MS, easing = FastOutLinearInEasing))
+        state.finish()
+    }
+
+    val image = ImageVector.vectorResource(R.drawable.ic_launcher_foreground)
+    val parts = remember(image) { LogoParts.of(image) }
+    val logoColor = colorResource(R.color.splash_logo)
+    val colors = MaterialTheme.colorScheme
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    val style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold, color = colors.onBackground)
+    val name = buildAnnotatedString {
+        append(APP_NAME.take(5))
+        withStyle(SpanStyle(color = colors.primary)) { append(APP_NAME.drop(5)) }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            // Екран під сценою вже доступний TalkBack, а сама вона нічого не повідомляє.
+            .clearAndSetSemantics { testTag = INTRO_TAG }
+            .pointerInput(Unit) { detectTapGestures { isSkipped = true } }
+            .graphicsLayer { alpha = 1 - exit.value }
+    ) {
+        Spacer(
+            Modifier.fillMaxSize().drawWithCache {
+                val text = measurer.measure(name, style)
+                val place = state.logo ?: LOGO_SIZE.toPx().let { Rect(Offset((size.width - it) / 2, (size.height - it) / 2), Size(it, it)) }
+                val unit = place.width / LOGO_VIEWPORT
+                val textAt = Offset(place.center.x - text.size.width / 2f, place.center.y + 25f * unit + 28.dp.toPx())
+                val caret = Size(2.dp.toPx(), text.size.height * 0.72f)
+                onDrawBehind {
+                    val now = time.value.toInt()
+                    drawRect(colors.background)
+                    withTransform({
+                        val scale = 1 + (EXIT_SCALE - 1) * exit.value
+                        scale(scale, scale, place.center)
+                        translate(place.left, place.top)
+                        scale(unit, unit, Offset.Zero)
+                    }) { parts.draw(this, LogoPose.at(now), logoColor, colors.background) }
+
+                    val letters = LogoPose.lettersAt(now)
+                    val end = textAt.x + text.getHorizontalPosition(letters, usePrimaryDirection = true)
+                    if (letters > 0) clipRect(right = end) { drawText(text, topLeft = textAt) }
+                    if (LogoPose.isCursorShown(now)) {
+                        drawRect(colors.primary, Offset(end + 2.dp.toPx(), textAt.y + (text.size.height - caret.height) / 2), caret)
+                    }
+                }
+            }
+        )
+    }
+}
