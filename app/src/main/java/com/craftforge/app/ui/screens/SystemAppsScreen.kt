@@ -142,7 +142,8 @@ internal fun SystemAppsList(
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val text = query.trim()
-    val shown = apps.filter { filter.matches(it) && (it.name.contains(text, true) || it.packageName.contains(text, true)) }
+    val shown = remember(apps, filter, text) { apps.filter { filter.matches(it) && (it.name.contains(text, true) || it.packageName.contains(text, true)) } }
+    val counts = remember(apps) { AppFilter.entries.associateWith { apps.count(it.matches) } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -160,7 +161,7 @@ internal fun SystemAppsList(
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                 AppFilter.entries.forEach { item ->
-                    FilterChip(filter == item, { filter = item }, { Text("${stringResource(item.title)} · ${apps.count(item.matches)}") })
+                    FilterChip(filter == item, { filter = item }, { Text("${stringResource(item.title)} · ${counts[item]}") })
                 }
             }
         }
