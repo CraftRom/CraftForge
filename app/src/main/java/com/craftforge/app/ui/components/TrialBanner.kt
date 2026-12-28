@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -106,5 +107,5 @@ private fun TrialMessage(leftMs: Long, modifier: Modifier = Modifier) {
 @Composable
 private fun TrialActions(onKeep: () -> Unit, onRevert: () -> Unit, modifier: Modifier = Modifier) {
     TextButton(onClick = onRevert, modifier = modifier) { Text(stringResource(R.string.trial_revert)) }
-    Button(onClick = onKeep, modifier = modifier) { Text(stringResource(R.string.trial_keep)) }
+    Button(onClick = onKeep, shapes = ButtonDefaults.shapes(), modifier = modifier) { Text(stringResource(R.string.trial_keep)) }
 }

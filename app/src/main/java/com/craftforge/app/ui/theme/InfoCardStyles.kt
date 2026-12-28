@@ -1,8 +1,10 @@
 package com.craftforge.app.ui.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -185,14 +187,19 @@ fun SettingsSwitchRow(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    // Спільне джерело: повзунок перемикача відгукується на дотик до будь-якого місця рядка.
+    val touches = remember { MutableInteractionSource() }
     SettingsRow(
         title = title,
         subtitle = subtitle,
         styles = styles,
         enabled = enabled,
-        modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+        modifier = Modifier.toggleable(
+            value = checked, interactionSource = touches, indication = LocalIndication.current,
+            enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange
+        )
     ) {
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, interactionSource = touches)
     }
 }
 

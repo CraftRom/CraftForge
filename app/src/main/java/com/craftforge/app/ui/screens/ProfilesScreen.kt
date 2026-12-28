@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -180,13 +181,13 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
                     profiles.forEachIndexed { index, profile ->
                         if (index > 0) SettingsDivider(styles)
                         ProfileRow(profile, stringResource(R.string.profile_tweak_count, profile.tweaks.size), profile.tweaks == saved, !isApplying, styles, ::choose) {
-                            IconButton(onClick = {
+                            IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
                                 toExport = profile.name
                                 exporter.launch("CraftForge-${profile.name.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_")}.json")
                             }) {
                                 Icon(AppIcons.Share, stringResource(R.string.profile_export_named, profile.name), tint = styles.accentColor)
                             }
-                            IconButton(onClick = { toDelete = profile }) {
+                            IconButton(onClick = { toDelete = profile }, shapes = IconButtonDefaults.shapes()) {
                                 Icon(AppIcons.Delete, stringResource(R.string.profile_delete_named, profile.name), tint = styles.mutedTextColor)
                             }
                         }

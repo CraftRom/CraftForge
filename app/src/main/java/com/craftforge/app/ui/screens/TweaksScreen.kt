@@ -315,7 +315,7 @@ fun ConfigScreenLayout(title: String, styles: InfoCardStyles, onBack: () -> Unit
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                     Icon(imageVector = AppIcons.Back, contentDescription = stringResource(R.string.common_back), tint = styles.titleTextColor)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
