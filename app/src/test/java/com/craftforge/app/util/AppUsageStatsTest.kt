@@ -101,6 +101,13 @@ class AppUsageStatsTest {
     }
 
     @Test
+    fun `traffic of a number without apps is skipped`() {
+        shadowOf(app.packageManager).setPackagesForUid(10333)
+        val report = stats(emptyList(), mapOf(10333 to Traffic(5, 5))).report(BatteryHistory.DAY_MS)!!
+        assertEquals(emptyList<AppUse>(), report.apps)
+    }
+
+    @Test
     fun `apps with a common number are one row and the system has no name`() {
         install(10201, "x.game")
         install(10202, "x.sync", "x.core")
