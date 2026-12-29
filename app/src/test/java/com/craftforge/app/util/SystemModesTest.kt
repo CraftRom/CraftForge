@@ -84,6 +84,14 @@ class SystemModesTest {
     }
 
     @Test
+    fun `schedule returns whatever this Android calls it`() = listOf("custom", "custom_schedule", "custom_bedtime").forEach { name ->
+        system["night"] = name
+        assertTrue(name, modes().turnOn(SystemMode.DARK_THEME))
+        assertTrue(modes().restoreAll())
+        assertEquals(name, system["night"])
+    }
+
+    @Test
     fun `without access nothing is remembered and the original is not lost`() {
         hasAccess = false
         assertFalse(modes().turnOn(SystemMode.DARK_THEME))

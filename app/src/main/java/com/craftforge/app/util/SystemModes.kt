@@ -124,7 +124,8 @@ class SystemModes internal constructor(private val prefs: SharedPreferences, pri
 
     companion object {
         private const val KEY_RULES = "rules"
-        private val NIGHT_STATE = Regex("Night mode: (yes|no|auto|custom_schedule|custom_bedtime)\\b")
+        /** Android 12 називає розклад просто `custom`. */
+        private val NIGHT_STATE = Regex("Night mode: (yes|no|auto|custom_schedule|custom_bedtime|custom)\\b")
 
         @Volatile
         private var instance: SystemModes? = null
