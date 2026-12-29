@@ -86,7 +86,7 @@ class SystemAppsTest {
         assertEquals(false, apps.list().single { it.packageName == "x.game" }.isSystem)
         shell("") { install("x.game", isEnabled = false, isSystem = false) }
         assertEquals("not a system app", apps.change("x.game", AppAction.REMOVE))
-        assertTrue(commands.isEmpty())
+        assertEquals(emptyList<String>(), commands)
         assertNull(apps.change("x.game", AppAction.DISABLE))
         assertEquals(setOf("x.game"), apps.changedHere())
     }

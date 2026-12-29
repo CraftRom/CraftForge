@@ -6,7 +6,7 @@
     android:minHeight="116dp"
     android:minResizeWidth="120dp"
     android:minResizeHeight="116dp"
-    android:previewLayout="@layout/widget_memory"
+    android:previewLayout="@layout/widget_preview_memory"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="2"
     android:targetCellHeight="2"

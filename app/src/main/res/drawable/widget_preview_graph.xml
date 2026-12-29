@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Вигадана доба для вікна вибору віджетів; кольори ті самі, що й у WidgetHistory. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="146dp"
+    android:height="41dp"
+    android:viewportWidth="292"
+    android:viewportHeight="82">
+    <path
+        android:pathData="M0,5 H272 M0,38.5 H272 M0,72 H272 M136.0,5 V72"
+        android:strokeColor="#40808080"
+        android:strokeWidth="1" />
+    <path
+        android:pathData="M2.0,29.1 L35.5,31.8 L57.8,40.5 L85.8,49.2 L85.8,72 L2.0,72 Z"
+        android:fillColor="#2E3F7FD6" />
+    <path
+        android:pathData="M85.8,49.2 L108.1,14.4 L119.2,10.4 L119.2,72 L85.8,72 Z"
+        android:fillColor="#2EA75FCA" />
+    <path
+        android:pathData="M119.2,10.4 L147.2,15.7 L169.5,19.1 L214.2,24.4 L247.7,25.8 L270.0,26.4 L270.0,72 L119.2,72 Z"
+        android:fillColor="#2E3F7FD6" />
+    <path
+        android:pathData="M2.0,29.1 L35.5,31.8 L57.8,40.5 L85.8,49.2"
+        android:strokeColor="#3F7FD6"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M85.8,49.2 L108.1,14.4 L119.2,10.4"
+        android:strokeColor="#A75FCA"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M119.2,10.4 L147.2,15.7 L169.5,19.1 L214.2,24.4 L247.7,25.8 L270.0,26.4"
+        android:strokeColor="#3F7FD6"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M35.5,79 H57.8 M64.5,79 H82.4 M120.4,79 H144.9 M153.9,79 H167.3 M258.8,79 H270.0"
+        android:strokeColor="#7D8088"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M270.0,26.4 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
+        android:fillColor="#3F7FD6" />
+</vector>

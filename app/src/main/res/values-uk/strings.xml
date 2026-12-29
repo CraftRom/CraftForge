@@ -1209,7 +1209,8 @@
     <string name="widget_name">Стан телефона</string>
     <string name="widget_description">Батарея, її температура та пам\'ять</string>
     <string name="widget_battery">Батарея</string>
-    <string name="widget_temperature">Температура</string>
+    <string name="no_files_app">На телефоні немає програми для вибору файлів</string>
+    <string name="widget_temperature">Нагрів</string>
     <string name="widget_memory">Пам\'ять</string>
     <string name="widget_updated">Оновлено о %1$s</string>
     <string name="widget_refresh">Оновити</string>
@@ -1531,4 +1532,18 @@
     <string name="zram_config_protected">Після скидання неможливо повністю відновити параметри стиснення. Перебудову ZRAM вимкнено.</string>
     <string name="cpu_offline_protected">CraftForge не вимикає CPU 0 і залишає щонайменше два ядра активними. Перевірте список активних ядер.</string>
     <string name="storage_changed">Не вдалося підтвердити диск даних. Відкрийте налаштування сховища ще раз.</string>
+    <string name="preview_memory">4,8 ГБ</string>
+    <string name="preview_storage">84 ГБ</string>
+    <string name="preview_sleep">18 год 40 хв</string>
+    <string name="preview_temperature">31,5°C</string>
+    <string name="preview_updated">Оновлено о 10:30</string>
+    <string name="preview_from">пн 10:30</string>
+    <string name="preview_middle">пн 22:30</string>
+    <string name="preview_to">вт 10:30</string>
+    <string name="preview_legend"><font color="#3F7FD6">●</font> Від батареї\u0020\u0020\u0020<font color="#A75FCA">●</font> Заряджання\u0020\u0020\u0020<font color="#7D8088">●</font> Екран увімкнено</string>
+    <string name="preview_on">З екраном\n4 год 10 хв</string>
+    <string name="preview_off">Без екрана\n15 год 20 хв</string>
+    <string name="preview_on_rate" formatted="false">9,6%/год</string>
+    <string name="preview_off_rate" formatted="false">0,8%/год</string>
+    <string name="preview_drain_updated">24 години · Оновлено о 10:30</string>
 </resources>

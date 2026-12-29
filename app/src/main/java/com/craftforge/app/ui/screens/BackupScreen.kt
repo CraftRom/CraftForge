@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.launchOrTell
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
@@ -30,10 +31,10 @@ import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.SettingsBackup
 import com.craftforge.app.util.readAtMost
-import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 private const val MAX_BACKUP_CHARS = 1024 * 1024
 
@@ -91,11 +92,11 @@ fun BackupScreen(onBack: () -> Unit) {
             StyledBlockCard(title = "", styles = styles) {
                 SettingsNavigationRow(
                     stringResource(R.string.backup_create), stringResource(R.string.backup_create_text), styles, AppIcons.Share, enabled = !isBusy
-                ) { creator.launch("CraftForge-${LocalDate.now()}.json") }
+                ) { creator.launchOrTell(app, "CraftForge-${LocalDate.now()}.json") }
                 SettingsDivider(styles)
                 SettingsNavigationRow(
                     stringResource(R.string.backup_restore), stringResource(R.string.backup_restore_subtitle), styles, AppIcons.Import, enabled = !isBusy
-                ) { opener.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                ) { opener.launchOrTell(app, arrayOf("application/json", "text/plain", "application/octet-stream")) }
             }
         }
     }

@@ -27,7 +27,7 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="6dp"
-        android:progressTint="@android:color/system_accent1_500" />
+        android:progressDrawable="@drawable/widget_progress" />
 
     <TextView
         android:id="@+id/widget_off"
@@ -42,5 +42,5 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="6dp"
-        android:progressTint="@android:color/system_accent1_500" />
+        android:progressDrawable="@drawable/widget_progress" />
 </LinearLayout>

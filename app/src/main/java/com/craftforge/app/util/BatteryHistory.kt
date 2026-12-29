@@ -93,8 +93,13 @@ class BatteryHistory internal constructor(private val file: File, private val cl
 
     private var prunedAt: Long? = null
 
-    /** Уже прочитані записи: віджети й екран часто питають про той самий файл. Діє до наступної зміни файла. */
-    private class Loaded(val since: Long, val samples: List<BatterySample>)
+    /**
+     * Уже прочитані записи: віджети й екран часто питають про той самий файл. Новий запис дописуємо й сюди, інакше
+     * кожен відсоток заряду змушував би перечитувати весь місяць.
+     *
+     * @param until коли прочитати знову, щоб у пам'яті не накопичувалося зайвого.
+     */
+    private class Loaded(val since: Long, val until: Long, val samples: List<BatterySample>)
 
     private var loaded: Loaded? = null
 
@@ -122,9 +127,13 @@ class BatteryHistory internal constructor(private val file: File, private val cl
 
     @Synchronized
     fun add(sample: BatterySample) {
-        loaded = null
+        // Невдалий запис має лишити читання з файла.
+        val known = loaded.also { loaded = null }
+        val isPruned = prunedAt
         runCatching { prune() }
+        var isSame = isPruned == prunedAt
         if (file.length() > MAX_BYTES) {
+            isSame = false
             // Довгі назви профілів роблять рядки довшими, тож міряємо байтами: інакше файл лишався б завеликим
             // і переписувався з кожним записом.
             var left = MAX_BYTES / 2
@@ -140,7 +149,13 @@ class BatteryHistory internal constructor(private val file: File, private val cl
             // Після перерваного запису наступний вимір має починатися з нового рядка.
             val interrupted = end > 0 && output.read() != '\n'.code
             if (interrupted) output.write('\n'.code)
-            output.write(format(if (interrupted) sample.copy(isStart = true) else sample).toByteArray())
+            val line = format(if (interrupted) sample.copy(isStart = true) else sample)
+            output.write(line.toByteArray())
+            val written = parse(line.trimEnd('\n'))
+            // Після переведення годинника назад порядок записів уже інший.
+            if (isSame && known != null && written != null && known.samples.lastOrNull()?.let { it.timeMs <= written.timeMs } != false) {
+                loaded = Loaded(known.since, known.until, known.samples + written)
+            }
         }
     }
 
@@ -163,9 +178,9 @@ class BatteryHistory internal constructor(private val file: File, private val cl
         val now = clock()
         val since = now - periodMs
         runCatching { prune() }
-        val samples = loaded?.takeIf { it.since <= since }?.samples ?: list(0).let { all ->
+        val samples = loaded?.takeIf { it.since <= since && now < it.until }?.samples ?: list(0).let { all ->
             // Запис перед межею теж потрібен: він описує початок проміжку.
-            all.drop((all.indexOfLast { it.timeMs < since }).coerceAtLeast(0)).also { loaded = Loaded(since, it) }
+            all.drop((all.indexOfLast { it.timeMs < since }).coerceAtLeast(0)).also { loaded = Loaded(since, now + DAY_MS, it) }
         }
         return period(samples, since, now, isRecording)
     }

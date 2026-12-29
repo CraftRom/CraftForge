@@ -32,8 +32,8 @@ import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.ServiceLog
 import com.craftforge.app.util.TweakPrefs
-import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.util.TweakProfiles
+import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.widget.Refresh
 import com.craftforge.app.widget.WidgetUpdates
 import kotlinx.coroutines.CancellationException
@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** Чому запису немає, хоча користувач його ввімкнув. */
 sealed interface StartFailure {
@@ -268,7 +269,8 @@ class BatteryHistoryService : Service() {
                     launch { record() }
                     launch { limitCharge(battery) }
                     launch {
-                        battery.collect {
+                        // Десяті частки градуса міняються щомиті, і заради них малювати віджети не варто.
+                        battery.map { Triple(it.percent, it.isPlugged, it.temperatureC?.roundToInt()) }.distinctUntilChanged().collect {
                             if (!isRunning) WidgetUpdates.refresh(applicationContext, Refresh.BATTERY)
                         }
                     }

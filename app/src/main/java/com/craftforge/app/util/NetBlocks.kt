@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.edit
 import com.craftforge.app.shell.PrivilegeLevel
 import com.craftforge.app.shell.Privileged
@@ -59,8 +60,13 @@ class NetBlocks internal constructor(private val app: Context, private val exec:
         val gone = blocked().filterTo(mutableSetOf()) { uid(it) == null }
         // Встановлений знову застосунок — уже новий, і заборони для нього ніхто не просив.
         if (gone.isNotEmpty()) save(blocked() - gone)
-        return blocked().map { write(it, true) == null }.all { it }
+        return blocked().map { write(it, true) == null }.all { it }.also { if (it) prefs.edit { putInt(KEY_BOOT, bootCount()) } }
     }
+
+    /** Система пам'ятає заборони до перезавантаження, а процес застосунку створює щоразу заради віджета. */
+    internal val isApplied: Boolean get() = bootCount().let { it > 0 && prefs.getInt(KEY_BOOT, 0) == it }
+
+    private fun bootCount() = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
     private fun save(names: Set<String>) = prefs.edit(commit = true) { putStringSet(KEY, names) }
 
@@ -88,6 +94,7 @@ class NetBlocks internal constructor(private val app: Context, private val exec:
 
     companion object {
         private const val KEY = "blocked"
+        private const val KEY_BOOT = "applied_boot"
         private val CHAIN = Regex("chain:(enabled|disabled)")
 
         fun get(context: Context) = NetBlocks(context.applicationContext) { Privileged.exec(it) }
@@ -95,7 +102,7 @@ class NetBlocks internal constructor(private val app: Context, private val exec:
         /** Shizuku, коли запускається, сама будить застосунок, тож постійна служба для цього не потрібна. */
         fun applyIfNeeded(context: Context): Boolean {
             val blocks = get(context)
-            return blocks.blocked().isEmpty() || (Privileged.level() != PrivilegeLevel.NONE && blocks.apply())
+            return blocks.blocked().isEmpty() || blocks.isApplied || (Privileged.level() != PrivilegeLevel.NONE && blocks.apply())
         }
     }
 }

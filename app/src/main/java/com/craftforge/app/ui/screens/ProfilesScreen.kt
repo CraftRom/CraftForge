@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.launchOrTell
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.RootRequiredCard
@@ -183,7 +184,7 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ProfileRow(profile, stringResource(R.string.profile_tweak_count, profile.tweaks.size), profile.tweaks == saved, !isApplying, styles, ::choose) {
                             IconButton(shapes = IconButtonDefaults.shapes(), onClick = {
                                 toExport = profile.name
-                                exporter.launch("CraftForge-${profile.name.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_")}.json")
+                                exporter.launchOrTell(app, "CraftForge-${profile.name.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_")}.json")
                             }) {
                                 Icon(AppIcons.Share, stringResource(R.string.profile_export_named, profile.name), tint = styles.accentColor)
                             }
@@ -209,7 +210,7 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
                     subtitle = stringResource(R.string.profile_import_subtitle),
                     icon = AppIcons.Import,
                     styles = styles
-                ) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                ) { importer.launchOrTell(app, arrayOf("application/json", "text/plain", "application/octet-stream")) }
             }
         }
     }

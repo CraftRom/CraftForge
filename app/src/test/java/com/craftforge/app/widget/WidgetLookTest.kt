@@ -1,6 +1,7 @@
 package com.craftforge.app.widget
 
 import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -112,12 +113,14 @@ class WidgetLookTest {
                 checkTexts(full, view)
             }
             for ((width, height) in listOf(230 to 158, 380 to 200)) {
-                check("chart", history.chart(context, BatteryNow(100, false, 31f)), width, height)
+                check("chart", history.chart(context, BatteryNow(100, false, 31f), SizeF(width.toFloat(), height.toFloat())), width, height)
                 check("chart-empty", empty.chart(context, null), width, height)
                 check("drain", history.profiles(context), width, height)
             }
             val single = history { TweakProfiles.STOCK }
-            for ((width, height) in listOf(230 to 158, 230 to 234, 335 to 264, 335 to 400)) check("drain-one", single.profiles(context), width, height)
+            for ((width, height) in listOf(230 to 158, 230 to 234, 230 to 250, 335 to 264, 335 to 400)) {
+                check("drain-one", single.profiles(context, SizeF(width.toFloat(), height.toFloat())), width, height)
+            }
             for ((width, height) in listOf(230 to 234, 335 to 264)) check("drain-two", history.profiles(context), width, height)
             for (width in listOf(180, 320)) check("status", StatusWidget.views(context, BatteryNow(100, false, 41.5f), Reading(1, 100)), width, 90)
             Metric.entries.forEach { metric ->
@@ -128,12 +131,31 @@ class WidgetLookTest {
     }
 
     @Test
+    fun `the picker shows sample data for every widget`() {
+        val previews = mapOf(
+            R.layout.widget_preview_status to (250 to 90), R.layout.widget_preview_chart to (250 to 158), R.layout.widget_preview_drain to (250 to 158),
+            R.layout.widget_preview_memory to (120 to 116), R.layout.widget_preview_storage to (120 to 116), R.layout.widget_preview_sleep to (120 to 116)
+        )
+        val used = AppWidgetManager.getInstance(app).getInstalledProvidersForPackage(app.packageName, null).map { it.previewLayout }
+        if (used.isNotEmpty()) assertEquals(previews.keys, used.toSet())
+        fun texts(view: View): List<TextView> = if (view is ViewGroup) (0 until view.childCount).flatMap { texts(view.getChildAt(it)) } else listOfNotNull(view as? TextView)
+        for (language in listOf("uk", "en-US")) for (isNight in listOf(false, true)) for ((layout, size) in previews) {
+            val context = context(isNight = isNight, language = language)
+            val name = "${app.resources.getResourceEntryName(layout)}-$language-${if (isNight) "night" else "day"}"
+            val view = show(context, RemoteViews(app.packageName, layout), size.first, size.second)
+            save(name, view)
+            checkTexts(name, view)
+            texts(view).forEach { assertTrue("$name: empty text", it.text.isNotBlank() && it.text.toString() != "—") }
+        }
+    }
+
+    @Test
     fun `few profiles fill the whole widget`() {
         fun blocks(history: WidgetHistory, height: Int): ViewGroup? {
             val view = show(context(), history.profiles(context()), 335, height)
             val blocks = view.findViewById<ViewGroup>(R.id.widget_blocks)
             // Графік додаємо, лише коли профіль один і місце лишається.
-            assertEquals(blocks.childCount == 1 && height >= 234, view.findViewById<View>(R.id.widget_extra).visibility == View.VISIBLE)
+            assertEquals(blocks.childCount == 1 && height >= 250, view.findViewById<View>(R.id.widget_extra).visibility == View.VISIBLE)
             assertEquals(blocks.visibility == View.VISIBLE, view.findViewById<View>(R.id.widget_profiles).visibility != View.VISIBLE)
             return blocks.takeIf { it.visibility == View.VISIBLE }
         }
