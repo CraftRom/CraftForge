@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.SmoothProgress
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsNavigationRow
@@ -72,7 +72,7 @@ internal fun OptimizeRow(packages: List<String>, styles: InfoCardStyles, optimiz
         isAsking = false
         optimizer.start(tweakScope + Dispatchers.IO, packages)
     }
-    if (state.isRunning) LinearProgressIndicator({ state.done.toFloat() / state.total }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+    if (state.isRunning) SmoothProgress(state.done.toFloat() / state.total, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
 }
 
 /** Дії у вікні застосунку. Для потрібних телефону застосунків їх немає. */

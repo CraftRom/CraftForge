@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -45,11 +46,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
+import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.AppAction
@@ -139,9 +142,9 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
     }
 
     ConfigScreenLayout(title = stringResource(R.string.apps_title), styles = styles, onBack = onBack) {
-        val loaded = apps
-        if (loaded == null) LoadingCards(styles)
+        FadeSwitch(apps, key = { it == null }) { loaded -> if (loaded == null) LoadingCards(styles)
         else SystemAppsList(loaded, canChange = isRooted || shizuku == ShizukuState.READY, busy, styles, onAccess, remember(loaded) { store.changedHere() }, ::changeMany, ::change)
+        }
     }
 }
 
@@ -177,9 +180,10 @@ internal fun SystemAppsList(
                 }
             }
         }
+        if (shown.isEmpty() && text.isNotEmpty()) item(key = "empty") { SettingsRow(stringResource(R.string.search_empty), stringResource(R.string.search_empty_text), styles = styles) }
         items(shown, key = { it.packageName }) { item ->
             Row(
-                Modifier
+                Modifier.animateItem()
                     .fillMaxWidth()
                     .clickable(enabled = busy == null, role = Role.Button) { selected = item.packageName }
                     .heightIn(min = 64.dp)
@@ -256,7 +260,7 @@ private fun AppDialog(item: SystemApp, canChange: Boolean, onDismiss: () -> Unit
         onDismissRequest = onDismiss,
         title = { Text(item.name) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${item.packageName}\n${stringResource(item.state.text())}", style = MaterialTheme.typography.bodySmall)
                 Text(
                     stringResource(

@@ -319,10 +319,12 @@ internal fun AppPicker(excluded: Set<String>, onDismiss: () -> Unit, onPick: (St
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else {
                     val shown = found.filter { it.packageName !in excluded && (it.name.contains(query.trim(), true) || it.packageName.contains(query.trim(), true)) }
+                    if (shown.isEmpty()) Text(stringResource(R.string.search_empty), style = MaterialTheme.typography.bodyMedium)
                     LazyColumn(Modifier.heightIn(max = 420.dp)) {
                         items(shown, key = { it.packageName }) { entry ->
                             Row(
                                 Modifier
+                                    .animateItem()
                                     .fillMaxWidth()
                                     .clickable(role = Role.Button) { onPick(entry.packageName) }
                                     .heightIn(min = 56.dp)

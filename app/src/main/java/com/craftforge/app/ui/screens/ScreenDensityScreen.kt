@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -58,6 +59,7 @@ fun ScreenDensityScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> U
     var isBusy by remember { mutableStateOf(false) }
     val widthPx = remember(state) { context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds.let { minOf(it.width(), it.height()) } }
     LaunchedEffect(hasAccess) {
+        isLoaded = false
         if (hasAccess) CrashLog.loadOrNull("ScreenDensity") { store.read() }
         isLoaded = true
     }
@@ -76,15 +78,16 @@ fun ScreenDensityScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> U
     }
     ConfigScreenLayout(title = stringResource(R.string.density_title), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            val density = state.density
-            when {
-                !hasAccess -> StyledBlockCard(title = "", styles = styles) {
-                    SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.density_needs_access), styles, AppIcons.Shizuku, onClick = onAccess)
-                }
-                density != null -> DensityCards(density, widthPx, isBusy, styles) { value -> act { store.change(value, tweakScope) } }
-                !isLoaded -> LoadingCards(styles)
-                else -> StyledBlockCard(title = "", styles = styles) {
-                    SettingsRow(stringResource(R.string.power_refused), stringResource(R.string.density_refused), styles = styles)
+            FadeSwitch(Triple(hasAccess, isLoaded, state.density), key = { if (it.first && it.third != null) true else it.first to it.second }) { (hasAccess, isLoaded, density) ->
+                when {
+                    !hasAccess -> StyledBlockCard(title = "", styles = styles) {
+                        SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.density_needs_access), styles, AppIcons.Shizuku, onClick = onAccess)
+                    }
+                    density != null -> DensityCards(density, widthPx, isBusy, styles) { value -> act { store.change(value, tweakScope) } }
+                    !isLoaded -> LoadingCards(styles)
+                    else -> StyledBlockCard(title = "", styles = styles) {
+                        SettingsRow(stringResource(R.string.power_refused), stringResource(R.string.density_refused), styles = styles)
+                    }
                 }
             }
         }

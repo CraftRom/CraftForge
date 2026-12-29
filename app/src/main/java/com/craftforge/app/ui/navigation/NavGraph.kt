@@ -1,8 +1,10 @@
 package com.craftforge.app.ui.navigation
 
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -77,7 +79,7 @@ fun CraftForgeApp(
         NavHost(
             navController = navController,
             startDestination = HOME_ROUTE,
-            modifier = Modifier.fillMaxSize().padding(innerPadding).wrapContentWidth().widthIn(max = 840.dp),
+            modifier = Modifier.fillMaxSize().padding(innerPadding).consumeWindowInsets(innerPadding).imePadding().wrapContentWidth().widthIn(max = 840.dp),
             enterTransition = { transitions.enterForward },
             exitTransition = { transitions.exitForward },
             popEnterTransition = { transitions.enterBack },

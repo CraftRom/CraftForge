@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -83,23 +84,25 @@ fun PrivateDnsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
     }
     ConfigScreenLayout(title = stringResource(R.string.hidden_private_dns), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            when {
-                !hasAccess -> StyledBlockCard(title = "", styles = styles) {
-                    SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.dns_needs_access), styles, AppIcons.Shizuku, onClick = onAccess)
-                }
-                !isLoaded -> LoadingCards(styles)
-                else -> PrivateDnsCards(current, checking, result, styles) { choice ->
-                    if (checking == null) {
-                        checking = choice
-                        result = null
-                        // Зміна має завершитися, навіть якщо вийти з екрана.
-                        tweakScope.launch {
-                            try {
-                                val (outcome, now) = withContext(Dispatchers.IO) { dns.set(choice) to dns.read() }
-                                result = outcome
-                                current = now
-                            } finally {
-                                checking = null
+            FadeSwitch(hasAccess to isLoaded, key = { it }) { (hasAccess, isLoaded) ->
+                when {
+                    !hasAccess -> StyledBlockCard(title = "", styles = styles) {
+                        SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.dns_needs_access), styles, AppIcons.Shizuku, onClick = onAccess)
+                    }
+                    !isLoaded -> LoadingCards(styles)
+                    else -> PrivateDnsCards(current, checking, result, styles) { choice ->
+                        if (checking == null) {
+                            checking = choice
+                            result = null
+                            // Зміна має завершитися, навіть якщо вийти з екрана.
+                            tweakScope.launch {
+                                try {
+                                    val (outcome, now) = withContext(Dispatchers.IO) { dns.set(choice) to dns.read() }
+                                    result = outcome
+                                    current = now
+                                } finally {
+                                    checking = null
+                                }
                             }
                         }
                     }

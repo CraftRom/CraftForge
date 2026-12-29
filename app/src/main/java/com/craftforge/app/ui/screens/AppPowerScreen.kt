@@ -3,21 +3,19 @@ package com.craftforge.app.ui.screens
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,7 +40,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
+import com.craftforge.app.ui.components.ShareBar
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsNavigationRow
@@ -86,7 +86,7 @@ fun AppPowerScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) 
             }
             return@ConfigScreenLayout
         }
-        when (val now = state) {
+        FadeSwitch(state, key = { it::class }) { now -> when (now) {
             PowerState.Loading -> LoadingCards(styles)
             PowerState.Refused -> StyledBlockCard(title = "", styles = styles) {
                 SettingsRow(stringResource(R.string.power_refused), stringResource(R.string.power_refused_text), styles = styles)
@@ -106,7 +106,7 @@ fun AppPowerScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) 
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -121,7 +121,7 @@ internal fun AppPowerList(apps: List<AppPower>, isBusy: Boolean, styles: InfoCar
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = styles.mutedTextColor, style = MaterialTheme.typography.bodyMedium
             )
         }
-        items(apps, key = { "app:" + it.key }) { item -> AppPowerRow(item, top, enabled = !isBusy && item.packages.isNotEmpty(), styles) { selected = item.key } }
+        items(apps, key = { "app:" + it.key }) { item -> AppPowerRow(item, top, enabled = !isBusy && item.packages.isNotEmpty(), styles, Modifier.animateItem()) { selected = item.key } }
     }
     apps.firstOrNull { it.packages.isNotEmpty() && it.key == selected }?.let { item ->
         PowerDialog(item, onDismiss = { selected = null }) {
@@ -132,8 +132,8 @@ internal fun AppPowerList(apps: List<AppPower>, isBusy: Boolean, styles: InfoCar
 }
 
 @Composable
-private fun AppPowerRow(item: AppPower, top: Double, enabled: Boolean, styles: InfoCardStyles, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+private fun AppPowerRow(item: AppPower, top: Double, enabled: Boolean, styles: InfoCardStyles, modifier: Modifier, onClick: () -> Unit) = Row(
+    modifier.fillMaxWidth().clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
 ) {
     AppIcon(item.packages.firstOrNull() ?: "android")
@@ -149,10 +149,7 @@ private fun AppPowerRow(item: AppPower, top: Double, enabled: Boolean, styles: I
                 if (share == null) stringResource(R.string.power_mah, AppPowerStats.format(mah)) else stringResource(R.string.power_mah_share, AppPowerStats.format(mah), share),
                 style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor
             )
-            if (top > 0) Box(
-                Modifier.fillMaxWidth((mah / top).toFloat().coerceIn(0.01f, 1f)).height(4.dp)
-                    .background(styles.accentColor, RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
-            )
+            if (top > 0) ShareBar((mah / top).toFloat(), styles.accentColor)
         }
     }
 }
@@ -164,7 +161,7 @@ private fun PowerDialog(item: AppPower, onDismiss: () -> Unit, onRestrict: (Bool
         onDismissRequest = onDismiss,
         title = { Text(item.name.orEmpty()) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(item.packages.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
                 Text(
                     stringResource(

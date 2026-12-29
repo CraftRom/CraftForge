@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -40,6 +39,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.SmoothProgress
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsDivider
@@ -58,16 +58,16 @@ import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
 import com.craftforge.app.util.Verdict
 import com.craftforge.app.util.compare
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private const val HEAT_NOTE_C = 5
 
@@ -124,7 +124,7 @@ fun MeasureScreen(onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium
                     )
                     if (isRunning) {
-                        LinearProgressIndicator({ model.progress }, Modifier.fillMaxWidth().padding(top = 16.dp), drawStopIndicator = {})
+                        SmoothProgress(model.progress, Modifier.fillMaxWidth().padding(top = 16.dp))
                         OutlinedButton(onClick = model::stop, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.measure_stop)) }
                     } else {
                         Button(onClick = model::start, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
@@ -141,7 +141,7 @@ fun MeasureScreen(onBack: () -> Unit) {
                 StyledBlockCard(title = "", styles = styles) {
                     SettingsNavigationRow(
                         title = stringResource(R.string.measure_clear),
-                        subtitle = stringResource(R.string.battery_clear_text),
+                        subtitle = stringResource(R.string.measure_clear_text),
                         icon = AppIcons.Delete,
                         styles = styles
                     ) { isClearing = true }

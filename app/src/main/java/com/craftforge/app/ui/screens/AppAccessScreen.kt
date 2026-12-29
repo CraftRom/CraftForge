@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -84,8 +86,7 @@ fun AppAccessScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit)
     }
     LaunchedEffect(Unit) { load() }
     ConfigScreenLayout(title = stringResource(R.string.grants_title), styles = styles, onBack = onBack) {
-        val loaded = apps
-        if (loaded == null) LoadingCards(styles)
+        FadeSwitch(apps, key = { it == null }) { loaded -> if (loaded == null) LoadingCards(styles)
         else AppGrants(loaded, canChange = isRooted || shizuku == ShizukuState.READY, isBusy, styles, onAccess) { target, group, backgroundOnly ->
             isBusy = true
             tweakScope.launch {
@@ -97,6 +98,7 @@ fun AppAccessScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit)
                 if (error != null) Toast.makeText(app, resources.getString(R.string.apps_failed, target.name, error), Toast.LENGTH_LONG).show()
                 scope.launch { load() }
             }
+        }
         }
     }
 }
@@ -124,7 +126,7 @@ internal fun AppGrants(
         }
         items(shown, key = { it.packageName }) { item ->
             Row(
-                Modifier.fillMaxWidth().clickable(enabled = !isBusy, role = Role.Button) { selected = item.packageName }
+                Modifier.animateItem().fillMaxWidth().clickable(enabled = !isBusy, role = Role.Button) { selected = item.packageName }
                     .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -155,7 +157,7 @@ private fun GrantDialog(item: AppAccess, group: AccessGroup, canChange: Boolean,
         onDismissRequest = onDismiss,
         title = { Text(item.name) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${stringResource(group.title)}\n${item.packageName}", style = MaterialTheme.typography.bodySmall)
                 val text = if (item.isProtected) R.string.grants_protected else if (canChange) R.string.grants_revoke_text else R.string.grants_needs_access
                 Text(stringResource(text))

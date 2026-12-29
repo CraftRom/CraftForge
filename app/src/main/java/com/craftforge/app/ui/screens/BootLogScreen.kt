@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -69,7 +70,7 @@ fun BootLogScreen(onAccess: () -> Unit, onBack: () -> Unit) {
     LaunchedEffect(shizuku) { report = withContext(Dispatchers.IO) { BootLog.default.read() } }
     ConfigScreenLayout(title = stringResource(R.string.boot_title), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            report?.let { BootLogCards(it, styles, onAccess) } ?: LoadingCards(styles)
+            FadeSwitch(report, key = { it == null }) { shown -> if (shown == null) LoadingCards(styles) else BootLogCards(shown, styles, onAccess) }
         }
     }
 }

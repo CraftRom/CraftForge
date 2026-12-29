@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LevelRow
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
@@ -38,7 +39,9 @@ fun SupportScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(isRooted) { if (isRooted) groups = FeatureSupport.default.check() }
 
     ConfigScreenLayout(title = stringResource(R.string.support_title), styles = styles, onBack = onBack) {
-        if (!isRooted) RootRequiredCard(styles) else groups?.let { SupportList(it, styles) } ?: LoadingCards(styles)
+        if (!isRooted) RootRequiredCard(styles) else FadeSwitch(groups, key = { it == null }) { found ->
+            if (found == null) LoadingCards(styles) else SupportList(found, styles)
+        }
     }
 }
 

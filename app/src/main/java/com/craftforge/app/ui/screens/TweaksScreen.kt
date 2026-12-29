@@ -43,7 +43,8 @@ enum class TweaksRoute(val needsRoot: Boolean = true, val isSystem: Boolean = fa
     APP_POWER(needsRoot = false, isSystem = true), REFRESH_RATE(needsRoot = false, isSystem = true), BOOT_LOG(needsRoot = false, isSystem = true),
     MODES(needsRoot = false, isSystem = true), WAKE(needsRoot = false, isSystem = true),
     DNS(needsRoot = false, isSystem = true), GRANTS(needsRoot = false, isSystem = true),
-    NET_BLOCKS(needsRoot = false, isSystem = true), DENSITY(needsRoot = false, isSystem = true)
+    NET_BLOCKS(needsRoot = false, isSystem = true), DENSITY(needsRoot = false, isSystem = true),
+    NIGHTS(needsRoot = false, isSystem = true)
 }
 
 private val NO_REVERTS = MutableStateFlow(0)
@@ -82,7 +83,8 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.SUPPORT -> SupportScreen(isRooted, onBack)
             TweaksRoute.MEASURE -> MeasureScreen(onBack)
-            TweaksRoute.BATTERY -> BatteryHistoryScreen(onBack)
+            TweaksRoute.BATTERY -> BatteryHistoryScreen(onNights = { onNavigate(TweaksRoute.NIGHTS) }, onBack)
+            TweaksRoute.NIGHTS -> NightsScreen(onBack)
             TweaksRoute.ACCESS -> AccessScreen(isRooted, onRetry = { rootState = null; retries++ }, onBack)
             TweaksRoute.RECOMMENDED -> RecommendationsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
             TweaksRoute.APP_USAGE -> AppUsageScreen(isRooted, onBack)

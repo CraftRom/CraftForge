@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -71,28 +72,29 @@ fun NetBlocksScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit)
         } ?: BlockSupport.REFUSED
     }
     ConfigScreenLayout(title = stringResource(R.string.block_title), styles = styles, onBack = onBack) {
-        val now = support
-        when {
-            !hasAccess -> StyledBlockCard(title = "", styles = styles) {
-                val lost = remember { blocks.blocked().size }
-                val text = stringResource(R.string.block_needs_access) + if (lost > 0) "\n" + stringResource(R.string.block_not_active, lost) else ""
-                SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), text, styles, AppIcons.Shizuku, onClick = onAccess)
-            }
-            now == null -> LoadingCards(styles)
-            now == BlockSupport.UNSUPPORTED -> StyledBlockCard(title = "", styles = styles) {
-                SettingsRow(stringResource(R.string.common_unavailable), stringResource(R.string.block_unsupported), styles = styles)
-            }
-            else -> NetBlocksList(apps, isRefused = now == BlockSupport.REFUSED, busy, styles) { target, isBlocked ->
-                busy = target.packageName
-                // Дія має завершитися, навіть якщо вийти з екрана.
-                tweakScope.launch {
-                    val error = try {
-                        withContext(Dispatchers.IO) { blocks.set(target.packageName, isBlocked) }
-                    } finally {
-                        busy = null
+        FadeSwitch(hasAccess to support, key = { it }) { (hasAccess, now) ->
+            when {
+                !hasAccess -> StyledBlockCard(title = "", styles = styles) {
+                    val lost = remember { blocks.blocked().size }
+                    val text = stringResource(R.string.block_needs_access) + if (lost > 0) "\n" + stringResource(R.string.block_not_active, lost) else ""
+                    SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), text, styles, AppIcons.Shizuku, onClick = onAccess)
+                }
+                now == null -> LoadingCards(styles)
+                now == BlockSupport.UNSUPPORTED -> StyledBlockCard(title = "", styles = styles) {
+                    SettingsRow(stringResource(R.string.common_unavailable), stringResource(R.string.block_unsupported), styles = styles)
+                }
+                else -> NetBlocksList(apps, isRefused = now == BlockSupport.REFUSED, busy, styles) { target, isBlocked ->
+                    busy = target.packageName
+                    // Дія має завершитися, навіть якщо вийти з екрана.
+                    tweakScope.launch {
+                        val error = try {
+                            withContext(Dispatchers.IO) { blocks.set(target.packageName, isBlocked) }
+                        } finally {
+                            busy = null
+                        }
+                        if (error == null) scope.launch { apps = apps.map { if (it.packageName == target.packageName) it.copy(isBlocked = isBlocked) else it } }
+                        else Toast.makeText(app, resources.getString(R.string.apps_failed, target.name, error), Toast.LENGTH_LONG).show()
                     }
-                    if (error == null) scope.launch { apps = apps.map { if (it.packageName == target.packageName) it.copy(isBlocked = isBlocked) else it } }
-                    else Toast.makeText(app, resources.getString(R.string.apps_failed, target.name, error), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -116,9 +118,10 @@ internal fun NetBlocksList(apps: List<NetApp>, isRefused: Boolean, busy: String?
                 label = { Text(stringResource(R.string.auto_app_search)) }, singleLine = true
             )
         }
+        if (shown.isEmpty() && text.isNotEmpty()) item(key = "empty") { SettingsRow(stringResource(R.string.search_empty), stringResource(R.string.search_empty_text), styles = styles) }
         items(shown, key = { it.packageName }) { item ->
             Row(
-                Modifier.fillMaxWidth().toggleable(!item.isBlocked, enabled = busy == null, role = Role.Switch) { onChange(item, !it) }
+                Modifier.animateItem().fillMaxWidth().toggleable(!item.isBlocked, enabled = busy == null, role = Role.Switch) { onChange(item, !it) }
                     .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {

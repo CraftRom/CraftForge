@@ -106,7 +106,7 @@ class AppUsageStats internal constructor(
     /** Лише кількість: назв застосунків у звіті діагностики бути не повинно. */
     fun describe(): String {
         val now = clock()
-        val seen = events(now - BatteryHistory.KEEP_MS, now) ?: return "no data"
+        val seen = events(now - BatteryHistory.WEEK_MS, now) ?: return "no data"
         val since = seen.minOfOrNull { it.timeMs }?.let { Instant.ofEpochMilli(it).toString() } ?: "-"
         return "${seen.size} events since $since, apps with traffic ${traffic(now - BatteryHistory.DAY_MS, now)?.size ?: "no data"}"
     }
