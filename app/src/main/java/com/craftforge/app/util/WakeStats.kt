@@ -50,7 +50,7 @@ class WakeStats internal constructor(private val app: Context, private val exec:
         private val REASON = Regex("^\\s*Wakeup reason (.+): $TIME\\((\\d+) times\\)")
         private val PART = Regex("(\\d+)(ms|[dhms])")
 
-        fun open(context: Context) = WakeStats(context.applicationContext) { Privileged.exec(it) }
+        fun open(context: Context) = WakeStats(context.applicationContext) { Privileged.execLong(it, timeoutSec = 30) }
 
         internal fun millis(text: String): Long = PART.findAll(text).sumOf { part ->
             part.groupValues[1].toLong() * when (part.groupValues[2]) {

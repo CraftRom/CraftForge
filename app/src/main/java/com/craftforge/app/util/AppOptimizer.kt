@@ -26,20 +26,20 @@ class AppOptimizer internal constructor(private val exec: (String) -> RootManage
         if (_state.value.isRunning || packages.isEmpty()) return
         _state.value = OptimizeState(total = packages.size, isRunning = true)
         job = scope.launch {
-            try {
-                for (name in packages) {
-                    if (!isActive) break
-                    val result = exec("cmd package compile -m speed-profile ${RootManager.shellQuote(name)} 2>&1")
-                    val isOk = result.ok && "Success" in result.out
-                    _state.value = _state.value.run { copy(done = done + 1, failed = if (isOk) failed else failed + 1) }
-                }
-            } finally {
-                _state.value = _state.value.copy(isRunning = false)
+            for (name in packages) {
+                if (!isActive) break
+                val result = exec("cmd package compile -m speed-profile ${RootManager.shellQuote(name)} 2>&1")
+                val isOk = result.ok && "Success" in result.out
+                _state.value = _state.value.run { copy(done = done + 1, failed = if (isOk) failed else failed + 1) }
             }
+        }.also { started ->
+            // Не finally: зупинене ще до початку до нього не дійшло б, і зупинка тривала б вічно.
+            started.invokeOnCompletion { _state.value = _state.value.copy(isRunning = false) }
         }
     }
 
     /** Застосунок, який компілюється зараз, система доробить. */
+    @Synchronized
     fun stop() {
         job?.cancel()
     }
@@ -47,6 +47,6 @@ class AppOptimizer internal constructor(private val exec: (String) -> RootManage
     companion object {
         /** Великий застосунок на слабкому телефоні компілюється кілька хвилин. */
         private const val TIMEOUT_SEC = 300L
-        val default = AppOptimizer { Privileged.exec(it, TIMEOUT_SEC) }
+        val default = AppOptimizer { Privileged.execLong(it, TIMEOUT_SEC) }
     }
 }

@@ -3,6 +3,7 @@ package com.craftforge.app.util
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -33,5 +34,16 @@ class AppOptimizerTest {
         optimizer.stop()
         gate.countDown()
         assertEquals(OptimizeState(done = 1, total = 3), optimizer.finish())
+    }
+
+    @Test
+    fun `stopping before the first app does not hang`() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = CoroutineScope(dispatcher)
+        val optimizer = AppOptimizer { error("must not run") }
+        optimizer.start(scope, listOf("x.a"))
+        optimizer.stop()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(OptimizeState(done = 0, total = 1), optimizer.state.value)
     }
 }
