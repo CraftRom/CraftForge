@@ -90,7 +90,7 @@ internal class Launch : ViewModel() {
 }
 
 /** Значок програми чи «Недавні». Сповіщення та віджети ведуть по дані, і затримувати їх не варто. */
-private fun Intent.isAppLaunch(): Boolean =
+internal fun Intent.isAppLaunch(): Boolean =
     hasCategory(Intent.CATEGORY_LAUNCHER) || flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
 
 /**

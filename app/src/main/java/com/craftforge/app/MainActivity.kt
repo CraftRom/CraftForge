@@ -18,7 +18,9 @@ import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.RefreshRateService
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.intro.IntroOverlay
+import com.craftforge.app.ui.intro.IntroState
 import com.craftforge.app.ui.intro.Launch
+import com.craftforge.app.ui.intro.isAppLaunch
 import com.craftforge.app.ui.navigation.CraftForgeApp
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.DeviceTheme
@@ -54,13 +56,15 @@ class MainActivity : ComponentActivity() {
 
     private val launch: Launch by viewModels()
 
+    private var scene: IntroState? = null
+
     /** Без дозволу застосунок працює так само, лише без сповіщень, тож відмову не коментуємо. */
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { checkRoot() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val intro = launch.intro(intent)
+        val intro = launch.intro(intent).also { scene = it }
         if (intro != null) handOverSplash(intro) else fadeOutSplash()
         val appearance = AppearanceStore.get(this)
         setContent {
@@ -94,6 +98,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Після смерті процесу система відтворює активність зі старим наміром значка, а сповіщення приходить уже сюди.
+        scene?.takeIf { !it.isOver && !intent.isAppLaunch() }?.let {
+            it.finish()
+            fadeOutSplash()
+        }
         handle(intent)
     }
 

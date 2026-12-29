@@ -2,6 +2,7 @@ package com.craftforge.app.ui.intro
 
 import android.Manifest
 import android.content.Intent
+import android.os.Bundle
 import android.os.Looper
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -18,6 +19,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -75,6 +77,17 @@ class LaunchTest {
     fun `return from recents is a launch too`() {
         assertNotNull(Launch().intro(Intent(shade).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
         assertNull(Launch().intro(shade))
+    }
+
+    @Test
+    fun `a notification that restores the app after the process died ends the scene`() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val saved = Bundle()
+        Robolectric.buildActivity(MainActivity::class.java, icon).setup().saveInstanceState(saved).pause().stop().destroy()
+        val restored = Robolectric.buildActivity(MainActivity::class.java, icon).create(saved).start().restoreInstanceState(saved)
+        restored.newIntent(MainActivity.batteryHistoryIntent(app)).resume().visible()
+        assertEquals(0, scenes())
+        restored.pause().stop().destroy()
     }
 
     @Test
