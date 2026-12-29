@@ -1,11 +1,14 @@
 package com.craftforge.app.ui.theme
 
 import android.app.Activity
+import android.content.Context
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.animation.PathInterpolator
 import androidx.annotation.StyleRes
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import com.craftforge.app.R
 import com.craftforge.app.ui.intro.IntroState
 import java.time.Duration
@@ -25,6 +28,12 @@ internal fun Appearance.splashTheme(): Int = when {
     blackBackground -> R.style.Theme_CraftForge_BlackSplash
     wallpaperColors -> R.style.Theme_CraftForge_WallpaperSplash
     else -> R.style.Theme_CraftForge
+}
+
+/** Тон шпалер у заставці трохи інший, ніж фон Material You: ресурсу з точно таким самим немає на всіх версіях Android. */
+internal fun Appearance.splashBackground(context: Context): Color {
+    val attributes = ContextThemeWrapper(context, splashTheme()).obtainStyledAttributes(intArrayOf(android.R.attr.windowSplashScreenBackground))
+    return Color(attributes.getColor(0, 0)).also { attributes.recycle() }
 }
 
 /** Замість миттєвої заміни заставка розчиняється, відкриваючи вже готовий екран під нею. */

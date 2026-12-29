@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.craftforge.app.service.BatteryHistoryService
@@ -26,6 +27,7 @@ import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.theme.fadeOutSplash
 import com.craftforge.app.ui.theme.handOverSplash
+import com.craftforge.app.ui.theme.splashBackground
 import com.craftforge.app.ui.theme.splashTheme
 import com.craftforge.app.ui.viewmodel.DeviceDetailViewModel
 import com.craftforge.app.update.Updater
@@ -73,7 +75,7 @@ class MainActivity : ComponentActivity() {
             val openHistory by isHistoryRequested.collectAsStateWithLifecycle()
             DeviceTheme(current) {
                 CraftForgeApp(deviceInfo, current, appearance::set, openHistory = openHistory, onHistoryOpened = { isHistoryRequested.value = false })
-                if (intro != null) IntroOverlay(intro)
+                if (intro != null) IntroOverlay(intro, remember(current) { current.splashBackground(this) })
             }
         }
         // Вікно root-менеджера не має з'являтися під запитом системи: там його легко не помітити.

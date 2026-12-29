@@ -6,6 +6,7 @@ import android.util.TypedValue
 import android.window.SplashScreen
 import android.view.ContextThemeWrapper
 import android.view.View
+import androidx.compose.ui.graphics.toArgb
 import com.craftforge.app.R
 import java.time.Duration
 import java.time.Instant
@@ -36,6 +37,7 @@ class SplashTest {
         assertEquals(app.getColor(R.color.window_background), background(Appearance()))
         assertEquals(0xFF000000.toInt(), background(Appearance(wallpaperColors = true, blackBackground = true)))
         assertEquals(app.getColor(android.R.color.system_neutral1_900), background(Appearance(wallpaperColors = true)))
+        assertEquals(app.getColor(android.R.color.system_neutral1_900), Appearance(wallpaperColors = true).splashBackground(app).toArgb())
     }
 
     @Test

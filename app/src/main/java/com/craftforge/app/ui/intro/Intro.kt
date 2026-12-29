@@ -23,9 +23,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.colorResource
@@ -48,6 +50,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val INTRO_TAG = "intro"
 private const val FADE_MS = 260
+private const val TINT_MS = 400f
 private const val EXIT_SCALE = 1.06f
 
 /** Прошивка може й не показати власної заставки, тож без її сигналу починаємо самі. */
@@ -97,9 +100,11 @@ internal fun Intent.isAppLaunch(): Boolean =
 /**
  * Продовження системної заставки: та анімує лише значок, і не довше за секунду. Екран програми тим часом
  * готується під нею, а дотик пропускає решту сцени. Час читає тільки малювання, тож перекомпонування немає.
+ *
+ * @param splashColor фон заставки; від нього сцена плавно переходить до фону програми.
  */
 @Composable
-internal fun IntroOverlay(state: IntroState) {
+internal fun IntroOverlay(state: IntroState, splashColor: Color = MaterialTheme.colorScheme.background) {
     if (state.isOver) return
     val time = remember { Animatable(0f) }
     val exit = remember { Animatable(0f) }
@@ -144,13 +149,14 @@ internal fun IntroOverlay(state: IntroState) {
                 val caret = Size(2.dp.toPx(), text.size.height * 0.72f)
                 onDrawBehind {
                     val now = time.value.toInt()
-                    drawRect(colors.background)
+                    val background = lerp(splashColor, colors.background, (now / TINT_MS).coerceAtMost(1f))
+                    drawRect(background)
                     withTransform({
                         val scale = 1 + (EXIT_SCALE - 1) * exit.value
                         scale(scale, scale, place.center)
                         translate(place.left, place.top)
                         scale(unit, unit, Offset.Zero)
-                    }) { parts.draw(this, LogoPose.at(now), logoColor, colors.background) }
+                    }) { parts.draw(this, LogoPose.at(now), logoColor, background) }
 
                     val letters = LogoPose.lettersAt(now)
                     val end = textAt.x + text.getHorizontalPosition(letters, usePrimaryDirection = true)
