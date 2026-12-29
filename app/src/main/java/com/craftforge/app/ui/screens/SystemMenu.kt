@@ -74,6 +74,15 @@ internal fun SystemMenu(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
                 SettingsNavigationRow(stringResource(R.string.hidden_private_dns), stringResource(R.string.dns_subtitle), styles, AppIcons.Network) {
                     onNavigate(TweaksRoute.DNS)
                 }
+                SettingsDivider(styles)
+                SettingsNavigationRow(stringResource(R.string.block_title), stringResource(R.string.block_subtitle), styles, AppIcons.Wifi) {
+                    onNavigate(TweaksRoute.NET_BLOCKS)
+                }
+            }
+            StyledBlockCard(title = stringResource(R.string.density_section), styles = styles) {
+                SettingsNavigationRow(stringResource(R.string.density_title), stringResource(R.string.density_subtitle), styles, AppIcons.Device) {
+                    onNavigate(TweaksRoute.DENSITY)
+                }
             }
             StyledBlockCard(title = stringResource(R.string.boot_section), styles = styles) {
                 SettingsNavigationRow(stringResource(R.string.boot_title), stringResource(R.string.boot_subtitle), styles, AppIcons.Crash) {

@@ -10,11 +10,14 @@ import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.KernelOperationNotifier
+import com.craftforge.app.util.NetBlocks
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.ScreenDensity
 import com.craftforge.app.util.StockValues
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakTrial
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class CraftForgeApplication : Application() {
@@ -44,5 +47,12 @@ class CraftForgeApplication : Application() {
         val prefs = TweakPrefs.open(this)
         TweakApplier.recover(prefs, AutoProfiles.get(this))
         tweakScope.launch { TweakApplier.finishSwitch(prefs) }
+        // Перше значення приходить одразу: з root чекати на Shizuku не треба.
+        tweakScope.launch(Dispatchers.IO) {
+            ShizukuAccess.state.collect {
+                runCatching { ScreenDensity.recoverIfNeeded(this@CraftForgeApplication) }.onFailure { CrashLog.record("ScreenDensity", it) }
+                runCatching { NetBlocks.applyIfNeeded(this@CraftForgeApplication) }.onFailure { CrashLog.record("NetBlocks", it) }
+            }
+        }
     }
 }

@@ -107,6 +107,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
             appendLine(refreshRate())
         }
 
+        section("Internet blocks") { appendLine(NetBlocks.get(context).blocked().joinToString().ifEmpty { "none" }) }
+
         section("System modes") {
             val modes = SystemModes.get(context)
             appendLine("rules ${modes.rules.value}, changed ${SystemMode.entries.filter(modes::isChanged)}")
