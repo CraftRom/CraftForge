@@ -73,10 +73,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Вікно root-менеджера не має з'являтися під запитом системи: там його легко не помітити.
-        val missing = if (savedInstanceState == null) missingPermission() else null
+        if (savedInstanceState == null) launch.isPermissionDue = true
+        val missing = if (launch.isPermissionDue) missingPermission() else null
         if (missing == null) checkRoot() else lifecycleScope.launch {
             // Запит системи закрив би сцену, а під час першого запуску вона найважливіша.
             intro?.awaitEnd()
+            launch.isPermissionDue = false
             notificationPermission.launch(missing)
         }
         if (savedInstanceState == null) {

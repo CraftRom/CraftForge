@@ -76,6 +76,17 @@ class LaunchTest {
         assertNotNull(Launch().intro(Intent(shade).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
         assertNull(Launch().intro(shade))
     }
+
+    @Test
+    fun `a rotation during the scene does not cancel the permission request`() {
+        ActivityScenario.launch<MainActivity>(icon).use { scenario ->
+            assertEquals(1, scenes())
+            scenario.recreate()
+            shadowOf(Looper.getMainLooper()).idle()
+            scenario.onActivity { assertNotNull(shadowOf(it).lastRequestedPermission) }
+        }
+    }
+
     @Test
     fun `the permission request waits for the end of the scene`() {
         ActivityScenario.launch<MainActivity>(icon).use { scenario ->
