@@ -142,9 +142,13 @@ class ScreenDensity internal constructor(
             instance ?: ScreenDensity(context.applicationContext.getSharedPreferences("ScreenDensity", Context.MODE_PRIVATE)) { Privileged.exec(it) }.also { instance = it }
         }
 
-        fun recoverIfNeeded(context: Context) {
+        /** @return false, якщо щільність ще не повернуто й варто спробувати знову. */
+        fun recoverIfNeeded(context: Context): Boolean {
             val density = get(context)
-            if (density.isInterrupted && Privileged.level() != PrivilegeLevel.NONE) density.recover()
+            if (!density.isInterrupted) return true
+            if (Privileged.level() == PrivilegeLevel.NONE) return false
+            density.recover()
+            return !density.isInterrupted || density.state.value.until != null
         }
     }
 }

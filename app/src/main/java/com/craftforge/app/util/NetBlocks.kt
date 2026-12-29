@@ -93,9 +93,9 @@ class NetBlocks internal constructor(private val app: Context, private val exec:
         fun get(context: Context) = NetBlocks(context.applicationContext) { Privileged.exec(it) }
 
         /** Shizuku, коли запускається, сама будить застосунок, тож постійна служба для цього не потрібна. */
-        fun applyIfNeeded(context: Context) {
+        fun applyIfNeeded(context: Context): Boolean {
             val blocks = get(context)
-            if (blocks.blocked().isNotEmpty() && Privileged.level() != PrivilegeLevel.NONE) blocks.apply()
+            return blocks.blocked().isEmpty() || (Privileged.level() != PrivilegeLevel.NONE && blocks.apply())
         }
     }
 }

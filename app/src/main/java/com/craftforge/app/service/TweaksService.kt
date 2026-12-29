@@ -187,7 +187,8 @@ class TweaksService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 isOnlyHeld = false
-                stopSelf()
+                // Із номером: службу могли щойно запустити знову, і та команда вже в дорозі.
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_HOLD -> {
