@@ -79,6 +79,9 @@ internal class IntroState {
 internal class Launch : ViewModel() {
     private var isHandled = false
 
+    /** Запит дозволу чекає кінця сцени, а поворот екрана за цей час не має його скасувати. */
+    var isPermissionDue = false
+
     /** @return сцена, а коли досить самої заставки, у якій сідає шолом, — null. */
     fun intro(intent: Intent): IntroState? = if (isHandled) null else {
         isHandled = true
