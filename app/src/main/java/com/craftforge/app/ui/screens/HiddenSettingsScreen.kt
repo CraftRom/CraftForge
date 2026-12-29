@@ -48,12 +48,12 @@ import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.util.FlagState
 import com.craftforge.app.util.HyperOsFlag
 import com.craftforge.app.util.HyperOsFlagController
+import com.craftforge.app.util.SettingsShell
 import com.craftforge.app.util.SystemProps
 import com.craftforge.app.util.TweakPrefs
 import kotlinx.coroutines.Dispatchers
@@ -78,9 +78,13 @@ fun HiddenSettingsScreen(onBack: () -> Unit) {
 fun HiddenRootSettingsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) {
     val styles = infoCardStyles()
     val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val hasSettings = remember { SettingsShell.isGranted(context) }
     ConfigScreenLayout(title = stringResource(R.string.hidden_root_title), styles = styles, onBack = onBack) {
         if (!isRooted && shizuku != ShizukuState.READY) {
             RootRequiredCard(styles)
+            // Прості прапорці з наданим дозволом працюють і без Shizuku.
+            if (hasSettings) HyperOsFlagsCard(remember { DeviceFacts.detectRom(SystemProps::get) }, styles, onlyShell = true)
             StyledBlockCard(title = "", styles = styles) {
                 SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.hidden_use_shizuku_text), styles, onClick = onAccess)
             }
@@ -212,7 +216,7 @@ private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: 
 
     val context = LocalContext.current
     val resources = LocalResources.current
-    val controller = remember(context) { HyperOsFlagController(TweakPrefs.open(context), exec = { Privileged.exec(it) }) }
+    val controller = remember(context) { HyperOsFlagController(TweakPrefs.open(context), exec = SettingsShell.open(context)) }
     val states = remember { mutableStateMapOf<HyperOsFlag, FlagState>() }
     val busy = remember { mutableStateMapOf<HyperOsFlag, Boolean>() }
     var pending by rememberSaveable { mutableStateOf<HyperOsFlag?>(null) }

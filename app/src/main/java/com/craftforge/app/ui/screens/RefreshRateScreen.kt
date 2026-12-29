@@ -11,6 +11,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,7 +38,10 @@ import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.ForegroundApp
 import com.craftforge.app.util.RateRules
 import com.craftforge.app.util.RefreshRates
+import com.craftforge.app.util.SettingsShell
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun RefreshRateScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) {
@@ -53,6 +57,10 @@ fun RefreshRateScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Uni
     var isAdding by rememberSaveable { mutableStateOf(false) }
     var isProbing by remember { mutableStateOf(false) }
     var works by rememberSaveable { mutableStateOf<Boolean?>(null) }
+
+    val worksAlone by produceState(false, shizuku) {
+        value = withContext(Dispatchers.IO) { SettingsShell.isGranted(app) && store.worksWithoutShell() }
+    }
 
     LifecycleResumeEffect(Unit) {
         hasUsage = ForegroundApp.hasAccess(app)
@@ -78,7 +86,7 @@ fun RefreshRateScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Uni
                 }
                 return@Column
             }
-            if (!isRooted && shizuku != ShizukuState.READY) {
+            if (!isRooted && shizuku != ShizukuState.READY && !worksAlone) {
                 StyledBlockCard(title = "", styles = styles) {
                     SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.rate_needs_shizuku), styles, AppIcons.Shizuku, onClick = onAccess)
                 }

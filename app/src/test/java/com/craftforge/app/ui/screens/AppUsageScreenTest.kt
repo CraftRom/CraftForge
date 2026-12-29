@@ -6,16 +6,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.craftforge.app.ui.theme.DeviceTheme
+import com.craftforge.app.util.AppControls
 import com.craftforge.app.util.AppUse
+import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.Traffic
 import com.craftforge.app.util.UsageReport
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -63,5 +69,24 @@ class AppUsageScreenTest {
         compose.onNode(hasText("Розряд телефона") and hasText("≈12,3% за годину")).assertExists()
         compose.onNode(hasText("Відкрито разів") and hasText("5")).assertExists()
         compose.onNodeWithText("Про застосунок").assertExists()
+    }
+
+    @Test
+    fun `an app is stopped only after a confirmation`() {
+        val commands = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val controls = AppControls(RuntimeEnvironment.getApplication()) { command ->
+            commands += command
+            RootManager.CmdResult(0, if ("get-standby-bucket" in command) "10" else "", "")
+        }
+        compose.setContent { DeviceTheme { AppUsageList(report, controls = controls) } }
+        compose.onNodeWithText("Гра").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Зупинити примусово").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Рідкісний").assertExists()
+        // Про дані прошивка не відповіла, тож і кнопки немає.
+        compose.onNodeWithText("мобільні дані у фоні", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Зупинити примусово").performScrollTo().performClick()
+        assertTrue(commands.none { "force-stop" in it })
+        compose.onNodeWithText("Зупинити").performClick()
+        compose.waitUntil(5_000) { commands.any { "force-stop" in it && "x.game" in it } }
     }
 }

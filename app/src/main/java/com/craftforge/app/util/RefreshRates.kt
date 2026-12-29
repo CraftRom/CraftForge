@@ -6,7 +6,6 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import androidx.core.content.edit
 import com.craftforge.app.data.HiddenSettingsResolver
-import com.craftforge.app.shell.Privileged
 import kotlin.math.roundToInt
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -59,6 +58,12 @@ class RefreshRates internal constructor(
     private fun load(): RateRules = runCatching {
         RateRules.fromJson(JSONObject(prefs.getString(KEY_RULES, null) ?: return RateRules()))
     }.getOrDefault(RateRules())
+
+    /** Чи вистачає дозволу з [SettingsShell]: таблиця `system` потребує shell щоразу. Викликати поза головним потоком. */
+    fun worksWithoutShell(): Boolean {
+        val keys = if (isChanged) saved(KEY_BEFORE) else (read() ?: return false).filterValues { it != null }
+        return keys.keys.ifEmpty { setOf(candidates.first()) }.none { it.table == "system" }
+    }
 
     /** Частоту змінено, і початкову ще не повернуто. */
     val isChanged: Boolean get() = prefs.contains(KEY_BEFORE)
@@ -146,7 +151,7 @@ class RefreshRates internal constructor(
 
         fun get(context: Context): RefreshRates = instance ?: synchronized(this) {
             instance ?: context.applicationContext.let { app ->
-                RefreshRates(app.getSharedPreferences("RefreshRates", Context.MODE_PRIVATE), { HiddenSettingsResolver(app).isXiaomi }, { Privileged.exec(it) })
+                RefreshRates(app.getSharedPreferences("RefreshRates", Context.MODE_PRIVATE), { HiddenSettingsResolver(app).isXiaomi }, SettingsShell.open(app))
             }.also { instance = it }
         }
 

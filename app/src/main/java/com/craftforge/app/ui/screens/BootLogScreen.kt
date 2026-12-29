@@ -88,9 +88,14 @@ internal fun BootLogCards(report: BootLog.Report, styles: InfoCardStyles = infoC
             events.isEmpty() -> SettingsRow(stringResource(R.string.boot_events_none), stringResource(R.string.boot_events_none_text), styles = styles)
             else -> events.forEachIndexed { index, event ->
                 if (index > 0) SettingsDivider(styles)
-                SettingsRow(event.tag, event.time, styles = styles)
+                LogRow(event.tag, event.time, "craftforge-failure.txt", styles, fromStart = true) { BootLog.default.details(event) }
             }
         }
+    }
+    if (events != null) StyledBlockCard(title = stringResource(R.string.boot_app_crashes), styles = styles) {
+        LogRow(
+            stringResource(R.string.boot_app_crashes_log), stringResource(R.string.boot_app_crashes_text), "craftforge-app-crashes.txt", styles
+        ) { BootLog.default.appCrashes() }
     }
     StyledBlockCard(title = stringResource(R.string.boot_kernel), styles = styles) {
         if (!report.canReadKernel) {
@@ -98,20 +103,21 @@ internal fun BootLogCards(report: BootLog.Report, styles: InfoCardStyles = infoC
             return@StyledBlockCard
         }
         if (report.hasCrashLog) {
-            LogRow(R.string.boot_crash_log, R.string.boot_crash_log_text, "craftforge-kernel-crash.txt", styles) { BootLog.default.crash() }
+            LogRow(stringResource(R.string.boot_crash_log), stringResource(R.string.boot_crash_log_text), "craftforge-kernel-crash.txt", styles) { BootLog.default.crash() }
             SettingsDivider(styles)
         }
-        LogRow(R.string.boot_dmesg, R.string.boot_dmesg_text, "craftforge-kernel-log.txt", styles) { BootLog.default.kernel() }
+        LogRow(stringResource(R.string.boot_dmesg), stringResource(R.string.boot_dmesg_text), "craftforge-kernel-log.txt", styles) { BootLog.default.kernel() }
     }
 }
 
+/** @param fromStart показати початок: у записі про збій причина стоїть першою, а в журналі — останньою. */
 @Composable
-private fun LogRow(@StringRes title: Int, @StringRes subtitle: Int, file: String, styles: InfoCardStyles, read: () -> String) {
+private fun LogRow(title: String, subtitle: String, file: String, styles: InfoCardStyles, fromStart: Boolean = false, read: () -> String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isReading by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf<String?>(null) }
-    SettingsNavigationRow(stringResource(title), stringResource(subtitle), styles, AppIcons.Code, enabled = !isReading) {
+    SettingsNavigationRow(title, subtitle, styles, AppIcons.Code, enabled = !isReading) {
         isReading = true
         scope.launch {
             text = CrashLog.loadOrNull("KernelLog") { read() }.orEmpty()
@@ -121,10 +127,10 @@ private fun LogRow(@StringRes title: Int, @StringRes subtitle: Int, file: String
     text?.let { log ->
         AlertDialog(
             onDismissRequest = { text = null },
-            title = { Text(stringResource(title)) },
+            title = { Text(title) },
             text = {
                 // Увесь журнал — у файлі: тисячі рядків в одному Text підвісили б екран.
-                val lines = remember(log) { log.lines().takeLast(SHOWN_LINES) }
+                val lines = remember(log) { log.lines().run { if (fromStart) take(SHOWN_LINES) else takeLast(SHOWN_LINES) } }
                 if (log.isBlank()) Text(stringResource(R.string.boot_log_empty))
                 else SelectionContainer {
                     LazyColumn { items(lines) { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) } }

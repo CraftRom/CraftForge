@@ -1,11 +1,14 @@
 package com.craftforge.app.util
 
 import com.craftforge.app.shell.PrivilegeLevel
+import com.craftforge.app.shell.ShellService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class BootLogTest {
 
@@ -66,5 +69,36 @@ class BootLogTest {
         assertTrue(kernel, kernel.lines().size < 15)
         out = ""
         assertEquals("", log.kernel() + log.crash())
+    }
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    /** Відповідь Shizuku обрізається з кінця, тож усі файли разом мають у неї вміститися. */
+    @Test
+    fun `the end of every crash file survives the Shizuku limit`() {
+        val folder = tmp.newFolder("sys", "fs", "pstore")
+        listOf("console-ramoops-0", "dmesg-ramoops-0").forEach { name ->
+            java.io.File(folder, name).writeText("[    1.000000] old\n".repeat(20_000) + "[    2.000000] last of $name\n")
+        }
+        var length = 0
+        val log = BootLog(
+            { command -> RootManager.execPlain(command, 10).let { length = it.out.length; it.copy(out = it.out.take(ShellService.MAX_CHARS)) } },
+            { PrivilegeLevel.ROOT }, tmp.root.path, { BootLog.SHIZUKU_BYTES }
+        )
+        val crash = log.crash()
+        assertTrue("$length", length in 100_000..ShellService.MAX_CHARS)
+        listOf("console", "dmesg").forEach { assertTrue(crash.takeLast(300), "last of $it-ramoops-0" in crash) }
+    }
+
+    @Test
+    fun `failure details are asked by time and tag and cleaned`() {
+        var asked = ""
+        val out = "Drop box contents: 5 entries\nMax entries: 1000\n\n========================================\n2026-12-25 09:00:00 system_server_watchdog (text, 5 bytes)\nSubject: Blocked in handler\nserial=ab12cd"
+        val log = BootLog({ asked = it; RootManager.CmdResult(0, out, "") }, { PrivilegeLevel.SHELL })
+        val text = log.details(BootLog.Event("2026-12-25 09:00:00", "system_server_watchdog"))
+        assertTrue(asked, asked.startsWith("dumpsys dropbox --print 2026-12-25 09:00:00 "))
+        assertTrue(text, text.startsWith("2026-12-25 09:00:00 system_server_watchdog"))
+        assertTrue(text, "Blocked in handler" in text && "ab12cd" !in text)
     }
 }

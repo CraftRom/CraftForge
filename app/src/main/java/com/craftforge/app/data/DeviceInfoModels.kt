@@ -151,7 +151,10 @@ data class DynamicDeviceInfo(
     /** Від цього залежить, чому показника немає. */
     val isRooted: Boolean = false,
     val wifiFrequency: Int? = null,
-    val wifiRssi: Int? = null
+    val wifiRssi: Int? = null,
+    val gpuTemperatureC: Float? = null,
+    /** Корпус: саме за ним система вирішує, коли сповільнити телефон. */
+    val skinTemperatureC: Float? = null
 )
 
 data class RomInfo(
@@ -235,7 +238,9 @@ data class CpuRuntimeSnapshot(
     val sensor: String?,
     val usagePercent: Int?,
     /** Лічильники читаються, але для частки потрібні два виміри. */
-    val isUsagePending: Boolean = false
+    val isUsagePending: Boolean = false,
+    val gpuTemperatureC: Float? = null,
+    val skinTemperatureC: Float? = null
 )
 
 /** Обсяг накопичувача система й виробники рахують десятковими гігабайтами. */

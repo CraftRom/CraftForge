@@ -57,6 +57,8 @@ private val ABILITIES = listOf(
     R.string.access_can_apps to ANY,
     R.string.access_can_background to ANY,
     R.string.access_can_flags to ANY,
+    R.string.access_can_control to ANY,
+    R.string.access_can_failures to ANY,
     R.string.access_can_kernel to ROOT_ONLY,
     R.string.access_can_screens to ROOT_ONLY
 )

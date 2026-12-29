@@ -2,6 +2,7 @@ package com.craftforge.app.util
 
 import com.craftforge.app.shell.PrivilegeLevel
 import com.craftforge.app.shell.Privileged
+import com.craftforge.app.shell.ShellService
 
 enum class BootCause { USER, UPDATE, POWER_ON, PANIC, WATCHDOG, HEAT, LOW_BATTERY, HARD_RESET, UNKNOWN }
 
@@ -37,13 +38,28 @@ class BootLog internal constructor(
 
     /** Що ядро записало перед останнім перезапуском. */
     fun crash(): String {
-        val out = exec("for f in $crashFiles; do [ -f \"\$f\" ] && { echo \"== \${f##*/} ==\"; tail -c ${maxBytes()} \"\$f\"; echo; }; done; true").out
+        val out = exec(
+            // Файлів буває кілька, а межа одна на всю відповідь.
+            "set -- \$(ls $crashFiles 2>/dev/null); [ \$# -gt 0 ] || exit 0; " +
+                "for f in \"\$@\"; do echo \"== \${f##*/} ==\"; tail -c \$((${maxBytes()} / \$#)) \"\$f\"; echo; done"
+        ).out
         val names = FILE.findAll(out).toList()
         return clean(names.mapIndexed { index, name ->
             val text = out.substring(name.range.last + 1, names.getOrNull(index + 1)?.range?.first ?: out.length)
             "${name.value}\n${KernelLogText.compact(text, isDamaged = true)}"
         }.joinToString("\n\n"))
     }
+
+    /** Повний запис про збій: який процес упав і де саме. */
+    fun details(event: Event): String {
+        val (date, time) = event.time.split(' ')
+        val out = exec("dumpsys dropbox --print $date $time ${RootManager.shellQuote(event.tag)} | head -c ${maxBytes()}").out
+        // До роздільника — лише загальні відомості про сховище.
+        return clean(out.substringAfter(DROPBOX_DIVIDER, "").trimStart('='))
+    }
+
+    /** Останні падіння застосунків. Android тримає їх до перезавантаження. */
+    fun appCrashes(): String = clean(exec("logcat -d -b crash -v time | tail -c ${maxBytes()}").out)
 
     fun kernel(): String {
         val out = exec("dmesg | tail -c ${maxBytes()}").out
@@ -60,9 +76,10 @@ class BootLog internal constructor(
 
         private const val ROOT_BYTES = 2 * 1024 * 1024
 
-        /** Відповідь Shizuku йде через Binder, а він передає не більше 1 МБ, по два байти на літеру. */
-        private const val SHIZUKU_BYTES = 256 * 1024
+        /** Довшу відповідь [ShellService] обріже з кінця, а найважливіше в журналі саме там. Запас — на заголовки файлів. */
+        internal const val SHIZUKU_BYTES = ShellService.MAX_CHARS - 4096
         private val FILE = Regex("^== \\S+ ==$", RegexOption.MULTILINE)
+        private const val DROPBOX_DIVIDER = "========"
         private const val MAX_EVENTS = 20
         private val REASONS = listOf("sys.boot.reason.last", "sys.boot.reason", "ro.boot.bootreason")
 
