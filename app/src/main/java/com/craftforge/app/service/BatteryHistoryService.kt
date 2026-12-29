@@ -247,7 +247,8 @@ class BatteryHistoryService : Service() {
         if (intent?.action == ACTION_STOP) prefs(this).edit { putBoolean(KEY_ENABLED, false).remove(KEY_CHARGE).remove(KEY_HEAT).remove(KEY_LIMIT) }
         // Вимкнути могли й раніше, ніж служба встигла запуститися.
         if (!isNeeded(this)) {
-            stopSelf()
+            // Із номером: службу могли щойно попросити знову, і та команда вже в дорозі.
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         isAlive = true

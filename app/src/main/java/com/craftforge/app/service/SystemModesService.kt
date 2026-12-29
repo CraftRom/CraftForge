@@ -55,7 +55,8 @@ class SystemModesService : Service() {
 
         fun setRules(context: Context, rules: ModeRules): Boolean {
             SystemModes.get(context).setRules(rules)
-            if (rules.isActive) return isAlive || send(context) { context.startForegroundService(it) }
+            // Навіть коли служба ще є: вона може саме зупинятися через попереднє вимкнення.
+            if (rules.isActive) return send(context) { context.startForegroundService(it) }
             refresh(context)
             return true
         }
@@ -111,7 +112,8 @@ class SystemModesService : Service() {
             return START_NOT_STICKY
         }
         if (!SystemModes.get(this).rules.value.isActive) {
-            stopSelf()
+            // Із номером: правила могли щойно ввімкнути знову, і та команда вже в дорозі.
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         isAlive = true

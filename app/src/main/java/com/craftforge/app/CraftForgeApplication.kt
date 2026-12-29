@@ -1,6 +1,7 @@
 package com.craftforge.app
 
 import android.app.Application
+import android.os.SystemClock
 import android.widget.Toast
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.ShizukuAccess
@@ -17,7 +18,9 @@ import com.craftforge.app.util.StockValues
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakTrial
+import com.craftforge.app.util.restoreAfterBoot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class CraftForgeApplication : Application() {
@@ -49,10 +52,21 @@ class CraftForgeApplication : Application() {
         tweakScope.launch { TweakApplier.finishSwitch(prefs) }
         // Перше значення приходить одразу: з root чекати на Shizuku не треба.
         tweakScope.launch(Dispatchers.IO) {
-            ShizukuAccess.state.collect {
-                runCatching { ScreenDensity.recoverIfNeeded(this@CraftForgeApplication) }.onFailure { CrashLog.record("ScreenDensity", it) }
-                runCatching { NetBlocks.applyIfNeeded(this@CraftForgeApplication) }.onFailure { CrashLog.record("NetBlocks", it) }
+            ShizukuAccess.state.collectLatest {
+                // Пізніше досить однієї спроби: root-менеджер може щоразу показувати запит.
+                val isBooting = SystemClock.elapsedRealtime() < BOOT_MS
+                restoreAfterBoot(
+                    mapOf(
+                        "ScreenDensity" to { ScreenDensity.recoverIfNeeded(this@CraftForgeApplication) },
+                        "NetBlocks" to { NetBlocks.applyIfNeeded(this@CraftForgeApplication) }
+                    ),
+                    attempts = if (isBooting) 6 else 1
+                )
             }
         }
+    }
+
+    private companion object {
+        const val BOOT_MS = 5 * 60_000L
     }
 }
