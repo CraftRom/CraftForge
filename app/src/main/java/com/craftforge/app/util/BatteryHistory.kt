@@ -62,7 +62,7 @@ data class Comparison(val base: String, val others: List<ProfileDifference>)
  * @param profile null — за ніч профіль змінювався.
  */
 data class Night(
-    val from: Long, val to: Long, val startPercent: Int, val perHour: Double, val error: Double, val sleepMs: Long?, val screenOnMs: Long, val profile: String?
+    val from: Long, val to: Long, val startPercent: Int, val endPercent: Int, val perHour: Double, val error: Double, val sleepMs: Long?, val screenOnMs: Long, val profile: String?
 )
 
 /**
@@ -301,7 +301,7 @@ class BatteryHistory internal constructor(private val file: File, private val cl
             val (spent, step) = spent(first, last, fullMah)
             val states = run.dropLast(1)
             return Night(
-                first.timeMs, last.timeMs, first.percent, (spent / hours).coerceAtLeast(0.0), step / hours,
+                first.timeMs, last.timeMs, first.percent, last.percent, (spent / hours).coerceAtLeast(0.0), step / hours,
                 sleepMs = if (first.sleepMs != null && last.sleepMs != null) (last.sleepMs - first.sleepMs).takeIf { it in 0..timeMs } else null,
                 screenOnMs = run.zipWithNext().filter { it.first.isScreenOn }.sumOf { (from, to) -> to.timeMs - from.timeMs },
                 profile = first.profile.takeIf { name -> states.all { it.profile == name } }

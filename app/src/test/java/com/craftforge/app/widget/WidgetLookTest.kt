@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.text.TextUtils
+import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -29,6 +30,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /** Віджети на справжній розмітці: найменший і широкий розмір, обидві теми, звичайний шрифт і 150%. */
 @RunWith(RobolectricTestRunner::class)
@@ -61,7 +64,11 @@ class WidgetLookTest {
 
     private fun show(context: Context, views: RemoteViews, width: Int, height: Int): View {
         val host = AppWidgetHostView(context)
-        val view = views.apply(context, host)
+        // Лаунчер так само вибирає вигляд за розміром.
+        val sized = ReflectionHelpers.callInstanceMethod<RemoteViews>(
+            views, "getRemoteViewsToApply", ClassParameter.from(Context::class.java, context), ClassParameter.from(SizeF::class.java, SizeF(width.toFloat(), height.toFloat()))
+        )
+        val view = sized.apply(context, host)
         fun spec(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * context.resources.displayMetrics.density).toInt(), View.MeasureSpec.EXACTLY)
         repeat(2) {
             view.measure(spec(width), spec(height))
@@ -99,7 +106,7 @@ class WidgetLookTest {
         for (language in listOf("uk", "en-US")) for (font in listOf(1f, 1.5f)) for (isNight in listOf(false, true)) {
             val context = context(font, isNight, language)
             fun check(name: String, views: RemoteViews, width: Int, height: Int) {
-                val full = "$name-$width-$language-$font-${if (isNight) "night" else "day"}"
+                val full = "$name-$width-$height-$language-$font-${if (isNight) "night" else "day"}"
                 val view = show(context, views, width, height)
                 save(full, view)
                 checkTexts(full, view)
@@ -109,11 +116,34 @@ class WidgetLookTest {
                 check("chart-empty", empty.chart(context, null), width, height)
                 check("drain", history.profiles(context), width, height)
             }
+            val single = history { TweakProfiles.STOCK }
+            for ((width, height) in listOf(230 to 158, 230 to 234, 335 to 264, 335 to 400)) check("drain-one", single.profiles(context), width, height)
+            for ((width, height) in listOf(230 to 234, 335 to 264)) check("drain-two", history.profiles(context), width, height)
             for (width in listOf(180, 320)) check("status", StatusWidget.views(context, BatteryNow(100, false, 41.5f), Reading(1, 100)), width, 90)
             Metric.entries.forEach { metric ->
                 val reading = if (metric == Metric.SLEEP) Reading(123 * hour + 45 * 60_000, 200 * hour) else Reading(107_400_000_000, 107_400_000_000)
                 check(metric.name, metric.views(context, reading), 120, 116)
             }
+        }
+    }
+
+    @Test
+    fun `few profiles fill the whole widget`() {
+        fun blocks(history: WidgetHistory, height: Int): ViewGroup? {
+            val view = show(context(), history.profiles(context()), 335, height)
+            val blocks = view.findViewById<ViewGroup>(R.id.widget_blocks)
+            // Графік додаємо, лише коли профіль один і місце лишається.
+            assertEquals(blocks.childCount == 1 && height >= 234, view.findViewById<View>(R.id.widget_extra).visibility == View.VISIBLE)
+            assertEquals(blocks.visibility == View.VISIBLE, view.findViewById<View>(R.id.widget_profiles).visibility != View.VISIBLE)
+            return blocks.takeIf { it.visibility == View.VISIBLE }
+        }
+        val one = history { TweakProfiles.STOCK }
+        for (height in listOf(158, 264, 400)) blocks(one, height)!!.let { assertEquals(it.height, it.getChildAt(0).bottom) }
+        val two = history()
+        assertNull("too low for two blocks", blocks(two, 200))
+        blocks(two, 264)!!.let {
+            assertEquals(2, it.childCount)
+            assertEquals(it.height, it.getChildAt(1).bottom)
         }
     }
 

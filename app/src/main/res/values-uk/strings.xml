@@ -637,11 +637,11 @@
     <string name="battery_compare_more">на %1$s%% за годину більше</string>
     <string name="battery_compare_less">на %1$s%% за годину менше</string>
     <string name="battery_nights">Нічний розряд</string>
-    <string name="battery_night_drain">%1$s%% ± %2$s%% за годину</string>
-    <string name="battery_night_start">Заряд на початку: %1$d%%</string>
-    <string name="battery_night_sleep">Сон системи: %1$s</string>
-    <string name="battery_night_screen">Екран увімкнено: %1$s</string>
-    <string name="battery_night_profile">Профіль: %1$s</string>
+    <string name="battery_nights_average">У середньому</string>
+    <string name="battery_night_of">Ніч на %1$s</string>
+    <string name="battery_night_charge">Заряд</string>
+    <string name="battery_night_sleep">Сон системи</string>
+    <string name="battery_night_profile">Профіль</string>
     <string name="battery_night_profiles">змінювався протягом ночі</string>
     <string name="battery_nights_how">Як порівнювати ночі</string>
     <string name="battery_nights_text">Для кожної ночі показано найдовший відрізок без заряджання й з вимкненим екраном, щонайменше 4 години. Щоб порівняння було чесним, зберігайте однаковими мережу, режим живлення, Always-on Display і початковий заряд.</string>
@@ -1179,6 +1179,7 @@
     <string name="widget_no_data">Немає даних</string>
     <string name="widget_enable_history">Торкніться, щоб увімкнути історію батареї</string>
     <string name="widget_rate">%1$s · %2$s%%/год · %3$s</string>
+    <string name="widget_per_hour">%1$s%%/год</string>
     <string name="widget_pair">%1$s · %2$s</string>
     <string name="widget_name">Стан телефона</string>
     <string name="widget_description">Батарея, її температура та пам\'ять</string>
@@ -1283,6 +1284,8 @@
     <string name="usage_sort_screen">На екрані</string>
     <string name="usage_sort_background">Трафік у фоні</string>
     <string name="usage_sort_traffic">Увесь трафік</string>
+    <string name="usage_total">Користування телефоном</string>
+    <string name="usage_total_text">За даними Android, разом із часом на зарядці.</string>
     <string name="usage_screen_total">Екран увімкнено</string>
     <string name="usage_unlocks">Розблокувань</string>
     <string name="usage_since">Дані з</string>

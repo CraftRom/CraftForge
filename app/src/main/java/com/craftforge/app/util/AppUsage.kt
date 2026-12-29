@@ -34,7 +34,10 @@ data class AppUse(
  * @param since звідки система має події, якщо їх вистачає не на весь проміжок: старі вона видаляє сама.
  * @param hasTraffic false, якщо система не віддала даних про трафік.
  */
-data class UsageReport(val since: Long?, val screenMs: Long, val unlocks: Int, val apps: List<AppUse>, val hasTraffic: Boolean)
+data class UsageReport(val since: Long?, val apps: List<AppUse>, val hasTraffic: Boolean)
+
+/** @param since те саме, що й у [UsageReport]. */
+data class ScreenUse(val since: Long?, val screenMs: Long, val unlocks: Int)
 
 /**
  * Що відомо про застосунки без root, лише з доступом до статистики використання: час на екрані, трафік і розмір. Нічого не
@@ -87,11 +90,18 @@ class AppUsageStats internal constructor(
                 traffic = byGroup[id] ?: NO_TRAFFIC
             )
         }
-        return UsageReport(
-            since = seen.firstOrNull()?.timeMs?.takeIf { it - from > HOUR_MS }, screenMs = screenMs(seen, from, now),
-            unlocks = seen.count { it.type == UsageEvents.Event.KEYGUARD_HIDDEN && it.timeMs >= from }, apps = apps, hasTraffic = bytes != null
-        )
+        return UsageReport(since(seen, from), apps, hasTraffic = bytes != null)
     }
+
+    /** Скільки телефоном користувалися загалом. @return null, якщо система не віддала даних. */
+    fun screen(periodMs: Long): ScreenUse? {
+        val now = clock()
+        val from = now - periodMs
+        val seen = events(from - LOOK_BACK_MS, now)?.sortedBy { it.timeMs } ?: return null
+        return ScreenUse(since(seen, from), screenMs(seen, from, now), seen.count { it.type == UsageEvents.Event.KEYGUARD_HIDDEN && it.timeMs >= from })
+    }
+
+    private fun since(seen: List<UseEvent>, from: Long): Long? = seen.firstOrNull()?.timeMs?.takeIf { it - from > HOUR_MS }
 
     /** Лише кількість: назв застосунків у звіті діагностики бути не повинно. */
     fun describe(): String {

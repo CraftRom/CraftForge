@@ -5,7 +5,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.ListView
 import android.widget.TextView
 import com.craftforge.app.R
 import com.craftforge.app.service.BatteryHistoryService
@@ -61,11 +60,9 @@ class HistoryWidgetTest {
         assertEquals(View.VISIBLE, graph.visibility)
         assertTrue((graph.drawable as BitmapDrawable).bitmap.byteCount < 300000)
         val profiles = history.profiles(app).apply(app, android.appwidget.AppWidgetHostView(app))
-        val list = profiles.findViewById<ListView>(R.id.widget_profiles)
-        assertEquals(1, list.count)
-        val row = list.adapter.getView(0, null, list)
-        assertTrue(row.findViewById<TextView>(R.id.widget_on).text.contains("5"))
-        assertTrue(row.findViewById<TextView>(R.id.widget_off).text.contains("1"))
+        assertEquals(1, profiles.findViewById<android.view.ViewGroup>(R.id.widget_blocks).childCount)
+        assertEquals("5,0%/год", profiles.findViewById<TextView>(R.id.widget_on_rate).text.toString())
+        assertEquals("1,0%/год", profiles.findViewById<TextView>(R.id.widget_off_rate).text.toString())
     }
 
     @Test

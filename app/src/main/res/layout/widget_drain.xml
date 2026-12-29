@@ -53,6 +53,45 @@
         android:layout_weight="1"
         android:visibility="gone" />
 
+    <LinearLayout
+        android:id="@+id/widget_blocks"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone" />
+
+    <!-- Один профіль високого віджета не заповнює. -->
+    <RelativeLayout
+        android:id="@+id/widget_extra"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:paddingTop="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/widget_legend"
+            android:layout_width="match_parent"
+            android:layout_height="20dp"
+            android:layout_alignParentBottom="true"
+            android:gravity="center_vertical"
+            android:importantForAccessibility="no"
+            android:maxLines="2"
+            android:textColor="@color/widget_text_muted"
+            android:autoSizeMaxTextSize="11sp"
+            android:autoSizeMinTextSize="7dp"
+            android:autoSizeTextType="uniform" />
+
+        <ImageView
+            android:id="@+id/widget_graph"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_above="@id/widget_legend"
+            android:scaleType="fitXY"
+            android:contentDescription="@string/widget_chart_description" />
+    </RelativeLayout>
+
     <TextView
         android:id="@+id/widget_updated"
         android:layout_width="match_parent"

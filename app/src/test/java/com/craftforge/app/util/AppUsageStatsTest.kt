@@ -111,11 +111,12 @@ class AppUsageStatsTest {
     fun `apps with a common number are one row and the system has no name`() {
         install(10201, "x.game")
         install(10202, "x.sync", "x.core")
-        val report = stats(
+        val stats = stats(
             listOf(on("x.game", hour), off("x.game", 3 * hour), on("x.gone", 4 * hour), off("x.gone", 5 * hour), device(Event.KEYGUARD_HIDDEN, 6 * hour)),
             mapOf(10201 to Traffic(100, 10), 10202 to Traffic(500, 500), 1000 to Traffic(7, 7), 0 to Traffic(3, 3), -4 to Traffic(9, 9), 1010201 to Traffic(9, 9), 10999 to Traffic(9, 9)),
             listOf(BatterySample(hour, 90, false, true, TweakProfiles.STOCK), BatterySample(3 * hour, 80, false, true, TweakProfiles.STOCK))
-        ).report(BatteryHistory.DAY_MS)!!
+        )
+        val report = stats.report(BatteryHistory.DAY_MS)!!
         val byName = report.apps.associateBy { it.name }
         assertEquals(setOf("game", "core", "x.gone", null), byName.keys)
         byName.getValue("game").let {
@@ -127,13 +128,14 @@ class AppUsageStatsTest {
         assertEquals(listOf("x.core", "x.sync"), byName.getValue("core").packages)
         assertNull(byName.getValue("x.gone").drainPerHour)
         assertEquals(Traffic(10, 10), byName.getValue(null).traffic)
-        assertEquals(1, report.unlocks)
+        assertEquals(ScreenUse(null, 0, 1), stats.screen(BatteryHistory.DAY_MS))
         assertEquals("an hour without events is normal", null, report.since)
     }
 
     @Test
     fun `missing answers are told from empty ones`() {
         assertNull(stats(null).report(BatteryHistory.DAY_MS))
+        assertNull(stats(null).screen(BatteryHistory.DAY_MS))
         assertFalse(stats(emptyList(), traffic = null).report(BatteryHistory.DAY_MS)!!.hasTraffic)
         assertEquals("the system no longer has older events", 5 * hour, stats(listOf(on("a", 5 * hour))).report(BatteryHistory.DAY_MS)!!.since)
         assertEquals("no data", stats(null).describe())
