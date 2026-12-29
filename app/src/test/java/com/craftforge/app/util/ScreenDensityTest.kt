@@ -23,6 +23,9 @@ class ScreenDensityTest {
     @Volatile
     private var override: Int? = null
 
+    private var size = "Physical size: 1080x2400"
+    private var panel = 440
+
     @Volatile
     private var hasAccess = true
 
@@ -33,7 +36,7 @@ class ScreenDensityTest {
             "reset" -> override = null
             else -> override = value.toInt()
         }
-        RootManager.CmdResult(0, "Physical density: 440" + (override?.let { "\nOverride density: $it" } ?: ""), "")
+        RootManager.CmdResult(0, "$size\nPhysical density: $panel" + (override?.let { "\nOverride density: $it" } ?: ""), "")
     }
 
     @Test
@@ -82,6 +85,23 @@ class ScreenDensityTest {
         assertNull(override)
         hasAccess = false
         assertFalse(store.change(396, scope))
+    }
+
+    @Test
+    fun `lowered resolution keeps its own factory density`() {
+        // Панель QHD+, яка показує FHD+: так роблять One UI та HyperOS.
+        size = "Physical size: 1440x3088\nOverride size: 1080x2316"
+        panel = 600
+        override = 450
+        val store = store()
+        assertEquals(Density(600, 450, stock = 450), store.read())
+        assertTrue(store.change(405, scope))
+        store.keep()
+        assertTrue(store.change(null, scope))
+        assertEquals("not the density of the panel", 450, override)
+        store.keep()
+        assertTrue(store.change(null, scope))
+        assertFalse("nothing to confirm", store.isInterrupted)
     }
 
     @Test

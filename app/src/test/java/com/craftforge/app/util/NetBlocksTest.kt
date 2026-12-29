@@ -92,6 +92,10 @@ class NetBlocksTest {
     }
 
     @Test
+    fun `command closed by the manufacturer is not an old Android`() =
+        assertEquals(BlockSupport.REFUSED, NetBlocks(app) { RootManager.CmdResult(255, "java.lang.SecurityException: Neither user 2000", "") }.support())
+
+    @Test
     fun `uninstalled app is forgotten and old Android is recognised`() {
         install("x.game")
         blocks.set("x.game", true)

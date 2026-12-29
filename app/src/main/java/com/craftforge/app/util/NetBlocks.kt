@@ -28,7 +28,8 @@ class NetBlocks internal constructor(private val app: Context, private val exec:
         val result = exec("cmd connectivity get-chain3-enabled 2>&1")
         return when {
             CHAIN.containsMatchIn(result.out) -> BlockSupport.READY
-            result.code == -1 -> BlockSupport.REFUSED
+            // Команда є, але виробник закрив її для shell.
+            result.code == -1 || "SecurityException" in result.out -> BlockSupport.REFUSED
             else -> BlockSupport.UNSUPPORTED
         }
     }

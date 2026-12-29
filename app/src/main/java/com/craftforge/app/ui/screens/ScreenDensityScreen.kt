@@ -101,11 +101,11 @@ internal fun DensityCards(density: Density, widthPx: Int, isBusy: Boolean, style
     }
     StyledBlockCard(title = stringResource(R.string.density_choice), styles = styles) {
         // Вибране деінде теж має бути в переліку, інакше здавалося б, що не діє нічого.
-        val values = (ScreenDensity.options(density.physical, widthPx) + density.physical + density.current).distinct().sorted()
+        val values = (ScreenDensity.options(density.stock, widthPx) + density.stock + density.current).distinct().sorted()
         values.forEachIndexed { index, value ->
             if (index > 0) SettingsDivider(styles)
-            val isStock = value == density.physical
-            val percent = value * 100f / density.physical
+            val isStock = value == density.stock
+            val percent = value * 100f / density.stock
             SettingsRow(
                 if (isStock) stringResource(R.string.density_stock) else stringResource(R.string.density_percent, Math.round(percent)),
                 stringResource(R.string.density_value, value.toString(), (widthPx * 160 / value).toString()),

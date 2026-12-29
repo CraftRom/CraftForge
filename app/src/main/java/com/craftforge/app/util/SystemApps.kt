@@ -11,6 +11,7 @@ import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.webkit.WebView
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShizukuAccess
 import java.util.Locale
@@ -156,6 +157,11 @@ class SystemApps(context: Context) {
         packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).forEach { add(it.activityInfo.packageName) }
         listOf(Intent(Intent.ACTION_DIAL), Intent(Settings.ACTION_SETTINGS))
             .forEach { intent -> intent.resolveActivity(packages)?.packageName?.let(::add) }
+        // У кожного виробника вони свої: встановлювач, дозволи й вибір файлів.
+        listOf(
+            Intent(Intent.ACTION_DELETE, "package:${app.packageName}".toUri()), Intent("android.intent.action.MANAGE_PERMISSIONS"),
+            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        ).forEach { intent -> packages.queryIntentActivities(intent, PackageManager.MATCH_SYSTEM_ONLY).forEach { add(it.activityInfo.packageName) } }
     }
 
     private fun isProtected(info: ApplicationInfo, required: Set<String>): Boolean =
@@ -173,10 +179,11 @@ class SystemApps(context: Context) {
 
         val PROTECTED_PREFIXES = listOf(
             "com.android.providers.", "com.android.networkstack", "com.google.android.networkstack",
-            "com.android.wifi", "com.android.server.", "com.google.android.overlay.", "com.qualcomm.", "com.mediatek."
+            "com.android.wifi", "com.android.server.", "com.google.android.overlay.", "com.qualcomm.", "com.mediatek.",
+            "com.samsung.android.wifi.", "com.motorola.android.providers."
         )
 
-        /** Без них HyperOS не завантажується, губить дозволи чи робочий стіл. Джерела — у docs/HIDDEN_SETTINGS.md. */
+        /** Без них прошивка не завантажується, губить дозволи, зв'язок чи робочий стіл. Джерела — у docs/HIDDEN_SETTINGS.md. */
         val PROTECTED = setOf(
             "android", "com.android.systemui", "com.android.settings", "com.android.phone", "com.android.shell", "com.android.keychain",
             "com.android.packageinstaller", "com.google.android.packageinstaller", "com.android.permissioncontroller",
@@ -187,7 +194,24 @@ class SystemApps(context: Context) {
             "com.miui.home", "com.mi.android.globallauncher", "com.miui.system", "com.miui.rom", "com.miui.core",
             "com.miui.securitycenter", "com.miui.securitycore", "com.miui.securityadd", "com.lbe.security.miui",
             "com.miui.packageinstaller", "com.miui.global.packageinstaller", "com.miui.powerkeeper", "com.miui.notification",
-            "com.xiaomi.finddevice", "com.xiaomi.misettings", "com.xiaomi.micloud.sdk", "com.xiaomi.account", "com.xiaomi.powerchecker"
+            "com.xiaomi.finddevice", "com.xiaomi.misettings", "com.xiaomi.micloud.sdk", "com.xiaomi.account", "com.xiaomi.powerchecker",
+            // Android і Pixel
+            "com.android.wm.shell", "com.android.mtp", "com.android.defcontainer", "com.android.sdksandbox", "com.google.android.sdksandbox",
+            "com.google.android.rkpdapp", "com.google.android.pixelsystemservice",
+            // Samsung
+            "com.samsung.android.permissioncontroller", "com.samsung.android.packageinstaller", "com.samsung.android.networkstack",
+            "com.samsung.android.incallui", "com.sec.imsservice", "com.sec.epdg", "com.sec.android.app.simsettingmgr", "com.samsung.networkui",
+            "com.samsung.android.communicationservice", "com.samsung.android.sm.policy", "com.samsung.android.applock",
+            "com.samsung.android.kgclient", "com.samsung.knox.keychain", "com.wssyncmldm",
+            // OPPO, OnePlus і realme
+            "com.coloros.safecenter", "com.coloros.securitypermission", "com.oplus.safecenter", "com.oplus.securitypermission",
+            "com.oplus.appplatform", "com.oplus.exsystemservice", "com.oplus.notificationmanager", "com.oplus.wirelesssettings",
+            "com.oplus.ota", "com.heytap.appplatform",
+            // vivo, Motorola, Honor, Huawei, Transsion
+            "com.vivo.permissionmanager", "com.iqoo.secure", "com.bbk.updater", "com.motorola.msimsettings", "com.motorola.ccc.ota",
+            "com.hihonor.systemmanager", "com.huawei.systemmanager", "com.transsion.hilauncher",
+            // LineageOS та прошивки на її основі
+            "lineageos.platform", "org.lineageos.updater"
         )
     }
 }
