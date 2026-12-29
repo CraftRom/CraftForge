@@ -330,6 +330,10 @@ object DeviceFacts {
     fun isAndroidCommonKernel(version: String): Boolean =
         Regex("\\bandroid(1[2-9]|[2-9]\\d)-").containsMatchIn(version.lowercase())
 
+    /** Лише окремі слова: "eas" є і в "release", а "-perf+" мають заводські ядра Qualcomm. */
+    fun hasCustomKernelMarks(version: String): Boolean =
+        Regex("(?<![a-z])(silvercore|eas)(?![a-z])").containsMatchIn(version.lowercase())
+
     /** `Adreno (TM) 740` -> Qualcomm; назва драйвера точніша за властивості плати. */
     fun gpuVendor(names: String): String? = names.lowercase().let {
         when {

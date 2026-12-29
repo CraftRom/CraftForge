@@ -191,7 +191,10 @@ class Updater internal constructor(
         if (needsInstaller()) return openInstaller()
         try {
             install(file)
-        } catch (e: IOException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Прошивки відмовляють по-різному: забороняють сеанси чи скаржаться, що їх забагато. Системне вікно працює і там.
             Log.w(TAG, "Unable to use a session", e)
             currentCoroutineContext().ensureActive()
             openInstaller(e.message)
