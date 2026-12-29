@@ -1366,7 +1366,10 @@
     <string name="control_stop_confirm">Stop</string>
     <string name="control_stopped">App stopped</string>
     <string name="optimize_title">Optimize used apps</string>
-    <string name="optimize_text">Compiles the apps from this list so that they open faster. Useful after a firmware update. Takes a few minutes and warms the phone.</string>
+    <string name="optimize_text">Makes used apps open faster. Tap to see how it works.</string>
+    <string name="optimize_about">Android turns the parts of an app that you use most into ready machine code, so it opens faster and stutters less at the start.\n\n• When it helps: after a firmware update or large app updates. At other times the difference may not be noticeable: Android does the same by itself at night while charging.\n• What does not change: data, accounts and app settings. It does not free memory or save battery.\n• How long: usually a few minutes. The phone may get warm. You can leave this screen or stop at any time.\n\nApps in the list: %1$d</string>
+    <string name="optimize_start">Start</string>
+    <string name="optimize_stopped">Stopped. Done: %1$d of %2$d.</string>
     <string name="optimize_stop">Stop optimization</string>
     <string name="optimize_progress">Done %1$d of %2$d</string>
     <string name="optimize_done">Finished. Apps: %1$d.</string>
