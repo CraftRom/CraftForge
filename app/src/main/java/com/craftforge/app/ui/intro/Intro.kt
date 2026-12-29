@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -104,6 +105,8 @@ internal fun IntroOverlay(state: IntroState) {
     val exit = remember { Animatable(0f) }
     var isSkipped by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
+        // Перший кадр на повільному телефоні готується довго, а заставка зникає лише після нього.
+        withFrameNanos { }
         state.awaitStart()
         val scene = launch { time.animateTo(INTRO_MS.toFloat(), tween(INTRO_MS, easing = LinearEasing)) }
         launch { snapshotFlow { isSkipped }.collect { if (it) scene.cancel() } }.also { skip ->
