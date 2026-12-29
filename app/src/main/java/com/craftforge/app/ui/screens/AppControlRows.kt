@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,20 +52,26 @@ private val StandbyBucket.title: Int
         StandbyBucket.RESTRICTED -> R.string.control_bucket_restricted
     }
 
-/** Компіляція застосунків, якими користувалися: корисна після оновлення прошивки. */
+/** Спершу пояснення: з самої назви не видно, що саме зміниться. Компіляція застосунків, якими користувалися: корисна після оновлення прошивки. */
 @Composable
 internal fun OptimizeRow(packages: List<String>, styles: InfoCardStyles, optimizer: AppOptimizer = AppOptimizer.default) {
     val state by optimizer.state.collectAsStateWithLifecycle()
+    var isAsking by rememberSaveable { mutableStateOf(false) }
     SettingsNavigationRow(
         title = stringResource(if (state.isRunning) R.string.optimize_stop else R.string.optimize_title),
         subtitle = when {
             state.isRunning -> stringResource(R.string.optimize_progress, state.done, state.total)
             state.total == 0 -> stringResource(R.string.optimize_text)
+            state.done < state.total -> stringResource(R.string.optimize_stopped, state.done, state.total)
             state.failed > 0 -> stringResource(R.string.optimize_done_failed, state.done - state.failed, state.failed)
             else -> stringResource(R.string.optimize_done, state.done)
         },
         styles = styles, icon = AppIcons.Better, enabled = state.isRunning || packages.isNotEmpty()
-    ) { if (state.isRunning) optimizer.stop() else optimizer.start(tweakScope + Dispatchers.IO, packages) }
+    ) { if (state.isRunning) optimizer.stop() else isAsking = true }
+    if (isAsking) ConfirmDialog(R.string.optimize_title, stringResource(R.string.optimize_about, packages.size), R.string.optimize_start, { isAsking = false }) {
+        isAsking = false
+        optimizer.start(tweakScope + Dispatchers.IO, packages)
+    }
     if (state.isRunning) LinearProgressIndicator({ state.done.toFloat() / state.total }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
 }
 
