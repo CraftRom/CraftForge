@@ -16,17 +16,26 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class MainActivityTest {
 
+    private var screen: ActivityController<MainActivity>? = null
+
     @Before
     fun setUp() = RootManager.resetForTests(emptyList())
 
+    /** Незакритий екран щосекунди опитував би пристрій і далі, і його команди потрапляли б у підставну оболонку інших тестів. */
     @After
-    fun tearDown() = RootManager.resetForTests(emptyList())
+    fun tearDown() {
+        screen?.close()
+        RootManager.resetForTests(emptyList())
+    }
+
+    private fun open(): MainActivity = Robolectric.buildActivity(MainActivity::class.java).also { screen = it }.setup().get()
 
     private fun awaitRootCheck(): Boolean? {
         val end = System.nanoTime() + 5_000_000_000
@@ -36,7 +45,7 @@ class MainActivityTest {
 
     @Test
     fun `root is asked for only after the notification request is answered`() {
-        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val activity = open()
         Thread.sleep(500)
         assertNull("Вікно root-менеджера сховалося б за запитом системи", RootManager.rootState)
 
@@ -51,7 +60,7 @@ class MainActivityTest {
     @Test
     fun `root is asked for at once when notifications are allowed`() {
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        Robolectric.buildActivity(MainActivity::class.java).setup()
+        open()
         assertEquals(false, awaitRootCheck())
     }
 }

@@ -1,8 +1,10 @@
 package com.craftforge.app.update
 
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import com.sun.net.httpserver.HttpServer
@@ -254,6 +256,23 @@ class UpdaterTest {
         assertEquals(UpdateStep.INSTALLING, blocked.state.value.step)
         blocked.onSessionResult(second, PackageInstaller.STATUS_FAILURE, null, null)
         assertNull(opened())
+    }
+
+    @Test
+    fun `firmware that forbids sessions gets the installer window`() {
+        // Перше звернення — по сеанс; далі той самий менеджер потрібен, щоб відкрити вікно.
+        var isRefused = false
+        val strict = object : ContextWrapper(app) {
+            override fun getApplicationContext() = this
+            override fun getPackageManager(): PackageManager =
+                if (isRefused) super.getPackageManager() else throw SecurityException("Sessions are not allowed").also { isRefused = true }
+        }
+        val updater = Updater(strict, "$base/api", "$base/files/", needsInstaller = { false }, installSilently = silent)
+        updater.setVisible(true)
+        runBlocking { updater.startInstall(file()) }
+        assertTrue(isRefused)
+        assertEquals(Intent.ACTION_VIEW, opened().action)
+        assertEquals(UpdateStep.INSTALLING, updater.state.value.step)
     }
 
     @Test

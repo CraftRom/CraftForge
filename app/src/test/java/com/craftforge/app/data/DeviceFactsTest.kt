@@ -77,6 +77,9 @@ class DeviceFactsTest {
     fun `kernel branch and gpu vendor are recognized`() {
         assertEquals(true, DeviceFacts.isAndroidCommonKernel("Linux version 6.18.2-android17-5-g0a1"))
         assertEquals(false, DeviceFacts.isAndroidCommonKernel("Linux version 4.19.157-perf+"))
+        assertEquals(false, DeviceFacts.hasCustomKernelMarks("Linux version 4.19.157-perf+ (builder@release-7)"))
+        assertEquals(true, DeviceFacts.hasCustomKernelMarks("Linux version 4.14.190-SilverCore_v3"))
+        assertEquals(true, DeviceFacts.hasCustomKernelMarks("Linux version 4.9.300-EAS-r5"))
         assertEquals("Qualcomm", DeviceFacts.gpuVendor("Adreno (TM) 740 Qualcomm"))
         assertEquals("ARM", DeviceFacts.gpuVendor("Immortalis-G720 MC12"))
         assertNull(DeviceFacts.gpuVendor("smtx"))

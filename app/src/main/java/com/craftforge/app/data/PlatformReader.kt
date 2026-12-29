@@ -139,7 +139,7 @@ class PlatformReader(context: Context) : InfoReader(context) {
             else -> CompatibilityResult(
                 detected = false,
                 status = str(R.string.value_not_detected),
-                evidence = if (version.contains("perf+") || version.contains("silvercore") || version.contains("eas")) {
+                evidence = if (DeviceFacts.hasCustomKernelMarks(version)) {
                     str(R.string.value_gki_none_custom)
                 } else {
                     str(R.string.value_gki_none)
