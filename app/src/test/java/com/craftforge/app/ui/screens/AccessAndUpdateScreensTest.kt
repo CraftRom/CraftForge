@@ -87,6 +87,17 @@ class AccessAndUpdateScreensTest {
     }
 
     @Test
+    fun `own app can only be disabled`() {
+        val game = SystemApp("x.game", "Game", AppState.ENABLED, isHidden = true, isProtected = false, isSystem = false)
+        rule.setContent { SystemAppsList(listOf(game), canChange = true, null, infoCardStyles(), {}) { _, _ -> } }
+        rule.onNodeWithText("Game").assertDoesNotExist()
+        rule.onNodeWithText("Встановлені вами · 1").performClick()
+        rule.onNodeWithText("Game").performClick()
+        rule.onNodeWithText("Вимкнути").assertExists()
+        rule.onNodeWithText("Прибрати для цього користувача").assertDoesNotExist()
+    }
+
+    @Test
     fun `set asks first and everything can be brought back`() {
         val ads = SystemApp("com.miui.analytics", "Analytics", AppState.ENABLED, isHidden = true, isProtected = false)
         val off = SystemApp("com.miui.msa.global", "MSA", AppState.REMOVED, isHidden = true, isProtected = false)

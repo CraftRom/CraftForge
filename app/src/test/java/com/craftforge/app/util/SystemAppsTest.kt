@@ -33,14 +33,14 @@ class SystemAppsTest {
     @After
     fun tearDown() = ShizukuAccess.resetForTests(null)
 
-    private fun install(name: String, uid: Int = 10_100, flags: Int = 0, isEnabled: Boolean = true) = packages.installPackage(PackageInfo().apply {
+    private fun install(name: String, uid: Int = 10_100, flags: Int = 0, isEnabled: Boolean = true, isSystem: Boolean = true) = packages.installPackage(PackageInfo().apply {
         packageName = name
         applicationInfo = ApplicationInfo().apply {
             packageName = name
             this.uid = uid
             enabled = isEnabled
             sourceDir = "/product/app/$name.apk"
-            this.flags = flags or ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_HAS_CODE or ApplicationInfo.FLAG_INSTALLED
+            this.flags = flags or (if (isSystem) ApplicationInfo.FLAG_SYSTEM else 0) or ApplicationInfo.FLAG_HAS_CODE or ApplicationInfo.FLAG_INSTALLED
         }
     })
 
@@ -78,6 +78,25 @@ class SystemAppsTest {
 
         shell("java.lang.SecurityException: not allowed")
         assertEquals("java.lang.SecurityException: not allowed", apps.change("com.miui.analytics", AppAction.ENABLE))
+    }
+
+    @Test
+    fun `own apps can be disabled but never removed`() {
+        install("x.game", isSystem = false)
+        assertEquals(false, apps.list().single { it.packageName == "x.game" }.isSystem)
+        shell("") { install("x.game", isEnabled = false, isSystem = false) }
+        assertEquals("not a system app", apps.change("x.game", AppAction.REMOVE))
+        assertTrue(commands.isEmpty())
+        assertNull(apps.change("x.game", AppAction.DISABLE))
+        assertEquals(setOf("x.game"), apps.changedHere())
+    }
+
+    @Test
+    fun `what is left of an uninstalled own app is not shown`() {
+        remove("x.game")
+        val info = packages.getInternalMutablePackageInfo("x.game").applicationInfo!!
+        info.flags = info.flags and ApplicationInfo.FLAG_SYSTEM.inv()
+        assertTrue(apps.list().none { it.packageName == "x.game" })
     }
 
     @Test

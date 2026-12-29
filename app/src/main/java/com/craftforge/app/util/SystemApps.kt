@@ -20,8 +20,9 @@ enum class AppState { ENABLED, DISABLED, REMOVED }
 /**
  * @param isHidden застосунку немає на робочому столі.
  * @param isProtected без нього телефон може не запуститися, тож змінювати його не даємо.
+ * @param isSystem передвстановлений; інакше його встановив користувач, і прибрати його так, щоб потім повернути, не можна.
  */
-data class SystemApp(val packageName: String, val name: String, val state: AppState, val isHidden: Boolean, val isProtected: Boolean)
+data class SystemApp(val packageName: String, val name: String, val state: AppState, val isHidden: Boolean, val isProtected: Boolean, val isSystem: Boolean = true)
 
 enum class AppAction(internal val result: AppState, private val command: String) {
     DISABLE(AppState.DISABLED, "pm disable-user --user %d %s"),
@@ -43,10 +44,10 @@ enum class AppSet(val packages: Set<String>) {
     ADS(setOf("com.miui.msa.global", "com.miui.systemAdSolution", "com.miui.analytics", "com.miui.analytics.go", "com.miui.bugreport")),
     FACEBOOK(setOf("com.facebook.appmanager", "com.facebook.services", "com.facebook.system"));
 
-    fun activeIn(apps: List<SystemApp>) = apps.filter { it.packageName in packages && it.state == AppState.ENABLED && !it.isProtected }
+    fun activeIn(apps: List<SystemApp>) = apps.filter { it.packageName in packages && it.state == AppState.ENABLED && !it.isProtected && it.isSystem }
 }
 
-/** Передвстановлені застосунки, зокрема ті, яких HyperOS не показує. Викликати поза головним потоком. */
+/** Усі застосунки, зокрема передвстановлені, яких HyperOS не показує. Викликати поза головним потоком. */
 class SystemApps(context: Context) {
     private val app = context.applicationContext
     private val packages = app.packageManager
@@ -75,12 +76,14 @@ class SystemApps(context: Context) {
         val required = requiredNow()
         return installed()
             // Накладки без коду — це лише оформлення, вимикати їх окремо немає сенсу.
-            .filter { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 && it.flags and ApplicationInfo.FLAG_HAS_CODE != 0 }
+            .filter { it.flags and ApplicationInfo.FLAG_HAS_CODE != 0 }
+            // Від видаленого користувачем лишаються хіба що дані, повертати нічого.
+            .filter { isSystem(it) || stateOf(it) != AppState.REMOVED }
             .map { info ->
                 SystemApp(
                     info.packageName, info.loadLabel(packages).toString(), stateOf(info),
                     isHidden = info.packageName !in withIcon,
-                    isProtected = isProtected(info, required)
+                    isProtected = isProtected(info, required), isSystem = isSystem(info)
                 )
             }
             .sortedBy { it.name.lowercase() }
@@ -91,6 +94,8 @@ class SystemApps(context: Context) {
         val before = info(packageName) ?: return "package not found"
         val isTakenAway = action == AppAction.DISABLE || action == AppAction.REMOVE
         if (isTakenAway && isProtected(before, requiredNow())) return "protected"
+        // Файл такого застосунку система видалила б назавжди.
+        if (action == AppAction.REMOVE && !isSystem(before)) return "not a system app"
         val result = Privileged.exec(action.commandFor(Process.myUid() / USER_RANGE, packageName) + " 2>&1")
         // pm часто завершується з кодом 0, навіть коли прошивка відмовила.
         if (info(packageName)?.let(::stateOf) == action.result) {
@@ -123,6 +128,8 @@ class SystemApps(context: Context) {
             packages.getApplicationInfo(name, FLAGS)
         }
     }.getOrNull()
+
+    private fun isSystem(info: ApplicationInfo) = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
 
     private fun stateOf(info: ApplicationInfo) = when {
         info.flags and ApplicationInfo.FLAG_INSTALLED == 0 -> AppState.REMOVED

@@ -58,12 +58,21 @@ internal fun SystemMenu(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
                     onNavigate(TweaksRoute.APPS)
                 }
                 SettingsDivider(styles)
+                SettingsNavigationRow(stringResource(R.string.grants_title), stringResource(R.string.grants_subtitle), styles, AppIcons.Lock) {
+                    onNavigate(TweaksRoute.GRANTS)
+                }
+                SettingsDivider(styles)
                 SettingsNavigationRow(stringResource(R.string.usage_title), stringResource(R.string.usage_subtitle), styles, AppIcons.Measure) {
                     onNavigate(TweaksRoute.APP_USAGE)
                 }
                 SettingsDivider(styles)
                 SettingsNavigationRow(stringResource(R.string.rate_title), stringResource(R.string.rate_subtitle), styles, AppIcons.RefreshRate) {
                     onNavigate(TweaksRoute.REFRESH_RATE)
+                }
+            }
+            StyledBlockCard(title = stringResource(R.string.dns_section), styles = styles) {
+                SettingsNavigationRow(stringResource(R.string.hidden_private_dns), stringResource(R.string.dns_subtitle), styles, AppIcons.Network) {
+                    onNavigate(TweaksRoute.DNS)
                 }
             }
             StyledBlockCard(title = stringResource(R.string.boot_section), styles = styles) {
