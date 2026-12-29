@@ -25,6 +25,6 @@ class ShellService : IShellService.Stub() {
         const val CODE = "code"
         const val OUT = "out"
         const val ERR = "err"
-        private const val MAX_CHARS = 200_000
+        internal const val MAX_CHARS = 200_000
     }
 }

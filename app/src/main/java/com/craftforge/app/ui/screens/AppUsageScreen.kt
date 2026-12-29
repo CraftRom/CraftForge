@@ -51,7 +51,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -59,6 +62,7 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.AppControls
 import com.craftforge.app.util.AppSize
 import com.craftforge.app.util.AppUsageStats
 import com.craftforge.app.util.AppUse
@@ -81,12 +85,15 @@ private sealed interface UsageState {
 }
 
 @Composable
-fun AppUsageScreen(onBack: () -> Unit) {
+fun AppUsageScreen(isRooted: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext
     val styles = infoCardStyles()
     val scope = rememberCoroutineScope()
     val stats = remember { AppUsageStats.open(app) }
+    val controls = remember { AppControls.open(app) }
+    val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
+    val canControl = isRooted || shizuku == ShizukuState.READY
     var hasAccess by remember { mutableStateOf(ForegroundApp.hasAccess(app)) }
     var isWeek by rememberSaveable { mutableStateOf(false) }
     var visits by remember { mutableIntStateOf(0) }
@@ -123,13 +130,13 @@ fun AppUsageScreen(onBack: () -> Unit) {
             UsageState.Refused -> StyledBlockCard(title = "", styles = styles) {
                 SettingsRow(stringResource(R.string.power_refused), stringResource(R.string.usage_refused_text), styles = styles)
             }
-            is UsageState.Ready -> AppUsageList(now.report, styles)
+            is UsageState.Ready -> AppUsageList(now.report, styles, controls.takeIf { canControl })
         }
     }
 }
 
 @Composable
-internal fun AppUsageList(report: UsageReport, styles: InfoCardStyles = infoCardStyles()) {
+internal fun AppUsageList(report: UsageReport, styles: InfoCardStyles = infoCardStyles(), controls: AppControls? = null) {
     val context = LocalContext.current
     var chosen by rememberSaveable { mutableStateOf(UsageSort.SCREEN) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -162,7 +169,7 @@ internal fun AppUsageList(report: UsageReport, styles: InfoCardStyles = infoCard
         }
         items(shown, key = { "app:" + it.key }) { item -> AppUsageRow(item, sort, top, styles) { selected = item.key } }
     }
-    report.apps.firstOrNull { it.packages.isNotEmpty() && it.key == selected }?.let { item -> UsageDialog(item, report.hasTraffic) { selected = null } }
+    report.apps.firstOrNull { it.packages.isNotEmpty() && it.key == selected }?.let { item -> UsageDialog(item, report.hasTraffic, controls) { selected = null } }
 }
 
 @Composable
@@ -189,7 +196,7 @@ private fun AppUsageRow(item: AppUse, sort: UsageSort, top: Long, styles: InfoCa
 }
 
 @Composable
-private fun UsageDialog(item: AppUse, hasTraffic: Boolean, onDismiss: () -> Unit) {
+private fun UsageDialog(item: AppUse, hasTraffic: Boolean, controls: AppControls?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val size by produceState<AppSize?>(null, item.key) { value = CrashLog.loadOrNull("AppSize") { AppUsageStats.size(context, item.packages) } }
     AlertDialog(
@@ -211,6 +218,7 @@ private fun UsageDialog(item: AppUse, hasTraffic: Boolean, onDismiss: () -> Unit
                     Fact(R.string.usage_size_data, bytes(it.dataBytes))
                     Fact(R.string.usage_size_cache, bytes(it.cacheBytes))
                 }
+                if (controls != null) AppControlRows(item, controls)
                 Text(stringResource(R.string.usage_limit_text), style = MaterialTheme.typography.bodySmall)
                 TextButton({ open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${item.key}".toUri())) }) {
                     Text(stringResource(R.string.apps_info))

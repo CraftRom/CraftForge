@@ -18,6 +18,8 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
     private val cpuCurrentFreqPaths by lazy { cpuFreqPaths("scaling_cur_freq") }
     private val temperatureZones by lazy { discoverTemperatureZones() }
 
+    private val thermalService = ThermalService()
+
     private var previousTicks: CpuTicks? = null
     private var previousSampleMs = 0L
     private val statReadable by lazy { readFirstLine("/proc/stat") != null }
@@ -30,7 +32,10 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
         runCatching { DeviceFacts.cpuCores(cpuInfo) }.getOrNull().orUnknown()
 
     /** Датчиків багато, і найгарячіший з них визначає, коли ядро почне знижувати частоту. */
-    internal fun getCpuTemperature(): Float? = hottestZone()?.second
+    internal fun getCpuTemperature(): Float? = hottestCpu()?.second
+
+    private fun hottestCpu(): Pair<String, Float>? =
+        hottestZone() ?: thermalService.hottest(ThermalService.CPU)?.let { it.name to it.celsius }
 
     private fun hottestZone(): Pair<String, Float>? {
         val direct = temperatureZones.associateWith { readFirstLine(it.path) }
@@ -71,7 +76,7 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
         val usage = if (now - previousSampleMs in 1..6_000L) ticks?.usageSince(previousTicks) else null
         previousTicks = ticks
         previousSampleMs = now
-        val hottest = hottestZone()
+        val hottest = hottestCpu()
         return CpuRuntimeSnapshot(
             frequencies = frequencies(cpuCurrentFreqPaths),
             governor = getCpuGovernor(),
@@ -79,7 +84,9 @@ class CpuReader(context: Context, private val isRooted: Boolean) : InfoReader(co
             thermalStatus = getThermalStatus(),
             sensor = hottest?.first,
             usagePercent = usage,
-            isUsagePending = usage == null && ticks != null
+            isUsagePending = usage == null && ticks != null,
+            gpuTemperatureC = thermalService.hottest(ThermalService.GPU)?.celsius,
+            skinTemperatureC = thermalService.hottest(ThermalService.SKIN)?.celsius
         ).also { cached = it }
     }
 

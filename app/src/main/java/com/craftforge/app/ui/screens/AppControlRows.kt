@@ -1,0 +1,106 @@
+package com.craftforge.app.ui.screens
+
+import android.widget.Toast
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.craftforge.app.R
+import com.craftforge.app.util.AppControlState
+import com.craftforge.app.util.AppControls
+import com.craftforge.app.util.AppUse
+import com.craftforge.app.util.CrashLog
+import com.craftforge.app.util.StandbyBucket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@get:StringRes
+private val StandbyBucket.title: Int
+    get() = when (this) {
+        StandbyBucket.ACTIVE -> R.string.control_bucket_active
+        StandbyBucket.WORKING_SET -> R.string.control_bucket_working
+        StandbyBucket.FREQUENT -> R.string.control_bucket_frequent
+        StandbyBucket.RARE -> R.string.control_bucket_rare
+        StandbyBucket.RESTRICTED -> R.string.control_bucket_restricted
+    }
+
+/** Дії у вікні застосунку. Для потрібних телефону застосунків їх немає. */
+@Composable
+internal fun AppControlRows(item: AppUse, controls: AppControls) {
+    val app = LocalContext.current.applicationContext
+    val resources = LocalResources.current
+    var state by remember(item.key) { mutableStateOf<AppControlState?>(null) }
+    var isBusy by remember(item.key) { mutableStateOf(false) }
+    var isStopping by remember(item.key) { mutableStateOf(false) }
+    var changes by remember(item.key) { mutableIntStateOf(0) }
+    LaunchedEffect(item.key, changes) {
+        state = CrashLog.loadOrNull("AppControls") { controls.read(item.packages) }
+        isBusy = false
+    }
+    val now = state ?: return
+
+    fun change(@StringRes done: Int?, action: () -> String?) {
+        isBusy = true
+        // Дія має завершитися, навіть якщо закрити вікно.
+        tweakScope.launch {
+            try {
+                val error = withContext(Dispatchers.IO) { action() }
+                val text = if (error != null) resources.getString(R.string.apps_failed, item.name.orEmpty(), error) else done?.let(resources::getString)
+                if (text != null) Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+            } finally {
+                changes++
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        now.bucket?.let { current ->
+            Text(stringResource(R.string.control_bucket), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.control_bucket_text), style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StandbyBucket.entries.forEach { bucket ->
+                    FilterChip(
+                        bucket == current, { if (bucket != current) change(null) { controls.setBucket(item.packages, bucket) } },
+                        { Text(stringResource(bucket.title)) }, enabled = !isBusy
+                    )
+                }
+            }
+        }
+        now.isDataRestricted?.let { isRestricted ->
+            TextButton({ change(null) { controls.setDataRestricted(item.packages, !isRestricted) } }, enabled = !isBusy) {
+                Text(stringResource(if (isRestricted) R.string.control_data_allow else R.string.control_data_restrict))
+            }
+        }
+        TextButton({ isStopping = true }, enabled = !isBusy) { Text(stringResource(R.string.control_stop)) }
+    }
+
+    if (isStopping) AlertDialog(
+        onDismissRequest = { isStopping = false },
+        title = { Text(stringResource(R.string.control_stop_title, item.name.orEmpty())) },
+        text = { Text(stringResource(R.string.control_stop_text)) },
+        confirmButton = {
+            TextButton({
+                isStopping = false
+                change(R.string.control_stopped) { controls.stop(item.packages) }
+            }) { Text(stringResource(R.string.control_stop_confirm)) }
+        },
+        dismissButton = { TextButton({ isStopping = false }) { Text(stringResource(R.string.common_cancel)) } }
+    )
+}

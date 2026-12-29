@@ -275,6 +275,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             cpuSensor = cpuRuntime.sensor,
             cpuUsagePercent = cpuRuntime.usagePercent,
             isCpuUsagePending = cpuRuntime.isUsagePending,
+            gpuTemperatureC = cpuRuntime.gpuTemperatureC,
+            skinTemperatureC = cpuRuntime.skinTemperatureC,
             gpuSource = gpuLoad?.takeIf { it.mhz != null || it.percent != null }?.let { gpuDevice?.run { loadPath ?: clockPath } ?: publicClock.path },
             isRooted = isDeviceRooted
         )

@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.core.app.NotificationManagerCompat
@@ -40,6 +41,7 @@ import com.craftforge.app.util.BackgroundAccess
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.ForegroundApp
 import com.craftforge.app.util.PermissionManager
+import com.craftforge.app.util.SettingsShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +51,7 @@ internal enum class AppPermission(@param:StringRes val title: Int, @param:String
     NOTIFICATIONS(R.string.perm_notifications, R.string.perm_notifications_text, AppIcons.Info, isNeeded = true),
     BACKGROUND(R.string.perm_background, R.string.perm_background_text, AppIcons.BatteryLimit, isNeeded = true),
     USAGE(R.string.perm_usage, R.string.perm_usage_text, AppIcons.Measure),
+    SETTINGS(R.string.perm_settings, R.string.perm_settings_text, AppIcons.Shizuku),
     INSTALL(R.string.perm_install, R.string.perm_install_text, AppIcons.Download),
     PHONE(R.string.perm_phone, R.string.perm_phone_text, AppIcons.Device)
 }
@@ -59,6 +62,7 @@ internal fun missingPermissions(context: Context, isPrivileged: Boolean): Set<Ap
         AppPermission.NOTIFICATIONS -> NotificationManagerCompat.from(context).areNotificationsEnabled()
         AppPermission.BACKGROUND -> !BackgroundAccess(context).isLimited(isPrivileged)
         AppPermission.USAGE -> ForegroundApp.hasAccess(context)
+        AppPermission.SETTINGS -> SettingsShell.isGranted(context)
         AppPermission.INSTALL -> context.packageManager.canRequestPackageInstalls()
         AppPermission.PHONE -> PermissionManager.hasPermission(context, Manifest.permission.READ_PHONE_STATE)
     }
@@ -86,6 +90,7 @@ private fun rememberPermissions(isRooted: Boolean): Permissions {
 internal fun PermissionsCard(isRooted: Boolean, styles: InfoCardStyles) {
     val context = LocalContext.current
     val app = context.applicationContext
+    val resources = LocalResources.current
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
     val permissions = rememberPermissions(isRooted)
@@ -117,6 +122,14 @@ internal fun PermissionsCard(isRooted: Boolean, styles: InfoCardStyles) {
             }
             AppPermission.USAGE -> scope.launch {
                 if (!grantUsageAccess(app)) openUsageAccess(context)
+                permissions.refresh()
+            }
+            AppPermission.SETTINGS -> scope.launch {
+                val error = withContext(Dispatchers.IO) { SettingsShell.grant(app) }
+                if (error != null) {
+                    val text = if (permissions.isPrivileged) resources.getString(R.string.perm_settings_failed, error) else resources.getString(R.string.perm_settings_access)
+                    Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+                }
                 permissions.refresh()
             }
             AppPermission.INSTALL -> askToInstall(context)

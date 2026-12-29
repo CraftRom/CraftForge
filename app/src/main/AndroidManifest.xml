@@ -27,6 +27,9 @@
     <!-- Профілі для окремих застосунків. Доступ дає сам користувач у налаштуваннях системи. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
+    <!-- Надається лише через Shizuku чи root (pm grant) на прохання користувача: частота екрана та прапорці без Shizuku після перезавантаження. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+
     <!-- Приховані налаштування: без цього Android 11+ не покаже, чи є ці екрани на пристрої. -->
     <queries>
         <!-- Перелік застосунків, для яких можна вибрати профіль. -->

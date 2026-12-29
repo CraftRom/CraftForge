@@ -228,6 +228,8 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 if (isClockKnown) item(R.string.reading_clock_source, str(R.string.reading_clock_meaning)) else null,
                 item(R.string.info_cpu_temp, dynamic.cpuTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: missing(dynamic)),
                 dynamic.cpuSensor?.let { item(R.string.cpu_sensor_name, it) },
+                dynamic.gpuTemperatureC?.let { item(R.string.info_gpu_temp, "${"%.1f".format(it)}°C") },
+                dynamic.skinTemperatureC?.let { item(R.string.info_skin_temp, "${"%.1f".format(it)}°C") },
                 item(R.string.info_thermal_status, dynamic.thermalThrottlingStatus),
                 measuredNow()
             ),
