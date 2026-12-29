@@ -6,12 +6,15 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.text.SpannableString
 import android.text.format.DateFormat
 import android.text.style.ForegroundColorSpan
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
 import com.craftforge.app.MainActivity
 import com.craftforge.app.R
@@ -26,6 +29,7 @@ import com.craftforge.app.util.ProfileDrain
 import java.text.SimpleDateFormat
 import java.util.Date
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 internal class WidgetHistory(
     private val period: BatteryPeriod,
@@ -41,8 +45,20 @@ internal class WidgetHistory(
         private val SMALL = SizeF(230f, 158f)
 
         /** Заголовок і час оновлення, а нижче — місце, з якого блок профілю читається краще за рядок списку. */
-        private const val FRAME_DP = 74f
+        private const val FRAME_DP = 72f
         private const val BLOCK_DP = 80f
+
+        /** Висота єдиного профілю над графіком і найменша висота віджета, у якій вони вміщуються обоє. */
+        private const val SINGLE_DP = 92f
+        private const val GRAPH_FROM_DP = 250f
+
+        /** Найбільше точок у картинці: разом із нею вигляд має пройти до лаунчера. */
+        private const val MAX_PIXELS = 400_000f
+        private const val LABELS_DP = 20f
+        private const val GRID = 0x40808080
+
+        /** Поки лаунчер не повідомив справжнього розміру. */
+        internal val DEFAULT_SIZE = SizeF(320f, 180f)
 
         /** Вищих віджетів майже не буває, а кожен вигляд збільшує посилку для лаунчера. */
         private const val MAX_BLOCKS = 4
@@ -107,10 +123,11 @@ internal class WidgetHistory(
         return legend
     }
 
-    fun chart(app: Context, battery: BatteryNow? = BatteryNow.read(app)): RemoteViews {
+    fun chart(app: Context, battery: BatteryNow? = BatteryNow.read(app), size: SizeF = DEFAULT_SIZE): RemoteViews {
         val views = base(app, true, samples.isEmpty())
-        val level = battery?.percent?.let { "$it%" } ?: "—"
-        views.setTextViewText(R.id.widget_heading, app.getString(R.string.widget_pair, app.getString(R.string.battery_level), level))
+        val level = battery?.percent?.let { "$it%" }
+        views.setTextViewText(R.id.widget_level, level ?: app.getString(R.string.widget_empty))
+        views.setContentDescription(R.id.widget_level, if (level == null) app.getString(R.string.widget_no_data) else null)
         views.setTextViewText(R.id.widget_legend, legend(app))
         views.setViewVisibility(R.id.widget_legend, if (samples.isEmpty()) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.widget_from, if (samples.isEmpty()) View.INVISIBLE else View.VISIBLE)
@@ -119,48 +136,76 @@ internal class WidgetHistory(
         views.setTextViewText(R.id.widget_from, moment(app, now - BatteryHistory.DAY_MS))
         views.setTextViewText(R.id.widget_middle, moment(app, now - BatteryHistory.DAY_MS / 2))
         views.setContentDescription(R.id.widget_graph, summary(app))
-        views.setImageViewBitmap(R.id.widget_graph, graph())
+        views.setImageViewBitmap(R.id.widget_graph, graph(app, (size.width - 28f).coerceAtLeast(100f), (size.height - 98f).coerceAtLeast(40f)))
         return views
     }
 
-    /** The horizontal axis always spans 24 hours. Never bridge a recording gap. */
-    private fun graph(): Bitmap {
-        val image = createBitmap(480, 144)
-        val canvas = Canvas(image)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f; color = 0x60808080 }
-        for (y in listOf(4f, 64f, 124f)) canvas.drawLine(0f, y, 480f, y, paint)
-        canvas.drawLine(240f, 4f, 240f, 124f, paint)
-        fun x(sample: BatterySample) = 4f + 472f * (1f - (now - sample.timeMs).toFloat() / BatteryHistory.DAY_MS)
-        fun y(sample: BatterySample) = 124f - 1.2f * sample.percent
-        var previous: BatterySample? = null
-        fun draw(point: BatterySample) {
-            val from = previous
-            paint.strokeWidth = 4f
-            paint.color = COLORS[if (from?.isCharging ?: point.isCharging) 1 else 0]
-            if (from == null || point.isStart) {
-                canvas.drawCircle(x(point), y(point), 3f, paint)
-            } else {
-                canvas.drawLine(x(from), y(from), x(point), y(point), paint)
-                if (from.isScreenOn) {
-                    paint.strokeWidth = 7f
-                    paint.color = COLORS[2]
-                    canvas.drawLine(x(from), 139f, x(point), 139f, paint)
-                }
-            }
-            previous = point
+    /**
+     * Уздовж завжди доба, а перерву в записі не з'єднуємо.
+     *
+     * @param width розмір місця для графіка в dp: розтягнута картинка була б розмита, а лінії — різної товщини.
+     */
+    private fun graph(app: Context, width: Float, height: Float): Bitmap {
+        val density = app.resources.displayMetrics.density
+        val scale = minOf(density, sqrt(MAX_PIXELS / (width * height)))
+        val image = createBitmap((width * scale).roundToInt(), (height * scale).roundToInt())
+        val canvas = Canvas(image).apply { scale(image.width / width, image.height / height) }
+        val top = 5f
+        val bottom = height - 10f
+        val right = width - LABELS_DP
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; textAlign = Paint.Align.RIGHT; strokeCap = Paint.Cap.ROUND }
+        fun x(time: Long) = 2f + (right - 4f) * (1f - (now - time).toFloat() / BatteryHistory.DAY_MS)
+        fun y(percent: Int) = bottom - (bottom - top) * percent / 100
+        for (percent in listOf(100, 50, 0)) {
+            paint.color = GRID
+            paint.strokeWidth = 1f
+            canvas.drawLine(0f, y(percent), right, y(percent), paint)
+            paint.color = COLORS[2]
+            canvas.drawText("$percent", width, y(percent) + 3.5f, paint)
         }
-        samples.forEach(::draw)
+        paint.color = GRID
+        x(now - BatteryHistory.DAY_MS / 2).let { canvas.drawLine(it, top, it, bottom, paint) }
+        // Підкладку малюємо раніше за лінії, щоб сусідній відрізок їх не перекривав, і без згладжування: воно лишало б шви.
+        paint.isAntiAlias = false
+        val spans = samples.zipWithNext().filterNot { (_, to) -> to.isStart }
+        fun color(from: BatterySample) = COLORS[if (from.isCharging) 1 else 0]
+        spans.forEach { (from, to) ->
+            paint.color = ColorUtils.setAlphaComponent(color(from), 46)
+            canvas.drawPath(Path().apply {
+                moveTo(x(from.timeMs), bottom)
+                lineTo(x(from.timeMs), y(from.percent))
+                lineTo(x(to.timeMs), y(to.percent))
+                lineTo(x(to.timeMs), bottom)
+                close()
+            }, paint)
+        }
+        paint.isAntiAlias = true
+        spans.forEach { (from, to) ->
+            paint.color = color(from)
+            paint.strokeWidth = 2f
+            canvas.drawLine(x(from.timeMs), y(from.percent), x(to.timeMs), y(to.percent), paint)
+            if (from.isScreenOn) {
+                paint.color = COLORS[2]
+                paint.strokeWidth = 3f
+                canvas.drawLine(x(from.timeMs), height - 3f, x(to.timeMs), height - 3f, paint)
+            }
+        }
+        samples.lastOrNull()?.let {
+            paint.color = color(it)
+            canvas.drawCircle(x(it.timeMs), y(it.percent), 3f, paint)
+        }
         return image
     }
 
     /** Коли профілів мало, список лишав би порожнечу, тож на достатній висоті вони займають її всю. */
-    fun profiles(app: Context): RemoteViews {
+    fun profiles(app: Context, size: SizeF = DEFAULT_SIZE): RemoteViews {
         val count = period.drain.size
         if (count !in 1..MAX_BLOCKS) return list(app)
         // Один вміщується й у найменший віджет, а у вищому лишає місце ще й для графіка.
-        if (count == 1) return RemoteViews(mapOf(SMALL to blocks(app), SizeF(SMALL.width, FRAME_DP + 2 * BLOCK_DP) to blocks(app).apply {
+        if (count == 1) return RemoteViews(mapOf(SMALL to blocks(app), SizeF(SMALL.width, GRAPH_FROM_DP) to blocks(app).apply {
+            setViewLayoutHeight(R.id.widget_blocks, SINGLE_DP, TypedValue.COMPLEX_UNIT_DIP)
             setViewVisibility(R.id.widget_extra, View.VISIBLE)
-            setImageViewBitmap(R.id.widget_graph, graph())
+            setImageViewBitmap(R.id.widget_graph, graph(app, (size.width - 28f).coerceAtLeast(100f), (0.9f * (size.height - FRAME_DP - SINGLE_DP) - 28f).coerceAtLeast(40f)))
             setContentDescription(R.id.widget_graph, summary(app))
             setTextViewText(R.id.widget_legend, legend(app))
         }))

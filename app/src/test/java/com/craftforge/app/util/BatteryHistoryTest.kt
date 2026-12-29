@@ -162,6 +162,28 @@ class BatteryHistoryTest {
     }
 
     @Test
+    fun `records added after a read are the same as in the file`() {
+        val file = tmp.newFile("cache.csv")
+        val history = history(file)
+        history.add(sample(1.0, 95))
+        now = 2 * hour
+        history.period(day, true)
+        history.add(sample(1.5, 90))
+        history.add(sample(1.7, 88).copy(isStart = true, chargeMah = 99_999))
+        assertEquals(history(file).period(day, true), history.period(day, true))
+        // Годинник перевели назад.
+        history.add(sample(1.2, 80))
+        assertEquals(history(file).period(day, true), history.period(day, true))
+        // Обірваний рядок.
+        file.appendText("123,4")
+        history.add(sample(1.9, 70))
+        assertEquals(history(file).period(day, true), history.period(day, true))
+        now += 3 * day
+        history.add(BatterySample(now, 60, false, true, "stock"))
+        assertEquals(history(file).period(day, true), history.period(day, true))
+    }
+
+    @Test
     fun `clearing leaves nothing on the disk`() {
         val file = tmp.newFile("clear.csv")
         val history = history(file)

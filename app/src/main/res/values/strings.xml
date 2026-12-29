@@ -1263,7 +1263,8 @@
     <string name="widget_name">Phone status</string>
     <string name="widget_description">Battery, its temperature and memory</string>
     <string name="widget_battery">Battery</string>
-    <string name="widget_temperature">Temperature</string>
+    <string name="no_files_app">No app on this phone can open or save files</string>
+    <string name="widget_temperature">Temp.</string>
     <string name="widget_memory">Memory</string>
     <string name="widget_updated">Updated at %1$s</string>
     <string name="widget_refresh">Refresh</string>
@@ -1586,4 +1587,24 @@
     <string name="zram_config_protected">Compression settings cannot be fully restored after reset. ZRAM rebuild is disabled.</string>
     <string name="cpu_offline_protected">CraftForge keeps CPU 0 and at least two cores online. Check the online CPU list.</string>
     <string name="storage_changed">Cannot verify the data disk. Reopen storage settings.</string>
+    <string name="preview_memory">4.8 GB</string>
+    <string name="preview_memory_share" translatable="false" formatted="false">42%</string>
+    <string name="preview_storage">84 GB</string>
+    <string name="preview_storage_share" translatable="false" formatted="false">65%</string>
+    <string name="preview_sleep">18h 40m</string>
+    <string name="preview_sleep_share" translatable="false" formatted="false">78%</string>
+    <string name="preview_time" translatable="false">10:30</string>
+    <string name="preview_battery" translatable="false" formatted="false">68%</string>
+    <string name="preview_temperature">31.5°C</string>
+    <string name="preview_memory_used" translatable="false" formatted="false">58%</string>
+    <string name="preview_updated">Updated at 10:30</string>
+    <string name="preview_from">Mon 10:30</string>
+    <string name="preview_middle">Mon 22:30</string>
+    <string name="preview_to">Tue 10:30</string>
+    <string name="preview_legend"><font color="#3F7FD6">●</font> On battery\u0020\u0020\u0020<font color="#A75FCA">●</font> Charging\u0020\u0020\u0020<font color="#7D8088">●</font> Screen on</string>
+    <string name="preview_on">Screen on\n4h 10m</string>
+    <string name="preview_off">Screen off\n15h 20m</string>
+    <string name="preview_on_rate" formatted="false">9.6%/h</string>
+    <string name="preview_off_rate" formatted="false">0.8%/h</string>
+    <string name="preview_drain_updated">24 hours · Updated at 10:30</string>
 </resources>

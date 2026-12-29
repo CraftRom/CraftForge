@@ -55,8 +55,8 @@
         android:importantForAccessibility="no"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="8dp"
-        android:progressTint="@android:color/system_accent1_500" />
+        android:layout_height="6dp"
+        android:progressDrawable="@drawable/widget_progress" />
 
     <RelativeLayout
         android:layout_width="match_parent"
@@ -93,6 +93,6 @@
         android:importantForAccessibility="no"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="8dp"
-        android:progressTint="@android:color/system_accent1_500" />
+        android:layout_height="6dp"
+        android:progressDrawable="@drawable/widget_progress" />
 </LinearLayout>

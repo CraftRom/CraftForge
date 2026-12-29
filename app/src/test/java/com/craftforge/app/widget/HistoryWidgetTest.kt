@@ -76,16 +76,48 @@ class HistoryWidgetTest {
 
     @Test
     fun automaticUpdatesRespectSleepAndShareThrottle() {
+        val minute = 60_000L
         val gate = RefreshGate()
-        assertFalse(gate.allow(Refresh.PERIODIC, false, 0))
-        assertFalse(gate.allow(Refresh.BATTERY, false, 0))
-        assertTrue(gate.allow(Refresh.OPEN, true, 0))
+        fun allow(reason: Refresh, at: Long, interactive: Boolean = true, isSaving: Boolean = false) = gate.allow(reason, interactive, isSaving, at)
+        // Процес щойно створено: коли оновлювали востаннє, невідомо, тож дані після сну мають бути свіжі.
+        assertTrue(allow(Refresh.PERIODIC, 0, interactive = false))
+        assertFalse(allow(Refresh.BATTERY, 0, interactive = false))
+        assertTrue(allow(Refresh.OPEN, 0))
         gate.completed(0)
-        assertFalse(gate.allow(Refresh.BATTERY, true, 5000))
-        assertFalse(gate.allow(Refresh.PERIODIC, true, 5000))
-        assertTrue(gate.allow(Refresh.MANUAL, true, 5000))
-        assertTrue(gate.allow(Refresh.BATTERY, true, 60000))
-        assertTrue(gate.allow(Refresh.CLEARED, false, 100))
+        assertFalse(allow(Refresh.BATTERY, 5000))
+        assertTrue(allow(Refresh.MANUAL, 5000))
+        assertTrue(allow(Refresh.BATTERY, minute))
+        assertFalse(allow(Refresh.PERIODIC, 9 * minute))
+        assertTrue(allow(Refresh.PERIODIC, 10 * minute))
+        assertFalse(allow(Refresh.PERIODIC, 15 * minute, isSaving = true))
+        assertTrue(allow(Refresh.PERIODIC, 30 * minute, isSaving = true))
+        assertFalse(allow(Refresh.PERIODIC, 45 * minute, interactive = false))
+        assertTrue(allow(Refresh.PERIODIC, 60 * minute, interactive = false))
+        assertTrue(allow(Refresh.CLEARED, 100, interactive = false))
+        assertTrue(allow(Refresh.CHANGED, 100, interactive = false))
+    }
+
+    @Test
+    fun theChartIsDrawnForTheSizeOfItsWidget() {
+        val history = BatteryHistory.get(app)
+        history.clear()
+        try {
+            history.add(BatterySample(System.currentTimeMillis() - 60_000, 50, false, true, TweakProfiles.STOCK))
+            val manager = AppWidgetManager.getInstance(app)
+            val (small, large) = shadowOf(manager).createWidgets(ChargeChartWidget::class.java, R.layout.widget_chart, 2).toList()
+            fun resize(id: Int, width: Int, height: Int) = manager.updateAppWidgetOptions(id, android.os.Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height)
+            })
+            resize(small, 230, 158)
+            resize(large, 380, 300)
+            WidgetUpdates.refresh(app, Refresh.MANUAL)
+            fun graph(id: Int) = ((shownAt(R.id.widget_graph, id) as ImageView).drawable as BitmapDrawable).bitmap.let { it.width to it.height }
+            assertEquals(202 to 60, graph(small))
+            assertEquals(352 to 202, graph(large))
+        } finally {
+            history.clear()
+        }
     }
 
     private fun shownAt(id: Int, widget: Int) = shadowOf(AppWidgetManager.getInstance(app)).getViewFor(widget).findViewById<View>(id)

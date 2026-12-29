@@ -3,6 +3,8 @@ package com.craftforge.app.util
 import android.Manifest.permission.INTERNET
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import androidx.core.content.edit
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,6 +40,10 @@ class NetBlocksTest {
         RootManager.CmdResult(0, out.joinToString("\n"), "")
     }
 
+    /** Застосунок попереднього тесту ще слухає доступ і повертав би заборони вже під час наступного. */
+    @After
+    fun tearDown() = app.getSharedPreferences("NetBlocks", android.content.Context.MODE_PRIVATE).edit(commit = true) { clear() }
+
     private fun install(name: String, id: Int = 10_100, isOnline: Boolean = true) {
         packages.installPackage(PackageInfo().apply {
             packageName = name
@@ -62,6 +68,24 @@ class NetBlocksTest {
         assertTrue(isChainOn && "x.game" in denied)
         assertNull(blocks.set("x.game", false))
         assertTrue(denied.isEmpty() && blocks.blocked().isEmpty())
+    }
+
+    @Test
+    fun `blocks are restored once for each boot`() {
+        fun boot(count: Int) = android.provider.Settings.Global.putInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT, count)
+        install("x.game")
+        boot(5)
+        assertNull(blocks.set("x.game", true))
+        assertFalse(blocks.isApplied)
+        works = false
+        denied.clear()
+        assertFalse(blocks.apply())
+        assertFalse("a failed attempt is repeated", blocks.isApplied)
+        works = true
+        assertTrue(blocks.apply())
+        assertTrue(blocks.isApplied)
+        boot(6)
+        assertFalse(blocks.isApplied)
     }
 
     @Test
