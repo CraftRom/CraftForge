@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
+import com.craftforge.app.ui.theme.AppColors
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.theme.logoBounds
 import kotlin.math.abs
@@ -94,9 +95,9 @@ class IntroTest {
         assertTrue("$different", different < 20)
     }
 
-    private fun show(state: IntroState) {
+    private fun show(state: IntroState, splashColor: Color? = null) {
         compose.mainClock.autoAdvance = false
-        compose.setContent { DeviceTheme { IntroOverlay(state) } }
+        compose.setContent { DeviceTheme { if (splashColor == null) IntroOverlay(state) else IntroOverlay(state, splashColor) } }
         compose.mainClock.advanceTimeByFrame()
     }
 
@@ -112,6 +113,18 @@ class IntroTest {
         compose.mainClock.advanceTimeBy(600)
         assertTrue(state.isOver)
         compose.onNodeWithTag(INTRO_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `the background moves smoothly from the splash to the app`() {
+        val state = IntroState()
+        show(state, Color.Red)
+        fun corner() = Color(compose.onNodeWithTag(INTRO_TAG).captureToImage().asAndroidBitmap().getPixel(2, 2))
+        assertEquals("the same as in the splash", Color.Red, corner())
+        state.start()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(AppColors.BackgroundLight, corner())
     }
 
     @Test
