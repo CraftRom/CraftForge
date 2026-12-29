@@ -63,7 +63,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class AppFilter(@param:StringRes val title: Int, val matches: (SystemApp) -> Boolean) {
-    HIDDEN(R.string.apps_hidden, { it.isHidden && it.state == AppState.ENABLED }),
+    HIDDEN(R.string.apps_hidden, { it.isHidden && it.isSystem && it.state == AppState.ENABLED }),
+    USER(R.string.apps_user, { !it.isSystem }),
     OFF(R.string.apps_off, { it.state != AppState.ENABLED }),
     ALL(R.string.apps_all, { true })
 }
@@ -87,6 +88,7 @@ private fun SystemApp.actions(): List<AppAction> = when {
     state == AppState.DISABLED -> listOf(AppAction.ENABLE)
     state == AppState.REMOVED -> listOf(AppAction.RESTORE)
     isProtected -> emptyList()
+    !isSystem -> listOf(AppAction.DISABLE)
     else -> listOf(AppAction.DISABLE, AppAction.REMOVE)
 }
 
@@ -261,7 +263,7 @@ private fun AppDialog(item: SystemApp, canChange: Boolean, onDismiss: () -> Unit
                         when {
                             item.isProtected -> R.string.apps_protected_text
                             !canChange -> R.string.apps_view_only_text
-                            item.state == AppState.ENABLED -> R.string.apps_warning
+                            item.state == AppState.ENABLED -> if (item.isSystem) R.string.apps_warning else R.string.apps_user_text
                             else -> R.string.apps_return_text
                         }
                     )

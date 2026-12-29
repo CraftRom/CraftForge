@@ -116,6 +116,8 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.MAIN, R.string.tweaks_apply_boot, R.string.tweaks_apply_boot_subtitle),
     SettingEntry(TweaksRoute.MAIN, R.string.trial_setting, R.string.trial_setting_subtitle),
     SettingEntry(TweaksRoute.ACCESS, R.string.access_title, R.string.access_subtitle),
+    SettingEntry(TweaksRoute.DNS, R.string.hidden_private_dns, R.string.dns_subtitle),
+    SettingEntry(TweaksRoute.GRANTS, R.string.grants_title, R.string.grants_subtitle),
     SettingEntry(TweaksRoute.APPS, R.string.apps_title, R.string.apps_subtitle),
 )
 
