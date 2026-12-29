@@ -65,7 +65,9 @@ class Updater internal constructor(
     private val api: String = "https://api.github.com/repos/$REPOSITORY/releases?per_page=20",
     private val downloads: String = "https://github.com/$REPOSITORY/releases/download/",
     /** MIUI та HyperOS обмежують встановлення через сеанс, тож там одразу відкриваємо системне вікно. */
-    private val needsInstaller: () -> Boolean = { HiddenSettingsResolver(context).isXiaomi }
+    private val needsInstaller: () -> Boolean = { HiddenSettingsResolver(context).isXiaomi },
+    /** Через Shizuku чи root, якщо доступ уже надано. Відмова не страшна: далі йде звичайний шлях. */
+    private val installSilently: (File) -> Boolean = SilentInstaller(context.applicationContext)::install
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("Updates", Context.MODE_PRIVATE)
@@ -182,6 +184,10 @@ class Updater internal constructor(
         report { it.copy(step = UpdateStep.INSTALLING) }
         apk = file
         isConfirmShown = false
+        val isInstalled = runCatching { installSilently(file) }.onFailure { Log.w(TAG, "Unable to install silently", it) }.getOrDefault(false)
+        if (isInstalled) return report { it.copy(step = UpdateStep.NONE) }
+        // Поки тривала спроба, оновлення могли скасувати.
+        currentCoroutineContext().ensureActive()
         if (needsInstaller()) return openInstaller()
         try {
             install(file)

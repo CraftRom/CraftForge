@@ -50,7 +50,7 @@
 | Access | What you can do |
 | --- | --- |
 | Standard Android access | Inspect hardware and live readings, record battery history, compare performance, see app screen time and traffic, customize the interface and open public [hidden settings](docs/HIDDEN_SETTINGS.md). |
-| [Shizuku](https://shizuku.rikka.app/) or root | Manage preinstalled apps, inspect app battery use, adjust background restrictions and per-app refresh rates, change supported HyperOS flags, stop apps, limit their background mobile data, and read thermal sensors, system failures and app crashes. A one-time **System settings** permission keeps simple HyperOS flags and Xiaomi refresh rates working without Shizuku after a restart. |
+| [Shizuku](https://shizuku.rikka.app/) or root | Manage preinstalled apps, inspect app battery use, adjust background restrictions and per-app refresh rates, change supported HyperOS flags, stop apps, limit their background mobile data, optimize used apps, see what keeps the phone awake, switch battery saver, animations and dark theme by condition, install updates without the system window, and read thermal sensors, system failures and app crashes. A one-time **System settings** permission keeps simple HyperOS flags, battery saver and animation rules, and Xiaomi refresh rates working without Shizuku after a restart. |
 | Root | Tune CPU, GPU, memory, storage, task groups and networking. Apply kernel profiles, set a supported charge limit and read the kernel log. |
 
 Availability varies by device, firmware and permissions. The app includes a Shizuku connection guide. Automatic rules for the foreground app and **App activity** also need Android usage access.

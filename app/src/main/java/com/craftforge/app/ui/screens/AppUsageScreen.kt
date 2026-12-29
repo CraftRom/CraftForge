@@ -159,6 +159,9 @@ internal fun AppUsageList(report: UsageReport, styles: InfoCardStyles = infoCard
                 }
             }
         }
+        if (controls != null) item(key = "optimize") {
+            StyledBlockCard(title = "", styles = styles) { OptimizeRow(report.apps.filter { it.screenMs > 0 }.sortedByDescending { it.screenMs }.flatMap { it.packages }, styles) }
+        }
         if (report.hasTraffic) item(key = "sort") {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                 UsageSort.entries.forEach { item -> FilterChip(sort == item, { chosen = item }, { Text(stringResource(item.title)) }) }

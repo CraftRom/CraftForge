@@ -106,6 +106,7 @@ internal fun describe(restored: SettingsBackup.Restored, resources: Resources): 
     restored.tweaksProfile?.let { resources.getString(R.string.backup_restored_tweaks, it) },
     resources.getString(R.string.backup_restored_rules).takeIf { restored.hasRules },
     resources.getString(R.string.backup_restored_rates).takeIf { restored.hasRates },
+    resources.getString(R.string.backup_restored_modes).takeIf { restored.hasModes },
     resources.getString(R.string.backup_restored_foreign).takeIf { restored.foreign },
     resources.getString(R.string.battery_start_failed).takeIf { restored.isServiceRefused }
 ).joinToString("\n")

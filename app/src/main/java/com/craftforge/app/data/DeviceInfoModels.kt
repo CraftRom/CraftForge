@@ -152,6 +152,8 @@ data class DynamicDeviceInfo(
     val isRooted: Boolean = false,
     val wifiFrequency: Int? = null,
     val wifiRssi: Int? = null,
+    /** Скільки лишилося від початкової ємності, за оцінкою системи. */
+    val batteryHealthPercent: Int? = null,
     val gpuTemperatureC: Float? = null,
     /** Корпус: саме за ним система вирішує, коли сповільнити телефон. */
     val skinTemperatureC: Float? = null
@@ -216,7 +218,8 @@ data class BatteryRealtimeSnapshot(
     val fullMah: Int?,
     val chargeTimeRemainingMs: Long,
     val remainingMah: Int? = null,
-    val remainingMwh: Long? = null
+    val remainingMwh: Long? = null,
+    val healthPercent: Int? = null
 )
 
 data class ConnectivitySnapshot(

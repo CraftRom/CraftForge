@@ -44,6 +44,14 @@ internal fun SystemMenu(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
                 SettingsNavigationRow(stringResource(R.string.power_title), stringResource(R.string.power_subtitle), styles, AppIcons.Battery) {
                     onNavigate(TweaksRoute.APP_POWER)
                 }
+                SettingsDivider(styles)
+                SettingsNavigationRow(stringResource(R.string.wake_title), stringResource(R.string.wake_subtitle), styles, AppIcons.History) {
+                    onNavigate(TweaksRoute.WAKE)
+                }
+                SettingsDivider(styles)
+                SettingsNavigationRow(stringResource(R.string.modes_title), stringResource(R.string.modes_subtitle), styles, AppIcons.AutoProfiles) {
+                    onNavigate(TweaksRoute.MODES)
+                }
             }
             StyledBlockCard(title = stringResource(R.string.system_apps), styles = styles) {
                 SettingsNavigationRow(stringResource(R.string.apps_title), stringResource(R.string.apps_subtitle), styles, AppIcons.Apps) {

@@ -382,6 +382,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
             section(
                 R.string.info_sec_battery_health,
                 item(R.string.info_health, dynamic.batteryHealth),
+                dynamic.batteryHealthPercent?.let { item(R.string.info_health_percent, "$it%") },
                 item(R.string.info_technology, dynamic.batteryTechnology),
                 item(R.string.info_temperature, dynamic.batteryTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: str(R.string.reading_no_system)),
                 item(R.string.reading_battery_source, str(R.string.reading_battery_system)),

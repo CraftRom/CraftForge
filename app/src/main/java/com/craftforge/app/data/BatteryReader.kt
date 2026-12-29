@@ -1,5 +1,6 @@
 package com.craftforge.app.data
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
 import com.craftforge.app.R
+import com.craftforge.app.util.PermissionManager
 import com.craftforge.app.util.levelPercent
 import kotlin.math.roundToInt
 
@@ -141,6 +143,7 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
             isCharging = isCharging,
             isFastCharging = batteryPowerWatts >= 10.0,
             cycleCount = getBatteryCycleCount(batteryIntent) ?: -1,
+            healthPercent = healthPercent(),
             fullMah = fullCapacityMah(summary.percent, charge),
             remainingMah = charge?.div(1000),
             remainingMwh = energy?.div(1_000_000),
@@ -149,6 +152,14 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
             cachedBatterySnapshot = it
             cachedBatterySnapshotAtMs = now
         }
+    }
+
+    /** Частка початкової ємності за оцінкою системи; потрібен дозвіл BATTERY_STATS, який надають через Shizuku. */
+    private fun healthPercent(): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        if (!PermissionManager.hasPermission(appContext, Manifest.permission.BATTERY_STATS)) return null
+        // Нуль — телефон оцінки не має.
+        return runCatching { manager?.getIntProperty(PROPERTY_STATE_OF_HEALTH) }.getOrNull()?.takeIf { it in 1..100 }
     }
 
     private fun getBatteryCurrentMa(isFull: Boolean): Int {
@@ -226,6 +237,9 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         val vendorCycleProperty by lazy {
             runCatching { BatteryManager::class.java.getField("BATTERY_PROPERTY_CYCLE_COUNT").getInt(null) }.getOrNull()
         }
+
+        /** BatteryManager.BATTERY_PROPERTY_STATE_OF_HEALTH, прихована від застосунків. */
+        const val PROPERTY_STATE_OF_HEALTH = 10
 
         val SUPPLIES = listOf("battery", "bms", "maxfg")
 
