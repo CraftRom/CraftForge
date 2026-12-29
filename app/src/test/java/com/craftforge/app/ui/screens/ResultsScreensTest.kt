@@ -1,6 +1,8 @@
 package com.craftforge.app.ui.screens
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,6 +23,7 @@ import com.craftforge.app.util.Measurement
 import com.craftforge.app.util.Metric
 import com.craftforge.app.util.Night
 import com.craftforge.app.util.Reading
+import com.craftforge.app.util.ScreenUse
 import com.craftforge.app.util.TweakProfiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -125,17 +128,36 @@ class ResultsScreensTest {
     @Test
     fun `a night shows its drain with the error, sleep and starting charge`() {
         val hour = 3_600_000L
-        val night = Night(0, 8 * hour, 82, 0.5, 0.125, 6 * hour, 0, null)
+        val night = Night(0, 8 * hour, 82, 78, 0.5, 0.125, 6 * hour, 0, null)
         val samples = listOf(BatterySample(0, 82, false, false, TweakProfiles.STOCK), BatterySample(8 * hour, 78, false, true, TweakProfiles.STOCK))
         var period by mutableStateOf(BatteryHistory.period(samples, 0, 9 * hour, isRecording = false).copy(nights = listOf(night)))
-        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(period) } } }
-        compose.onNodeWithText("0,5% ± 0,1% за годину\nЗаряд на початку: 82%\nСон системи: 75%\nПрофіль: змінювався протягом ночі").assertExists()
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { BatteryPeriodCards(period) } } }
+        compose.onNode(hasText("0,5%/год") and hasText("± 0,1%")).assertExists()
+        compose.onNode(hasText("Заряд") and hasText("82% → 78%")).assertExists()
+        compose.onNode(hasText("Сон системи") and hasText("75%")).assertExists()
+        compose.onNode(hasText("Профіль") and hasText("змінювався протягом ночі")).assertExists()
+        // Одну ніч усереднювати нема з чим.
+        compose.onNodeWithText("У середньому").assertDoesNotExist()
+        compose.onNodeWithText("Always-on Display", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Як порівнювати ночі").performScrollTo().performClick()
+        compose.onNodeWithText("Always-on Display", substring = true).assertExists()
+        period = period.copy(nights = listOf(night, Night(24 * hour, 28 * hour, 60, 52, 2.0, 0.25, null, 0, TweakProfiles.STOCK)))
+        compose.waitForIdle()
+        compose.onNode(hasText("У середньому") and hasText("1,0%/год")).assertExists()
         period = period.copy(nights = listOf(night.copy(sleepMs = null)))
         compose.waitForIdle()
-        compose.onNodeWithText("Сон системи: Невідомо", substring = true).assertExists()
+        compose.onNode(hasText("Сон системи") and hasText("Невідомо")).assertExists()
         period = period.copy(nights = emptyList())
         compose.waitForIdle()
         compose.onNodeWithText("Нічний розряд").assertDoesNotExist()
+    }
+
+    @Test
+    fun `screen time is shown even before the first battery records`() {
+        val period = BatteryHistory.period(emptyList(), 0, 1, isRecording = false)
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(period, use = ScreenUse(null, 537 * 60_000L, 122)) } } }
+        compose.onNode(hasText("Екран увімкнено") and hasText("8 год 57 хв")).assertExists()
+        compose.onNode(hasText("Розблокувань") and hasText("122")).assertExists()
     }
 
     @Test

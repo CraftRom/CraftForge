@@ -36,7 +36,7 @@ class AppUsageScreenTest {
 
     private val hour = 3_600_000L
     private val report = UsageReport(
-        null, 3 * hour, 42,
+        null,
         listOf(
             AppUse("Гра", listOf("x.game"), 2 * hour, 5, hour, 12.34, Traffic(1_000, 0)),
             AppUse("Пошта", listOf("x.mail"), 0, 0, null, null, Traffic(9_000_000, 8_000_000)),
@@ -49,7 +49,7 @@ class AppUsageScreenTest {
     fun `each order shows only the apps it has data for`() {
         var shown by mutableStateOf(report)
         compose.setContent { DeviceTheme { AppUsageList(shown) } }
-        compose.onNode(hasText("Розблокувань") and hasText("42")).assertExists()
+        compose.onNodeWithText("Розблокувань").assertDoesNotExist()
         compose.onNodeWithText("2 год 0 хв · ≈12,3% за годину", substring = true).assertExists()
         compose.onNodeWithText("Пошта").assertDoesNotExist()
 
@@ -70,6 +70,7 @@ class AppUsageScreenTest {
         compose.onNodeWithText("Гра").performClick()
         compose.onNodeWithText("x.game").assertExists()
         compose.onNode(hasText("Розряд телефона") and hasText("≈12,3% за годину")).assertExists()
+        compose.onNodeWithText("Розряд приблизний", substring = true).assertExists()
         compose.onNode(hasText("Відкрито разів") and hasText("5")).assertExists()
         compose.onNodeWithText("Про застосунок").assertExists()
     }

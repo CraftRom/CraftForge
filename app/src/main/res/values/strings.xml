@@ -689,11 +689,11 @@
     <string name="battery_compare_more">%1$s%% per hour more</string>
     <string name="battery_compare_less">%1$s%% per hour less</string>
     <string name="battery_nights">Night Drain</string>
-    <string name="battery_night_drain">%1$s%% ± %2$s%% per hour</string>
-    <string name="battery_night_start">Charge at the start: %1$d%%</string>
-    <string name="battery_night_sleep">System sleep: %1$s</string>
-    <string name="battery_night_screen">Screen on: %1$s</string>
-    <string name="battery_night_profile">Profile: %1$s</string>
+    <string name="battery_nights_average">Average</string>
+    <string name="battery_night_of">Night to %1$s</string>
+    <string name="battery_night_charge">Charge</string>
+    <string name="battery_night_sleep">System sleep</string>
+    <string name="battery_night_profile">Profile</string>
     <string name="battery_night_profiles">changed during the night</string>
     <string name="battery_nights_how">How to compare nights</string>
     <string name="battery_nights_text">Each night shows its longest stretch of at least 4 hours on battery with the screen off. For a fair comparison keep the network, the power mode, Always-on Display and the starting charge the same.</string>
@@ -1233,6 +1233,7 @@
     <string name="widget_no_data">No data</string>
     <string name="widget_enable_history">Tap to enable Battery History</string>
     <string name="widget_rate">%1$s · %2$s%%/h · %3$s</string>
+    <string name="widget_per_hour">%1$s%%/h</string>
     <string name="widget_pair">%1$s · %2$s</string>
     <string name="widget_name">Phone status</string>
     <string name="widget_description">Battery, its temperature and memory</string>
@@ -1338,6 +1339,8 @@
     <string name="usage_sort_screen">On screen</string>
     <string name="usage_sort_background">Background traffic</string>
     <string name="usage_sort_traffic">All traffic</string>
+    <string name="usage_total">Phone Use</string>
+    <string name="usage_total_text">As counted by Android, including time on the charger.</string>
     <string name="usage_screen_total">Screen on</string>
     <string name="usage_unlocks">Unlocks</string>
     <string name="usage_since">Data since</string>

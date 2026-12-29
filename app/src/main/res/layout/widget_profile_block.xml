@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Кілька таких блоків ділять усю висоту віджета порівну, а текст росте разом із ними. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:paddingBottom="4dp">
+
+    <TextView
+        android:id="@+id/widget_profile"
+        android:layout_width="match_parent"
+        android:layout_height="20dp"
+        android:gravity="center_vertical"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:autoSizeMaxTextSize="14sp"
+        android:autoSizeMinTextSize="7dp"
+        android:autoSizeTextType="uniform"
+        android:textStyle="bold"
+        android:textColor="@color/widget_text" />
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <TextView
+            android:id="@+id/widget_on_rate"
+            android:layout_width="120dp"
+            android:layout_height="match_parent"
+            android:layout_alignParentEnd="true"
+            android:gravity="bottom|end"
+            android:maxLines="1"
+            android:textColor="@color/widget_text"
+            android:autoSizeMaxTextSize="30sp"
+            android:autoSizeMinTextSize="7dp"
+            android:autoSizeTextType="uniform" />
+
+        <TextView
+            android:id="@+id/widget_on"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_toStartOf="@id/widget_on_rate"
+            android:gravity="bottom|start"
+            android:maxLines="2"
+            android:textColor="@color/widget_text_muted"
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="7dp"
+            android:autoSizeTextType="uniform" />
+    </RelativeLayout>
+
+    <ProgressBar
+        android:id="@+id/widget_on_bar"
+        android:importantForAccessibility="no"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="8dp"
+        android:progressTint="@android:color/system_accent1_500" />
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <TextView
+            android:id="@+id/widget_off_rate"
+            android:layout_width="120dp"
+            android:layout_height="match_parent"
+            android:layout_alignParentEnd="true"
+            android:gravity="bottom|end"
+            android:maxLines="1"
+            android:textColor="@color/widget_text"
+            android:autoSizeMaxTextSize="30sp"
+            android:autoSizeMinTextSize="7dp"
+            android:autoSizeTextType="uniform" />
+
+        <TextView
+            android:id="@+id/widget_off"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_toStartOf="@id/widget_off_rate"
+            android:gravity="bottom|start"
+            android:maxLines="2"
+            android:textColor="@color/widget_text_muted"
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="7dp"
+            android:autoSizeTextType="uniform" />
+    </RelativeLayout>
+
+    <ProgressBar
+        android:id="@+id/widget_off_bar"
+        android:importantForAccessibility="no"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="8dp"
+        android:progressTint="@android:color/system_accent1_500" />
+</LinearLayout>

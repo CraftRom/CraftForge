@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.text.format.DateUtils
@@ -144,21 +145,8 @@ internal fun AppUsageList(report: UsageReport, styles: InfoCardStyles = infoCard
     val shown = remember(report, sort) { report.apps.filter { sort.value(it) > 0 }.sortedByDescending(sort.value) }
     val top = shown.firstOrNull()?.let(sort.value) ?: 0L
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "total") {
-            StyledBlockCard(title = "", styles = styles) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StateValue(R.string.usage_screen_total, duration(report.screenMs), styles)
-                        StateValue(R.string.usage_unlocks, report.unlocks.toString(), styles)
-                        report.since?.let {
-                            val format = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL or DateUtils.FORMAT_NO_YEAR
-                            StateValue(R.string.usage_since, DateUtils.formatDateTime(context, it, format), styles)
-                        }
-                    }
-                    if (sort == UsageSort.SCREEN) Text(stringResource(if (report.apps.any { it.drainPerHour != null }) R.string.usage_hint else R.string.usage_hint_empty), style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
-                }
-            }
-        }
+        // Без цього неповний тиждень здавався б повним.
+        report.since?.let { item(key = "since") { Text("${stringResource(R.string.usage_since)} ${sinceText(context, it)}", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor) } }
         if (controls != null) item(key = "optimize") {
             StyledBlockCard(title = "", styles = styles) { OptimizeRow(report.apps.filter { it.screenMs > 0 }.sortedByDescending { it.screenMs }.flatMap { it.packages }, styles) }
         }
@@ -212,6 +200,7 @@ private fun UsageDialog(item: AppUse, hasTraffic: Boolean, controls: AppControls
                 Fact(R.string.usage_opens, item.opens.toString())
                 item.lastUsedMs?.let { Fact(R.string.usage_last, DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()) }
                 item.drainPerHour?.let { Fact(R.string.usage_drain_title, stringResource(R.string.usage_drain, "%.1f".format(it))) }
+                if (item.screenMs > 0) Text(stringResource(if (item.drainPerHour != null) R.string.usage_hint else R.string.usage_hint_empty), style = MaterialTheme.typography.bodySmall)
                 if (hasTraffic) {
                     Fact(R.string.usage_sort_background, bytes(item.traffic.backgroundBytes))
                     Fact(R.string.usage_sort_traffic, bytes(item.traffic.totalBytes))
@@ -240,3 +229,7 @@ private fun Fact(@StringRes label: Int, value: String) = Row(Modifier.fillMaxWid
 
 @Composable
 private fun bytes(value: Long): String = Formatter.formatShortFileSize(LocalContext.current, value)
+
+internal fun sinceText(context: Context, timeMs: Long): String = DateUtils.formatDateTime(
+    context, timeMs, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL or DateUtils.FORMAT_NO_YEAR
+)
