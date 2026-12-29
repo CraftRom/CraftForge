@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.theme
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,7 +100,9 @@ fun StyledBlockCard(title: String, styles: InfoCardStyles = infoCardStyles(), co
                 .fillMaxWidth()
                 .clip(shape)
                 .background(styles.cardBackgroundColor)
-                .border(1.dp, styles.accentColor.copy(alpha = 0.12f), shape),
+                .border(1.dp, styles.accentColor.copy(alpha = 0.12f), shape)
+                // Рядки, що з'являються й зникають, розсувають картку плавно, а не ривком.
+                .animateContentSize(),
             content = content
         )
     }

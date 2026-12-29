@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -53,16 +54,17 @@ fun WakeScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit) {
     }
     ConfigScreenLayout(title = stringResource(R.string.wake_title), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            val now = report
-            when {
-                !hasAccess -> StyledBlockCard(title = "", styles = styles) {
-                    SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.wake_needs_access), styles, AppIcons.Shizuku, onClick = onAccess)
+            FadeSwitch(Triple(hasAccess, isLoaded, report), key = { Triple(it.first, it.second, it.third == null) }) { (hasAccess, isLoaded, now) ->
+                when {
+                    !hasAccess -> StyledBlockCard(title = "", styles = styles) {
+                        SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.wake_needs_access), styles, AppIcons.Shizuku, onClick = onAccess)
+                    }
+                    !isLoaded -> LoadingCards(styles)
+                    now == null -> StyledBlockCard(title = "", styles = styles) {
+                        SettingsRow(stringResource(R.string.power_refused), stringResource(R.string.power_refused_text), styles = styles)
+                    }
+                    else -> WakeCards(now, styles)
                 }
-                !isLoaded -> LoadingCards(styles)
-                now == null -> StyledBlockCard(title = "", styles = styles) {
-                    SettingsRow(stringResource(R.string.power_refused), stringResource(R.string.power_refused_text), styles = styles)
-                }
-                else -> WakeCards(now, styles)
             }
         }
     }

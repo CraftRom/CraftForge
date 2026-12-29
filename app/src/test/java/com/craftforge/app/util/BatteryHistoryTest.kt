@@ -121,10 +121,10 @@ class BatteryHistoryTest {
     }
 
     @Test
-    fun `a small file does not keep samples longer than a week`() {
-        val file = tmp.newFile("week.csv")
-        now = 20 * day
-        file.writeText("${now - 8 * day},60,0,1,0,,stock\n${now - 6 * day},50,0,1,0,,stock\n")
+    fun `a small file does not keep samples longer than a month`() {
+        val file = tmp.newFile("month.csv")
+        now = 60 * day
+        file.writeText("${now - 31 * day},60,0,1,0,,stock\n${now - 29 * day},50,0,1,0,,stock\n")
         assertEquals(listOf(50), history(file).list(0).map { it.percent })
         assertEquals(1, file.readLines().size)
         now += 2 * day
@@ -137,7 +137,7 @@ class BatteryHistoryTest {
     @Test
     fun `the file is cleaned at most once an hour`() {
         val file = tmp.newFile("rare.csv")
-        now = 20 * day
+        now = 60 * day
         file.writeText("${now - BatteryHistory.KEEP_MS},60,0,1,0,,stock\n${now - day},50,0,1,0,,stock\n")
         val history = history(file)
         history.list(0)
@@ -152,8 +152,8 @@ class BatteryHistoryTest {
     @Test
     fun `cleaning does not hide an interrupted write`() {
         val file = tmp.newFile("tail.csv")
-        now = 20 * day
-        file.writeText("${now - 8 * day},90,0,1,0,,stock\n${now - 2 * hour},80,0,1,0,,stock\n${now - hour},7")
+        now = 60 * day
+        file.writeText("${now - 31 * day},90,0,1,0,,stock\n${now - 2 * hour},80,0,1,0,,stock\n${now - hour},7")
         val history = history(file)
         assertEquals(listOf(80), history.list(0).map { it.percent })
         history.add(BatterySample(now, 70, false, true, "stock"))
@@ -278,7 +278,7 @@ class BatteryHistoryTest {
         val history = history(file)
         history.add(sample(1.0, 95))
         history.period(day, false)
-        now += 8 * day
+        now += 31 * day
         history.period(day, false)
         assertEquals(0L, file.length())
     }

@@ -64,7 +64,7 @@ class ResultsScreensTest {
 
     @Test
     fun `empty history offers to turn recording on`() {
-        compose.setContent { DeviceTheme { BatteryHistoryScreen(onBack = {}) } }
+        compose.setContent { DeviceTheme { BatteryHistoryScreen(onNights = {}, onBack = {}) } }
         compose.onNodeWithText("Записувати історію").assertIsDisplayed()
         compose.waitUntil(20_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Даних ще немає")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Даних ще немає").performScrollTo().assertIsDisplayed()
@@ -128,28 +128,28 @@ class ResultsScreensTest {
     @Test
     fun `a night shows its drain with the error, sleep and starting charge`() {
         val hour = 3_600_000L
+        var opened = 0
         val night = Night(0, 8 * hour, 82, 78, 0.5, 0.125, 6 * hour, 0, null)
         val samples = listOf(BatterySample(0, 82, false, false, TweakProfiles.STOCK), BatterySample(8 * hour, 78, false, true, TweakProfiles.STOCK))
         var period by mutableStateOf(BatteryHistory.period(samples, 0, 9 * hour, isRecording = false).copy(nights = listOf(night)))
-        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { BatteryPeriodCards(period) } } }
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { BatteryPeriodCards(period, onNights = { opened++ }) } } }
         compose.onNode(hasText("0,5%/год") and hasText("± 0,1%")).assertExists()
         compose.onNode(hasText("Заряд") and hasText("82% → 78%")).assertExists()
         compose.onNode(hasText("Сон системи") and hasText("75%")).assertExists()
         compose.onNode(hasText("Профіль") and hasText("змінювався протягом ночі")).assertExists()
-        // Одну ніч усереднювати нема з чим.
-        compose.onNodeWithText("У середньому").assertDoesNotExist()
-        compose.onNodeWithText("Always-on Display", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Як порівнювати ночі").performScrollTo().performClick()
-        compose.onNodeWithText("Always-on Display", substring = true).assertExists()
+        compose.onNodeWithText("Усі ночі й аналітика").performScrollTo().performClick()
+        assertEquals(1, opened)
+        // Тут лише остання ніч, решта — на окремому екрані.
         period = period.copy(nights = listOf(night, Night(24 * hour, 28 * hour, 60, 52, 2.0, 0.25, null, 0, TweakProfiles.STOCK)))
         compose.waitForIdle()
-        compose.onNode(hasText("У середньому") and hasText("1,0%/год")).assertExists()
+        compose.onNodeWithText("60% → 52%").assertDoesNotExist()
         period = period.copy(nights = listOf(night.copy(sleepMs = null)))
         compose.waitForIdle()
         compose.onNode(hasText("Сон системи") and hasText("Невідомо")).assertExists()
         period = period.copy(nights = emptyList())
         compose.waitForIdle()
-        compose.onNodeWithText("Нічний розряд").assertDoesNotExist()
+        compose.onNodeWithText("Сон системи").assertDoesNotExist()
+        compose.onNodeWithText("Усі ночі й аналітика").assertExists()
     }
 
     @Test

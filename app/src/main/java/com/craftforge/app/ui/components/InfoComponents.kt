@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -109,7 +108,7 @@ fun InfoSectionCard(section: DeviceInfoSection, styles: InfoCardStyles = infoCar
     var isExpanded by rememberSaveable(section.title) { mutableStateOf(false) }
     val visible = if (isLong && !isExpanded) section.items.take(COLLAPSED_ROWS) else section.items
     StyledBlockCard(title = section.title, styles = styles) {
-        Column(Modifier.animateContentSize()) {
+        Column {
             visible.forEachIndexed { index, item ->
                 if (index > 0) SettingsDivider(styles)
                 InfoRow(item.label, item.value, styles)

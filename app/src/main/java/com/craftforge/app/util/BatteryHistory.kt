@@ -63,7 +63,11 @@ data class Comparison(val base: String, val others: List<ProfileDifference>)
  */
 data class Night(
     val from: Long, val to: Long, val startPercent: Int, val endPercent: Int, val perHour: Double, val error: Double, val sleepMs: Long?, val screenOnMs: Long, val profile: String?
-)
+) {
+    val timeMs: Long get() = to - from
+    val spent: Double get() = perHour * timeMs / 3_600_000
+    val sleepShare: Double? get() = sleepMs?.let { it.toDouble() / timeMs }
+}
 
 /**
  * Стан, що триває досі.
@@ -196,7 +200,10 @@ class BatteryHistory internal constructor(private val file: File, private val cl
 
     companion object {
         const val DAY_MS = 86_400_000L
-        const val KEEP_MS = 7 * DAY_MS
+        const val WEEK_MS = 7 * DAY_MS
+
+        /** Висновки про ночі потребують більше, ніж тиждень. */
+        const val KEEP_MS = 30 * DAY_MS
         internal const val MAX_BYTES = 1_000_000L
         private const val MIN_TIME_MS = 30 * 60_000L
 

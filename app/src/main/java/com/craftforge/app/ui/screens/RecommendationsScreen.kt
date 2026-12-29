@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.craftforge.app.R
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -95,7 +96,7 @@ fun RecommendationsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () ->
     ConfigScreenLayout(title = stringResource(R.string.advice_title), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             if (isRooted) {
-                items?.let { RecommendationCards(it, isBusy, styles, ::apply) } ?: LoadingCards(styles)
+                FadeSwitch(items, key = { it?.isEmpty() }) { found -> if (found == null) LoadingCards(styles) else RecommendationCards(found, isBusy, styles, ::apply) }
                 if (savedCount > 0 && !runsOnBoot) StyledBlockCard(title = "", styles = styles) {
                     SettingsNavigationRow(stringResource(R.string.advice_boot), stringResource(R.string.auto_boot_hint_subtitle), styles, AppIcons.Reset) {
                         prefs.edit { putBoolean(BootGuard.KEY_RUN_ON_BOOT, true) }

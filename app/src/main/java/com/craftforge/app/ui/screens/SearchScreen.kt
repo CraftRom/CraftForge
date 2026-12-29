@@ -110,6 +110,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.SUPPORT, R.string.support_title, R.string.support_subtitle),
     SettingEntry(TweaksRoute.MEASURE, R.string.measure_title, R.string.measure_subtitle),
     SettingEntry(TweaksRoute.BATTERY, R.string.battery_history, R.string.battery_history_subtitle),
+    SettingEntry(TweaksRoute.NIGHTS, R.string.battery_nights, R.string.nights_open_text),
     SettingEntry(TweaksRoute.BATTERY, R.string.battery_alert_charged, R.string.battery_alert_charged_text),
     SettingEntry(TweaksRoute.BATTERY, R.string.battery_alert_hot, R.string.battery_alert_hot_text),
     SettingEntry(TweaksRoute.MAIN, R.string.tweaks_run_background, R.string.tweaks_run_background_subtitle),

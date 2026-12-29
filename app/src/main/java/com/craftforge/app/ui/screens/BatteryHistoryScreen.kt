@@ -1,10 +1,8 @@
 package com.craftforge.app.ui.screens
 
-import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,14 +12,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -40,10 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -54,7 +48,9 @@ import com.craftforge.app.R
 import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.StartFailure
 import com.craftforge.app.ui.components.BatteryChart
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
+import com.craftforge.app.ui.components.ShareBar
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsDivider
@@ -99,7 +95,7 @@ private val HEAT_LEVELS = listOf(38, 40, 42, 45, 48)
 private fun load(history: BatteryHistory, periodMs: Long) = history.period(periodMs, BatteryHistoryService.isLastSampleCurrent)
 
 @Composable
-fun BatteryHistoryScreen(onBack: () -> Unit) {
+fun BatteryHistoryScreen(onNights: () -> Unit, onBack: () -> Unit) {
     val styles = infoCardStyles()
     val app = LocalContext.current.applicationContext
     val history = remember { BatteryHistory.get(app) }
@@ -118,7 +114,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
     var canLimit by remember { mutableStateOf(false) }
     LaunchedEffect(isRooted) { if (isRooted == true) canLimit = withContext(Dispatchers.IO) { ChargeLimiter.get(app).isSupported() } }
     var period by remember { mutableStateOf<BatteryPeriod?>(null) }
-    val periodMs = if (isWeek) BatteryHistory.KEEP_MS else BatteryHistory.DAY_MS
+    val periodMs = if (isWeek) BatteryHistory.WEEK_MS else BatteryHistory.DAY_MS
 
     var use by remember(periodMs) { mutableStateOf<ScreenUse?>(null) }
     LaunchedEffect(periodMs) {
@@ -182,7 +178,7 @@ fun BatteryHistoryScreen(onBack: () -> Unit) {
                 SettingsDivider(styles)
                 AlertRow(R.string.battery_alert_hot, R.string.battery_alert_hot_text, limits.temperatureC, HEAT_LEVELS, "°C", styles) { set(limits.copy(temperatureC = it)) }
             }
-            period?.let { BatteryPeriodCards(it, styles, use) } ?: LoadingCards(styles)
+            FadeSwitch(period, key = { it == null }) { shown -> if (shown == null) LoadingCards(styles) else BatteryPeriodCards(shown, styles, use, onNights) }
             if (period?.samples?.isNotEmpty() == true) {
                 StyledBlockCard(title = "", styles = styles) {
                     SettingsNavigationRow(
@@ -257,7 +253,7 @@ private fun AlertRow(
 }
 
 @Composable
-internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = infoCardStyles(), use: ScreenUse? = null) {
+internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = infoCardStyles(), use: ScreenUse? = null, onNights: () -> Unit = {}) {
     if (period.samples.size < 2) {
         // Ці дані веде сам Android, тож вони є й без нашого запису.
         use?.let { ScreenUseCard(it, styles) }
@@ -269,7 +265,7 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
     StyledBlockCard(title = stringResource(R.string.battery_level), styles = styles) { BatteryChart(period.samples, period.from, period.to, styles) }
     use?.let { ScreenUseCard(it, styles) }
     CoverageCard(period.coverage, styles)
-    if (period.nights.isNotEmpty()) NightsCard(period.nights, styles)
+    NightsCard(period.nights.firstOrNull(), styles, onNights)
     if (period.drain.isEmpty()) return
     val context = LocalContext.current
     StyledBlockCard(title = stringResource(R.string.battery_drain), styles = styles) {
@@ -335,66 +331,14 @@ internal fun Coverage.percentText(): String {
     return if (percent == 0 && recordedMs >= MIN_SHOWN_MS) "<1%" else "$percent%"
 }
 
-/** Одна шкала на всі ночі: довша смуга означає гіршу ніч. Подробиці — дрібніше, бо головне тут витрата. */
+/** Лише остання ніч: увесь перелік і висновки — на окремому екрані. */
 @Composable
-private fun NightsCard(nights: List<Night>, styles: InfoCardStyles) {
-    var isExplained by rememberSaveable { mutableStateOf(false) }
-    StyledBlockCard(title = stringResource(R.string.battery_nights), styles = styles) {
-        if (nights.size > 1) {
-            val average = nights.sumOf { it.perHour * (it.to - it.from) } / nights.sumOf { it.to - it.from }
-            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.battery_nights_average), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = styles.mutedTextColor)
-                Text(stringResource(R.string.widget_per_hour, "%.1f".format(average)), style = MaterialTheme.typography.titleMedium, color = styles.titleTextColor)
-            }
-            SettingsDivider(styles)
-        }
-        val top = nights.maxOf { it.perHour }
-        nights.forEach { night ->
-            NightRow(night, top, styles)
-            SettingsDivider(styles)
-        }
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { isExplained = !isExplained }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(stringResource(R.string.battery_nights_how), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = styles.titleTextColor)
-            Icon(AppIcons.Dropdown, null, Modifier.size(24.dp).rotate(if (isExplained) 180f else 0f), tint = styles.mutedTextColor)
-        }
-        if (isExplained) Text(
-            stringResource(R.string.battery_nights_text), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor
-        )
+private fun NightsCard(last: Night?, styles: InfoCardStyles, onNights: () -> Unit) = StyledBlockCard(title = stringResource(R.string.battery_nights), styles = styles) {
+    last?.let {
+        NightRow(it, top = null, styles)
+        SettingsDivider(styles)
     }
-}
-
-@Composable
-private fun NightRow(night: Night, top: Double, styles: InfoCardStyles) {
-    val context = LocalContext.current
-    val day = DateUtils.formatDateTime(
-        context, night.to, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL or DateUtils.FORMAT_NO_YEAR
-    )
-    fun time(at: Long) = DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME)
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.battery_night_of, day), style = MaterialTheme.typography.titleSmall, color = styles.titleTextColor)
-                Text("${time(night.from)} – ${time(night.to)} · ${duration(night.to - night.from)}", style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(stringResource(R.string.widget_per_hour, "%.1f".format(night.perHour)), style = MaterialTheme.typography.titleLarge, color = styles.titleTextColor)
-                Text("± ${"%.1f".format(maxOf(night.error, 0.1))}%", style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(styles.mutedTextColor.copy(alpha = 0.2f))) {
-            if (top > 0) Box(Modifier.fillMaxWidth((night.perHour / top).toFloat().coerceIn(0.01f, 1f)).fillMaxHeight().background(styles.accentColor, CircleShape))
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            StateValue(R.string.battery_night_charge, "${night.startPercent}% → ${night.endPercent}%", styles)
-            StateValue(R.string.battery_night_sleep, night.sleepMs?.let { "${it * 100 / (night.to - night.from)}%" } ?: stringResource(R.string.common_unknown), styles)
-            if (night.screenOnMs >= MIN_SHOWN_MS) StateValue(R.string.battery_screen_on, duration(night.screenOnMs), styles)
-            StateValue(R.string.battery_night_profile, night.profile?.let(context::profileTitle) ?: stringResource(R.string.battery_night_profiles), styles)
-        }
-    }
+    SettingsNavigationRow(stringResource(R.string.nights_open), stringResource(R.string.nights_open_text), styles, AppIcons.BatteryHistory, onClick = onNights)
 }
 
 /** Увесь час на екрані, разом із заряджанням; у витраті за профілями — лише той, що від батареї. */
@@ -468,7 +412,7 @@ internal fun StateValue(@StringRes label: Int, value: String, styles: InfoCardSt
 private fun DrainBar(@StringRes label: Int, drain: Drain, top: Double, styles: InfoCardStyles) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text("${stringResource(label)}: ${text(drain)}", style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
     val share = drain.perHour?.takeIf { top > 0 }?.let { (it / top).toFloat() } ?: return@Column
-    Box(Modifier.fillMaxWidth(share.coerceIn(0.01f, 1f)).height(8.dp).background(styles.accentColor, RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)))
+    ShareBar(share, styles.accentColor, height = 8.dp)
 }
 
 @Composable

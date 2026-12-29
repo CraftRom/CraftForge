@@ -1,5 +1,8 @@
 package com.craftforge.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -18,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,6 +46,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.floor
 
+private const val REVEAL_MS = 700
+
 /**
  * Рівень заряду за часом. Лінія переривається там, де служба не працювала: домальовувати невідоме не
  * можна. Смужка внизу — коли було ввімкнено екран.
@@ -51,9 +58,13 @@ fun BatteryChart(samples: List<BatterySample>, from: Long, to: Long, styles: Inf
     val chargeColor = MaterialTheme.colorScheme.tertiary
     val grid = styles.titleTextColor.copy(alpha = 0.08f)
     val cursorColor = styles.mutedTextColor
-    val time = remember(to - from) { SimpleDateFormat(if (to - from > 2 * 86_400_000L) "dd.MM" else "HH:mm", Locale.getDefault()) }
+    val isLong = to - from > 2 * 86_400_000L
+    val time = remember(isLong) { SimpleDateFormat(if (isLong) "dd.MM" else "HH:mm", Locale.getDefault()) }
     val exact = remember { SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()) }
     var touched by remember(samples) { mutableStateOf<BatterySample?>(null) }
+    // Лінія проявляється зліва направо, коли відкрито екран або вибрано інший період, а не з кожним записом.
+    val reveal = remember(time) { Animatable(0f) }
+    LaunchedEffect(reveal) { reveal.animateTo(1f, tween(REVEAL_MS, easing = FastOutSlowInEasing)) }
     val last = samples.last()
     val description = "${stringResource(R.string.battery_level)}, ${last.percent}%"
 
@@ -89,7 +100,7 @@ fun BatteryChart(samples: List<BatterySample>, from: Long, to: Long, styles: Inf
                 fun y(percent: Int) = plot * (1 - percent / 100f)
                 for (level in listOf(0, 50, 100)) drawLine(grid, Offset(0f, y(level)), Offset(size.width, y(level)), 1.dp.toPx())
 
-                samples.forEachIndexed { index, sample ->
+                clipRect(right = size.width * reveal.value) { samples.forEachIndexed { index, sample ->
                     val next = samples.getOrNull(index + 1)
                     val end = when {
                         next == null -> return@forEachIndexed
@@ -105,7 +116,7 @@ fun BatteryChart(samples: List<BatterySample>, from: Long, to: Long, styles: Inf
                         val left = floor(x(sample.timeMs))
                         drawRect(cursorColor, Offset(left, size.height - band), Size((floor(x(end.timeMs)) - left).coerceAtLeast(1f), band))
                     }
-                }
+                } }
                 touched?.let {
                     drawLine(cursorColor, Offset(x(it.timeMs), 0f), Offset(x(it.timeMs), plot), 1.dp.toPx())
                     drawCircle(styles.cardBackgroundColor, 6.dp.toPx(), Offset(x(it.timeMs), y(it.percent)))

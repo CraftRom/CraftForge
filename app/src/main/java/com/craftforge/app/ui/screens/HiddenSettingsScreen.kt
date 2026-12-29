@@ -5,14 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +32,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.data.DeviceFacts
 import com.craftforge.app.data.HiddenAccess
@@ -38,6 +41,9 @@ import com.craftforge.app.data.HiddenOrigin
 import com.craftforge.app.data.HiddenSettingsResolver
 import com.craftforge.app.data.ResolvedHiddenSetting
 import com.craftforge.app.data.RomMatch
+import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.RootRequiredCard
 import com.craftforge.app.ui.theme.SettingsBadgeRow
@@ -47,9 +53,6 @@ import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.craftforge.app.shell.ShizukuAccess
-import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.util.FlagState
 import com.craftforge.app.util.HyperOsFlag
 import com.craftforge.app.util.HyperOsFlagController
@@ -82,11 +85,13 @@ fun HiddenRootSettingsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: ()
     val hasSettings = remember { SettingsShell.isGranted(context) }
     ConfigScreenLayout(title = stringResource(R.string.hidden_root_title), styles = styles, onBack = onBack) {
         if (!isRooted && shizuku != ShizukuState.READY) {
-            RootRequiredCard(styles)
-            // Прості прапорці з наданим дозволом працюють і без Shizuku.
-            if (hasSettings) HyperOsFlagsCard(remember { DeviceFacts.detectRom(SystemProps::get) }, styles, onlyShell = true)
-            StyledBlockCard(title = "", styles = styles) {
-                SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.hidden_use_shizuku_text), styles, onClick = onAccess)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                RootRequiredCard(styles)
+                // Прості прапорці з наданим дозволом працюють і без Shizuku.
+                if (hasSettings) HyperOsFlagsCard(remember { DeviceFacts.detectRom(SystemProps::get) }, styles, onlyShell = true)
+                StyledBlockCard(title = "", styles = styles) {
+                    SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.hidden_use_shizuku_text), styles, onClick = onAccess)
+                }
             }
         } else {
             val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
@@ -131,7 +136,7 @@ private fun HiddenSettingsList(
         val found = settings
         when {
             found == null -> item {
-                LinearProgressIndicator(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+                LoadingCards(styles)
             }
             // Самі прапорці теж корисні, тож відсутність екранів окремо не пояснюємо.
             found.isEmpty() && onlyShell -> Unit
@@ -221,7 +226,7 @@ private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: 
     val busy = remember { mutableStateMapOf<HyperOsFlag, Boolean>() }
     var pending by rememberSaveable { mutableStateOf<HyperOsFlag?>(null) }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, flags) {
         val loaded = withContext(Dispatchers.IO) { flagOrder.withLock { flags.associateWith(controller::state) } }
         states.putAll(loaded)
     }

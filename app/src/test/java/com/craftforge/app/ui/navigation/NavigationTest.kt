@@ -152,6 +152,17 @@ class NavigationTest {
     }
 
     @Test
+    fun `nights are found by search and explain an empty page`() {
+        open("Пошук")
+        compose.onNode(hasSetTextAction()).performTextInput("нічний розряд")
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Перелік за 30 днів", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Перелік за 30 днів", substring = true)).performClick()
+        compose.waitForIdle()
+        assertEquals(TweaksRoute.NIGHTS.path, route)
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Ночей ще немає")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun `refresh rate and kernel log open without root`() {
         open("Батарея, приховані налаштування, застосунки, root і Shizuku")
         open("Частота екрана для застосунків")

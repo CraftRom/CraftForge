@@ -10,20 +10,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -56,7 +53,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
+import com.craftforge.app.ui.components.ShareBar
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.SettingsNavigationRow
@@ -107,7 +106,7 @@ fun AppUsageScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(hasAccess, isWeek, visits) {
         // Перший показ екрана рахувати двічі нема потреби.
         if (!hasAccess || visits == 0) return@LaunchedEffect
-        state = CrashLog.loadOrNull("AppUsage") { stats.report(if (isWeek) BatteryHistory.KEEP_MS else BatteryHistory.DAY_MS) }?.let(UsageState::Ready) ?: UsageState.Refused
+        state = CrashLog.loadOrNull("AppUsage") { stats.report(if (isWeek) BatteryHistory.WEEK_MS else BatteryHistory.DAY_MS) }?.let(UsageState::Ready) ?: UsageState.Refused
     }
 
     ConfigScreenLayout(title = stringResource(R.string.usage_title), styles = styles, onBack = onBack) {
@@ -126,13 +125,13 @@ fun AppUsageScreen(isRooted: Boolean, onBack: () -> Unit) {
                 SegmentedButton(isWeek == week, { isWeek = week }, SegmentedButtonDefaults.itemShape(index, 2)) { Text(stringResource(title)) }
             }
         }
-        when (val now = state) {
+        FadeSwitch(state, key = { it::class }) { now -> when (now) {
             UsageState.Loading -> LoadingCards(styles)
             UsageState.Refused -> StyledBlockCard(title = "", styles = styles) {
                 SettingsRow(stringResource(R.string.power_refused), stringResource(R.string.usage_refused_text), styles = styles)
             }
             is UsageState.Ready -> AppUsageList(now.report, styles, controls.takeIf { canControl })
-        }
+        } }
     }
 }
 
@@ -158,14 +157,14 @@ internal fun AppUsageList(report: UsageReport, styles: InfoCardStyles = infoCard
         if (shown.isEmpty()) item(key = "empty") {
             Text(stringResource(R.string.usage_empty), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = styles.mutedTextColor)
         }
-        items(shown, key = { "app:" + it.key }) { item -> AppUsageRow(item, sort, top, styles) { selected = item.key } }
+        items(shown, key = { "app:" + it.key }) { item -> AppUsageRow(item, sort, top, styles, Modifier.animateItem()) { selected = item.key } }
     }
     report.apps.firstOrNull { it.packages.isNotEmpty() && it.key == selected }?.let { item -> UsageDialog(item, report.hasTraffic, controls) { selected = null } }
 }
 
 @Composable
-private fun AppUsageRow(item: AppUse, sort: UsageSort, top: Long, styles: InfoCardStyles, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(item.packages.isNotEmpty(), role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+private fun AppUsageRow(item: AppUse, sort: UsageSort, top: Long, styles: InfoCardStyles, modifier: Modifier, onClick: () -> Unit) = Row(
+    modifier.fillMaxWidth().clickable(item.packages.isNotEmpty(), role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
 ) {
     AppIcon(item.packages.firstOrNull() ?: "android")
@@ -179,10 +178,7 @@ private fun AppUsageRow(item: AppUse, sort: UsageSort, top: Long, styles: InfoCa
             UsageSort.TRAFFIC -> listOf(total, background)
         }
         Text(text.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
-        if (top > 0) Box(
-            Modifier.fillMaxWidth((sort.value(item).toFloat() / top).coerceIn(0.01f, 1f)).height(4.dp)
-                .background(styles.accentColor, RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
-        )
+        if (top > 0) ShareBar(sort.value(item).toFloat() / top, styles.accentColor)
     }
 }
 
