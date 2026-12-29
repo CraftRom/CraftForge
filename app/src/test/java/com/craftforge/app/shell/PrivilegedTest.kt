@@ -1,7 +1,10 @@
 package com.craftforge.app.shell
 
 import com.craftforge.app.util.RootManager
+import com.craftforge.app.util.createFakeSu
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -45,5 +48,20 @@ class PrivilegedTest {
         ShizukuAccess.resetForTests(null)
         assertEquals(PrivilegeLevel.NONE, Privileged.level())
         assertEquals("without Shizuku root is the only way", 2, asked)
+    }
+
+    @Test
+    fun `long command does not hold the shared root session`() {
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        assertEquals("1", Privileged.exec("echo 1").out)
+        val started = File(tmp.root, "started")
+        val finish = File(tmp.root, "finish")
+        val long = CompletableFuture.supplyAsync { Privileged.execLong("touch $started; while [ ! -e $finish ]; do sleep 0.05; done; echo done", 20) }
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (!started.exists() && System.nanoTime() < deadline) Thread.sleep(5)
+        // Поки перша ще триває, інші мають отримувати відповідь.
+        assertEquals("2", Privileged.exec("echo 2", timeoutSec = 5).out)
+        finish.createNewFile()
+        assertEquals("done", long.get(10, TimeUnit.SECONDS).out)
     }
 }

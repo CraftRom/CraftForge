@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -44,7 +45,8 @@ class ScreenDensity internal constructor(
             val physical = it.groupValues[1].toInt()
             Density(physical, OVERRIDE.find(out)?.groupValues?.get(1)?.toInt(), scaled(physical, out))
         }
-        _state.value = _state.value.copy(density = density)
+        // Екран після зміни створюється наново й читає щільність одночасно зі зміною: строк підтвердження губити не можна.
+        _state.update { it.copy(density = density) }
         return density
     }
 
@@ -63,7 +65,7 @@ class ScreenDensity internal constructor(
             return false
         }
         val until = SystemClock.elapsedRealtime() + trialMs
-        _state.value = _state.value.copy(until = until)
+        _state.update { it.copy(until = until) }
         scope.launch(Dispatchers.IO) {
             delay(trialMs)
             synchronized(this@ScreenDensity) { if (_state.value.until == until) revert() }
@@ -74,13 +76,13 @@ class ScreenDensity internal constructor(
     @Synchronized
     fun keep() {
         prefs.edit(commit = true) { remove(KEY_BEFORE) }
-        _state.value = _state.value.copy(until = null)
+        _state.update { it.copy(until = null) }
     }
 
     /** @return false, якщо прав уже немає: тоді спробуємо, щойно вони з'являться. */
     @Synchronized
     fun revert(): Boolean {
-        _state.value = _state.value.copy(until = null)
+        _state.update { it.copy(until = null) }
         if (!prefs.contains(KEY_BEFORE)) return true
         if (!write(prefs.getInt(KEY_BEFORE, NONE).takeIf { it != NONE })) return false
         prefs.edit(commit = true) { remove(KEY_BEFORE) }

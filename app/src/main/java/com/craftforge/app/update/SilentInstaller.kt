@@ -12,7 +12,7 @@ import java.io.File
 internal class SilentInstaller(
     private val app: Context,
     private val isAllowed: () -> Boolean = { Privileged.level() != PrivilegeLevel.NONE },
-    private val exec: (String) -> RootManager.CmdResult = { Privileged.exec(it, TIMEOUT_SEC) }
+    private val exec: (String) -> RootManager.CmdResult = { Privileged.execLong(it, TIMEOUT_SEC) }
 ) {
     /** @return false, якщо прав немає або система відмовила. Після успіху процес зазвичай завершується раніше за відповідь. */
     fun install(apk: File): Boolean {

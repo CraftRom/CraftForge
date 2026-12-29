@@ -28,4 +28,11 @@ object Privileged {
 
     fun exec(command: String, timeoutSec: Long = 30): RootManager.CmdResult =
         if (hasRoot()) RootManager.execRoot(command, timeoutSec) else ShizukuAccess.exec(command, timeoutSec)
+
+    /**
+     * Для того, що триває довше за кілька секунд. Спільна сесія root виконує команди по черзі, тож профілі, твіки
+     * й показники ядра чекали б, доки ця завершиться.
+     */
+    fun execLong(command: String, timeoutSec: Long): RootManager.CmdResult =
+        if (hasRoot()) RootManager.execRootIsolated(command, timeoutSec) else ShizukuAccess.exec(command, timeoutSec)
 }

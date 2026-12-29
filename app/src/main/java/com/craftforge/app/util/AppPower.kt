@@ -83,7 +83,7 @@ class AppPowerStats internal constructor(private val app: Context, private val e
         private val UID = Regex("^\\s*uid (?:u(\\d+)a(\\d+)|(\\d+)): ([\\d.]+)(?=\\s|$)", RegexOption.IGNORE_CASE)
         private val DRAIN = Regex("computed drain: ([\\d.]+)", RegexOption.IGNORE_CASE)
 
-        fun open(context: Context) = AppPowerStats(context.applicationContext) { Privileged.exec(it, timeoutSec = 30) }
+        fun open(context: Context) = AppPowerStats(context.applicationContext) { Privileged.execLong(it, timeoutSec = 30) }
 
         /** `UID u0a123: 45.6 fg: 12 ...`; той самий номер далі в звіті вже про інше, тож діє перший рядок. */
         internal fun parse(out: String): Usage {
