@@ -9,6 +9,7 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertNotNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -197,7 +198,8 @@ class UpdaterTest {
     private val app = RuntimeEnvironment.getApplication()
     private fun file() = java.io.File(app.cacheDir, "updates/test.apk").apply { parentFile!!.mkdirs(); writeBytes(apk) }
     private fun opened() = shadowOf(app).nextStartedActivity
-    private fun started(isXiaomi: Boolean, isVisible: Boolean = true) = Updater(app, "$base/api", "$base/files/", needsInstaller = { isXiaomi }).also {
+    private var silent: (java.io.File) -> Boolean = { false }
+    private fun started(isXiaomi: Boolean, isVisible: Boolean = true) = Updater(app, "$base/api", "$base/files/", needsInstaller = { isXiaomi }, installSilently = silent).also {
         it.setVisible(isVisible)
         runBlocking { it.startInstall(file()) }
     }
@@ -263,5 +265,34 @@ class UpdaterTest {
         repeat(100) { if (old.exists()) Thread.sleep(20) }
         assertFalse(old.exists())
         assertTrue(next.exists())
+    }
+
+    @Test
+    fun `Shizuku installs without a window and its refusal changes nothing`() {
+        silent = { true }
+        assertEquals(UpdateStep.NONE, started(isXiaomi = true).state.value.step)
+        assertNull(opened())
+        silent = { error("no answer") }
+        assertEquals(UpdateStep.INSTALLING, started(isXiaomi = true).state.value.step)
+        assertNotNull(opened())
+    }
+
+    @Test
+    fun `silent installer hands the whole file over and cleans up`() {
+        val commands = mutableListOf<String>()
+        var seen = 0L
+        var out = "Success"
+        val installer = SilentInstaller(app, { true }) { command ->
+            commands += command
+            seen = java.io.File(app.externalCacheDir, "update.apk").length()
+            com.craftforge.app.util.RootManager.CmdResult(0, out, "")
+        }
+        assertTrue(installer.install(file()))
+        assertEquals(apk.size.toLong(), seen)
+        assertTrue(commands.single(), "-S ${apk.size}" in commands.single() && "-i ${app.packageName}" in commands.single())
+        assertFalse(java.io.File(app.externalCacheDir, "update.apk").exists())
+        out = "Failure [INSTALL_FAILED_USER_RESTRICTED]"
+        assertFalse(installer.install(file()))
+        assertFalse(SilentInstaller(app, { false }) { error("no access") }.install(file()))
     }
 }

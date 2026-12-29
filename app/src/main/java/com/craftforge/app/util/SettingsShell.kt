@@ -62,11 +62,16 @@ class SettingsShell internal constructor(
 
         fun isGranted(context: Context): Boolean = PermissionManager.hasPermission(context, PERMISSION)
 
-        /** Лише на прохання користувача й поза головним потоком. @return null у разі успіху або причину відмови. */
-        fun grant(context: Context): String? {
+        /**
+         * Лише на прохання користувача й поза головним потоком.
+         *
+         * @param permission один із тих, які Android дозволяє надавати через `pm grant`.
+         * @return null у разі успіху або причину відмови.
+         */
+        fun grant(context: Context, permission: String): String? {
             if (Privileged.level() == PrivilegeLevel.NONE) return "no_shizuku"
-            val result = Privileged.exec("pm grant ${context.packageName} $PERMISSION 2>&1")
-            if (isGranted(context)) return null
+            val result = Privileged.exec("pm grant ${context.packageName} $permission 2>&1")
+            if (PermissionManager.hasPermission(context, permission)) return null
             return result.out.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(200) ?: result.err.ifBlank { "code ${result.code}" }
         }
     }

@@ -107,6 +107,11 @@ class DiagnosticsReport internal constructor(private val root: String) {
             appendLine(refreshRate())
         }
 
+        section("System modes") {
+            val modes = SystemModes.get(context)
+            appendLine("rules ${modes.rules.value}, changed ${SystemMode.entries.filter(modes::isChanged)}")
+        }
+
         section("Battery control") {
             appendLine("charge limit: ${BatteryHistoryService.chargeLimit(BatteryHistoryService.prefs(context))}, rejected ${BatteryHistoryService.limitRejected.value}, unrestored ${BatteryHistoryService.limitUnrestored.value}")
             // Лише числа: за номерами видно формат, а назв застосунків тут немає.

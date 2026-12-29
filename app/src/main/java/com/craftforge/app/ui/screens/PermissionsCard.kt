@@ -52,17 +52,24 @@ internal enum class AppPermission(@param:StringRes val title: Int, @param:String
     BACKGROUND(R.string.perm_background, R.string.perm_background_text, AppIcons.BatteryLimit, isNeeded = true),
     USAGE(R.string.perm_usage, R.string.perm_usage_text, AppIcons.Measure),
     SETTINGS(R.string.perm_settings, R.string.perm_settings_text, AppIcons.Shizuku),
+    BATTERY_HEALTH(R.string.perm_battery, R.string.perm_battery_text, AppIcons.Battery),
     INSTALL(R.string.perm_install, R.string.perm_install_text, AppIcons.Download),
-    PHONE(R.string.perm_phone, R.string.perm_phone_text, AppIcons.Device)
+    PHONE(R.string.perm_phone, R.string.perm_phone_text, AppIcons.Device);
+
+    companion object {
+        /** Стан батареї у відсотках система знає лише з Android 14. */
+        val available get() = entries.filter { it != BATTERY_HEALTH || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE }
+    }
 }
 
 /** Викликати поза головним потоком. */
-internal fun missingPermissions(context: Context, isPrivileged: Boolean): Set<AppPermission> = AppPermission.entries.filterNot { permission ->
+internal fun missingPermissions(context: Context, isPrivileged: Boolean): Set<AppPermission> = AppPermission.available.filterNot { permission ->
     when (permission) {
         AppPermission.NOTIFICATIONS -> NotificationManagerCompat.from(context).areNotificationsEnabled()
         AppPermission.BACKGROUND -> !BackgroundAccess(context).isLimited(isPrivileged)
         AppPermission.USAGE -> ForegroundApp.hasAccess(context)
         AppPermission.SETTINGS -> SettingsShell.isGranted(context)
+        AppPermission.BATTERY_HEALTH -> PermissionManager.hasPermission(context, Manifest.permission.BATTERY_STATS)
         AppPermission.INSTALL -> context.packageManager.canRequestPackageInstalls()
         AppPermission.PHONE -> PermissionManager.hasPermission(context, Manifest.permission.READ_PHONE_STATE)
     }
@@ -124,8 +131,9 @@ internal fun PermissionsCard(isRooted: Boolean, styles: InfoCardStyles) {
                 if (!grantUsageAccess(app)) openUsageAccess(context)
                 permissions.refresh()
             }
-            AppPermission.SETTINGS -> scope.launch {
-                val error = withContext(Dispatchers.IO) { SettingsShell.grant(app) }
+            AppPermission.SETTINGS, AppPermission.BATTERY_HEALTH -> scope.launch {
+                val name = if (permission == AppPermission.SETTINGS) Manifest.permission.WRITE_SECURE_SETTINGS else Manifest.permission.BATTERY_STATS
+                val error = withContext(Dispatchers.IO) { SettingsShell.grant(app, name) }
                 if (error != null) {
                     val text = if (permissions.isPrivileged) resources.getString(R.string.perm_settings_failed, error) else resources.getString(R.string.perm_settings_access)
                     Toast.makeText(app, text, Toast.LENGTH_LONG).show()
@@ -145,7 +153,7 @@ internal fun PermissionsCard(isRooted: Boolean, styles: InfoCardStyles) {
 @Composable
 internal fun PermissionRows(missing: Set<AppPermission>, styles: InfoCardStyles, onGrant: (AppPermission) -> Unit) {
     StyledBlockCard(title = stringResource(R.string.perm_title), styles = styles) {
-        AppPermission.entries.forEachIndexed { index, permission ->
+        AppPermission.available.forEachIndexed { index, permission ->
             if (index > 0) SettingsDivider(styles)
             val title = stringResource(permission.title)
             val reason = stringResource(permission.reason)

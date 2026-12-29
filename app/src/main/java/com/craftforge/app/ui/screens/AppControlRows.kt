@@ -5,8 +5,11 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,18 +20,25 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.ui.theme.AppIcons
+import com.craftforge.app.ui.theme.InfoCardStyles
+import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.util.AppControlState
 import com.craftforge.app.util.AppControls
+import com.craftforge.app.util.AppOptimizer
 import com.craftforge.app.util.AppUse
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.StandbyBucket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 
 @get:StringRes
@@ -40,6 +50,23 @@ private val StandbyBucket.title: Int
         StandbyBucket.RARE -> R.string.control_bucket_rare
         StandbyBucket.RESTRICTED -> R.string.control_bucket_restricted
     }
+
+/** Компіляція застосунків, якими користувалися: корисна після оновлення прошивки. */
+@Composable
+internal fun OptimizeRow(packages: List<String>, styles: InfoCardStyles, optimizer: AppOptimizer = AppOptimizer.default) {
+    val state by optimizer.state.collectAsStateWithLifecycle()
+    SettingsNavigationRow(
+        title = stringResource(if (state.isRunning) R.string.optimize_stop else R.string.optimize_title),
+        subtitle = when {
+            state.isRunning -> stringResource(R.string.optimize_progress, state.done, state.total)
+            state.total == 0 -> stringResource(R.string.optimize_text)
+            state.failed > 0 -> stringResource(R.string.optimize_done_failed, state.done - state.failed, state.failed)
+            else -> stringResource(R.string.optimize_done, state.done)
+        },
+        styles = styles, icon = AppIcons.Better, enabled = state.isRunning || packages.isNotEmpty()
+    ) { if (state.isRunning) optimizer.stop() else optimizer.start(tweakScope + Dispatchers.IO, packages) }
+    if (state.isRunning) LinearProgressIndicator({ state.done.toFloat() / state.total }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+}
 
 /** Дії у вікні застосунку. Для потрібних телефону застосунків їх немає. */
 @Composable

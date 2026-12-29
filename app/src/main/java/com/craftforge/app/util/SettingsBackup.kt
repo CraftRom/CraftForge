@@ -3,6 +3,7 @@ package com.craftforge.app.util
 import android.content.Context
 import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.RefreshRateService
+import com.craftforge.app.service.SystemModesService
 import com.craftforge.app.ui.theme.Appearance
 import com.craftforge.app.ui.theme.AppearanceStore
 import com.craftforge.app.ui.theme.ThemeMode
@@ -21,16 +22,18 @@ class SettingsBackup internal constructor(
     private val profiles: TweakProfiles,
     private val auto: AutoProfiles,
     private val appearance: AppearanceStore,
-    private val rates: RefreshRates
+    private val rates: RefreshRates,
+    private val modes: SystemModes
 ) {
     /**
      * @param profiles скільки профілів додано; ті, що вже були, не рахуємо.
      * @param tweaksProfile профіль із твіками, які діяли під час копіювання.
      * @param hasRules автоматичні правила замінено, їх треба ввімкнути вручну.
      * @param hasRates частоти екрана для застосунків замінено, їх теж треба ввімкнути вручну.
+     * @param hasModes автоматичні режими замінено, їх теж треба ввімкнути вручну.
      * @param foreign копія з іншого пристрою: частоти відкинуто.
      */
-    data class Restored(val profiles: Int, val tweaksProfile: String?, val hasRules: Boolean, val foreign: Boolean, val isServiceRefused: Boolean, val hasRates: Boolean = false)
+    data class Restored(val profiles: Int, val tweaksProfile: String?, val hasRules: Boolean, val foreign: Boolean, val isServiceRefused: Boolean, val hasRates: Boolean = false, val hasModes: Boolean = false)
 
     fun create(): String {
         val battery = BatteryHistoryService.prefs(app)
@@ -44,6 +47,7 @@ class SettingsBackup internal constructor(
             .put("profiles", JSONArray(profiles.list().map { JSONObject().put("name", it.name).put("tweaks", JSONObject(it.tweaks)) }))
             .put("rules", auto.rules.value.toJson())
             .put("rates", rates.rules.value.toJson())
+            .put("modes", modes.rules.value.toJson())
             .put("appearance", JSONObject().put("mode", look.mode.name).put("wallpaper", look.wallpaperColors).put("black", look.blackBackground))
             .put(
                 "battery",
@@ -63,6 +67,8 @@ class SettingsBackup internal constructor(
         // Спершу розбираємо весь файл, щоб пошкоджений не лишив налаштування зміненими наполовину.
         val rules = json.optJSONObject("rules")?.let { runCatching { AutoRules.fromJson(it) }.getOrNull() ?: return null }
         val rateRules = json.optJSONObject("rates")?.let { runCatching { RateRules.fromJson(it) }.getOrNull() ?: return null }
+
+        val modeRules = json.optJSONObject("modes")?.let { runCatching { ModeRules.fromJson(it) }.getOrNull() ?: return null }
 
         val foreign = json.optString("device") != profiles.device
         val before = profiles.list().size
@@ -95,6 +101,11 @@ class SettingsBackup internal constructor(
             rates.setRules(RateRules(enabled = false, apps = rateApps))
             RefreshRateService.refresh(app)
         }
+        val hasModes = modeRules != null && modeRules.modes.isNotEmpty()
+        if (modeRules != null && hasModes) {
+            modes.setRules(modeRules.copy(enabled = false))
+            SystemModesService.refresh(app)
+        }
         json.optJSONObject("appearance")?.let { look ->
             appearance.set(
                 Appearance(
@@ -110,7 +121,7 @@ class SettingsBackup internal constructor(
             if (battery.optBoolean("history")) BatteryHistoryService.enable(app) else BatteryHistoryService.disable(app).let { hasLimits }
         } ?: true
         json.optJSONObject("updates")?.let { Updater.get(app).isAutomatic = it.optBoolean("automatic", true) }
-        return Restored(added, own, hasRules, foreign, isServiceRefused = !isStarted, hasRates = rateApps.isNotEmpty())
+        return Restored(added, own, hasRules, foreign, isServiceRefused = !isStarted, hasRates = rateApps.isNotEmpty(), hasModes = hasModes)
     }
 
     companion object {
@@ -123,7 +134,7 @@ class SettingsBackup internal constructor(
         fun open(context: Context): SettingsBackup {
             val app = context.applicationContext
             val auto = AutoProfiles.get(app)
-            return SettingsBackup(app, { auto.base(TweakPrefs.open(app)) }, TweakProfiles.open(app), auto, AppearanceStore.get(app), RefreshRates.get(app))
+            return SettingsBackup(app, { auto.base(TweakPrefs.open(app)) }, TweakProfiles.open(app), auto, AppearanceStore.get(app), RefreshRates.get(app), SystemModes.get(app))
         }
     }
 }

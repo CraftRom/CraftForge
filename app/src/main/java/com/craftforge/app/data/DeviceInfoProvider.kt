@@ -253,6 +253,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             isFastCharging = battery.isFastCharging,
             batteryCycleCount = battery.cycleCount,
             batteryFullMah = battery.fullMah,
+            batteryHealthPercent = battery.healthPercent,
             chargeTimeRemainingMs = battery.chargeTimeRemainingMs,
             remainingMah = battery.remainingMah,
             remainingMwh = battery.remainingMwh,

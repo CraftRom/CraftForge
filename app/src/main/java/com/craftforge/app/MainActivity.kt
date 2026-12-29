@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.RefreshRateService
+import com.craftforge.app.service.SystemModesService
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.ui.intro.IntroOverlay
 import com.craftforge.app.ui.intro.IntroState
@@ -120,6 +121,8 @@ class MainActivity : ComponentActivity() {
         if (isNeeded && !TweaksService.isRunning) TweaksService.start(this)
         BatteryHistoryService.restore(this)
         RefreshRateService.restore(this)
+        SystemModesService.restore(this)
+        lifecycleScope.launch(Dispatchers.IO + CrashLog.handler("SystemModes")) { SystemModesService.cleanUp(applicationContext) }
         lifecycleScope.launch(Dispatchers.IO + CrashLog.handler("RefreshRate")) { RefreshRateService.cleanUp(applicationContext) }
         lifecycleScope.launch(Dispatchers.IO + CrashLog.handler("Widgets")) {
             WidgetUpdates.refresh(applicationContext, Refresh.OPEN)
