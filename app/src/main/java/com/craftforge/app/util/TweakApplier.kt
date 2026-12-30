@@ -11,10 +11,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Застосовує всі збережені твіки: при старті, з профілю чи з плитки. */
 object TweakApplier {
 
-    enum class Step { CPU, ZRAM, NODES, DONE }
+    enum class Step { CPU, NODES, ZRAM, DONE }
 
-    /** @param rebootNeeded частину початкових значень поверне лише перезавантаження. */
-    data class Summary(val applied: Int, val failed: Int, val rebootNeeded: Boolean = false)
+    /**
+     * @param rebootNeeded частину початкових значень поверне лише перезавантаження.
+     * @param isZramRebuilt ZRAM справді перебудовано, а не просто звірено.
+     */
+    data class Summary(val applied: Int, val failed: Int, val rebootNeeded: Boolean = false, val isZramRebuilt: Boolean = false)
 
     private const val TAG = "TweakApplier"
     internal const val ZRAM_KEY = "saved_zram_comp"
@@ -47,7 +50,6 @@ object TweakApplier {
         onZram: suspend (ZramApplyStage, Int) -> Unit,
         change: suspend (String, suspend (ZramApplyStage, Int) -> Unit) -> RootManager.CmdResult = ZramManager.default::applyCompressionAlgorithm
     ): RootManager.CmdResult {
-        _zram.value = ZramProgress(ZramApplyStage.PREPARING, 0)
         try {
             return change(algorithm) { stage, percent ->
                 _zram.value = ZramProgress(stage, percent)
@@ -59,13 +61,35 @@ object TweakApplier {
     }
 
 
+    /**
+     * @param isLast false — невдовзі буде [recheck], тож відмови ще не остаточні. Одразу після завантаження модулі
+     * ядра можуть ще не завантажитися, а прошивка тримає власні межі: забутий через це вибір уже не повернувся б.
+     */
     suspend fun applySaved(
         prefs: SharedPreferences,
+        isLast: Boolean = true,
         onStep: (Step) -> Unit = {},
         onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): Summary = TweakQueue.run {
         resume(prefs)
-        apply(prefs, withZram = true, onStep, onZram)
+        apply(prefs, withZram = true, isLast, onStep, onZram)
+    }
+
+    /**
+     * Звіряє все ще раз: скрипти виробника вмикають підкачку й задають свої значення вже після завантаження.
+     *
+     * @return null, якщо користувач саме вирішує, чи залишити ризиковану зміну.
+     */
+    suspend fun recheck(
+        prefs: SharedPreferences,
+        isLast: Boolean,
+        onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
+    ): Summary? = TweakQueue.run {
+        if (TweakTrial.default?.isActive == true || !RootManager.hasRoot()) return@run null
+        // Кеш міг запам'ятати, що вузла ще немає.
+        RootManager.clearNodeCaches()
+        KernelControlEngine.invalidateGovernorTunables()
+        apply(prefs, withZram = true, isLast, onZram = onZram)
     }
 
     /**
@@ -102,6 +126,7 @@ object TweakApplier {
     private suspend fun apply(
         prefs: SharedPreferences,
         withZram: Boolean,
+        isLast: Boolean = true,
         onStep: (Step) -> Unit = {},
         onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): Summary {
@@ -116,15 +141,6 @@ object TweakApplier {
         withTimeoutOrNull(GROUP_TIMEOUT_MS) { KernelControlEngine.applySavedCpuTweaks(prefs, ::reject) }
             ?.forEach { count(it.ok) } ?: count(false)
 
-        val compression = if (withZram) prefs.getString(ZRAM_KEY, null)?.trim().orEmpty() else ""
-        if (compression.isNotEmpty()) {
-            onStep(Step.ZRAM)
-            // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
-            val result = rebuildZram(compression, onZram)
-            if (!result.ok && !ZramManager.isTemporary(result.err)) reject(ZRAM_KEY)
-            count(result.ok)
-        }
-
         onStep(Step.NODES)
         SavedNodeTweaks.default.apply(prefs, ::reject).forEach { result ->
             if (!result.ok) Log.w(TAG, "Saved tweak rejected: ${result.used} ${result.err}")
@@ -133,10 +149,26 @@ object TweakApplier {
         withTimeoutOrNull(GROUP_TIMEOUT_MS) { GpuController.default.applySaved(prefs, ::reject) }
             ?.forEach { count(it.ok) } ?: count(false)
 
+        // Відмови в решті твіків остаточні лише наприкінці.
+        if (!isLast) rejected.clear()
+
+        // Останнім: swapoff може тривати хвилини, і решта твіків не повинна його чекати.
+        val compression = if (withZram) prefs.getString(ZRAM_KEY, null)?.trim().orEmpty() else ""
+        var isZramRebuilt = false
+        if (compression.isNotEmpty()) {
+            onStep(Step.ZRAM)
+            // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
+            val result = rebuildZram(compression, onZram)
+            isZramRebuilt = result.ok && result.err != "noop_same_value"
+            // Якщо невдалою була вже сама перебудова, повторювати її за пів хвилини не варто.
+            if (!result.ok && !ZramManager.isTemporary(result.err) && (isLast || !ZramManager.isUntouched(result.err))) reject(ZRAM_KEY)
+            count(result.ok)
+        }
+
         // Без root не прочитати й переліків, з якими звіряємо вибір, тож тоді такі відмови нічого не означають.
         if (rejected.isNotEmpty() && RootManager.hasRoot()) TweakPrefs.refuse(prefs, rejected)
         onStep(Step.DONE)
-        return Summary(applied, failed)
+        return Summary(applied, failed, isZramRebuilt = isZramRebuilt)
     }
 
     /**
@@ -149,6 +181,8 @@ object TweakApplier {
         change: suspend (String, suspend (ZramApplyStage, Int) -> Unit) -> RootManager.CmdResult = ZramManager.default::applyCompressionAlgorithm,
         onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = TweakQueue.run {
+        // Відповідь на дотик має бути одразу; без нього про роботу каже вже перший крок самої перебудови.
+        _zram.value = ZramProgress(ZramApplyStage.PREPARING, 0)
         rebuildZram(algorithm, onZram, change).also { if (it.ok) prefs.edit { putString(ZRAM_KEY, algorithm) } }
     }
 

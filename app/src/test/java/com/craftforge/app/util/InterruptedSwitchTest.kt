@@ -238,6 +238,56 @@ class InterruptedSwitchTest {
         assertEquals("no root", chosen, choiceAfter(unknown))
     }
 
+    @Test
+    fun `a refusal right after boot is final only at the last check`() = runBlocking {
+        val header = "Filename Type Size Used Priority\n"
+        val on = mapOf(
+            ZramManager.SWAPS_PATH to header + "/dev/block/zram0 partition 4194300 1000 -2",
+            ZramManager.COMP_PATH to "lz4 [zstd]", ZramManager.DISKSIZE_PATH to "4294967296"
+        )
+        fun kernel(nodes: Map<String, String>) { ZramManager.default = ZramManager(ReadOnlyZram(nodes)) }
+        val chosen = mapOf("saved_zram_comp" to "zstd")
+        TweakPrefs.replaceSaved(tweaks, chosen)
+
+        // Виробник ще не ввімкнув підкачку.
+        kernel(mapOf(ZramManager.SWAPS_PATH to header))
+        assertEquals(1, TweakApplier.applySaved(tweaks, isLast = false).failed)
+        // Модуль стиснення ще не завантажено.
+        kernel(on + (ZramManager.COMP_PATH to "[lz4] lzo"))
+        assertEquals(1, TweakApplier.recheck(tweaks, isLast = false)?.failed)
+        assertEquals(chosen, TweakPrefs.saved(tweaks))
+        kernel(on)
+        assertEquals(TweakApplier.Summary(applied = 1, failed = 0), TweakApplier.recheck(tweaks, isLast = false))
+
+        kernel(on + (ZramManager.COMP_PATH to "[lz4] lzo"))
+        TweakApplier.recheck(tweaks, isLast = true)
+        assertTrue(TweakPrefs.saved(tweaks).isEmpty())
+    }
+
+    @Test
+    fun `a rebuild that really failed is not repeated`() = runBlocking {
+        val nodes = mapOf(
+            ZramManager.SWAPS_PATH to "Filename Type Size Used Priority\n/dev/block/zram0 partition 4194300 1000 -2",
+            ZramManager.COMP_PATH to "[lz4] zstd", ZramManager.DISKSIZE_PATH to "4294967296", ZramManager.MEMINFO_PATH to "MemAvailable: 2000000 kB"
+        )
+        ZramManager.default = ZramManager(object : ZramBackend by ReadOnlyZram(nodes) {
+            override fun swapOff(device: String, timeoutSec: Long) = RootManager.CmdResult(1, "", "swapoff: I/O error")
+        })
+        TweakPrefs.replaceSaved(tweaks, mapOf("saved_zram_comp" to "zstd"))
+        assertEquals(1, TweakApplier.applySaved(tweaks, isLast = false).failed)
+        assertTrue(TweakPrefs.saved(tweaks).isEmpty())
+    }
+
+    @Test
+    fun `other tweaks do not wait for zram`() = runBlocking {
+        val steps = mutableListOf<TweakApplier.Step>()
+        ZramManager.default = ZramManager(ReadOnlyZram(emptyMap()))
+        TweakPrefs.replaceSaved(tweaks, mapOf("saved_zram_comp" to "zstd"))
+        TweakApplier.applySaved(tweaks, onStep = { steps += it })
+        assertEquals(TweakApplier.Step.entries.toList(), steps)
+        assertTrue(steps.indexOf(TweakApplier.Step.NODES) < steps.indexOf(TweakApplier.Step.ZRAM))
+    }
+
     /** Обидва вузли змінено, а процес зник, повернувши лише другий. */
     private fun interrupt(kind: suspend () -> Unit): Pair<File, File> {
         listOf(tweaks, rules, stock).forEach { it.edit(commit = true) { clear() } }

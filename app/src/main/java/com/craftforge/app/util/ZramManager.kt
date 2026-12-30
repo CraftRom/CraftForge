@@ -379,11 +379,14 @@ class ZramManager internal constructor(
 
         /**
          * Вибраний алгоритм забувати не варто. `swapoff_timeout` сюди навмисно не входить: інакше кожне завантаження
-         * знову на дві хвилини блокувало б решту твіків.
+         * знову на дві хвилини навантажувало б телефон і затримувало перемикання профілів.
          */
         internal fun isTemporary(reason: String) = reason in TEMPORARY || RootManager.isTemporary(reason) ||
             // Так swapoff каже, що вивантажувати підкачку нікуди.
             "cannot allocate memory" in reason.lowercase()
+
+        /** Відмовлено ще до того, як щось змінено: модуль стиснення міг просто не встигнути завантажитися. */
+        internal fun isUntouched(reason: String) = reason == "algorithm_not_supported" || reason == "zram_config_protected"
 
         /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
         internal fun guardScript(

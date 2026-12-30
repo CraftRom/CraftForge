@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.craftforge.app.receiver.BootReceiver
 import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.RefreshRateService
 import com.craftforge.app.service.SystemModesService
@@ -117,7 +118,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Updater.get(this).checkIfDue()
         // Службу могла зупинити система: повертаємо її, а автоматичному профілю даємо завершитися.
-        val isNeeded = TweaksService.isWanted(this) || AutoProfiles.get(this).active.value != null
+        val isNeeded = !BootReceiver.catchUp(this) && (TweaksService.isWanted(this) || AutoProfiles.get(this).active.value != null)
         if (isNeeded && !TweaksService.isRunning) TweaksService.start(this)
         BatteryHistoryService.restore(this)
         RefreshRateService.restore(this)

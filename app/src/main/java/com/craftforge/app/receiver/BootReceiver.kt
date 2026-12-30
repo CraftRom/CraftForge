@@ -26,25 +26,30 @@ class BootReceiver : BroadcastReceiver() {
             if (TweaksService.isWanted(context) && !TweaksService.start(context)) KernelOperationNotifier.showStartFailed(context)
             return
         }
-        val prefs = TweakPrefs.open(context)
-        if (!prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) return
-
-        val guard = BootGuard(prefs)
-        if (!guard.onBoot(TweaksService.bootCount(context))) {
-            Log.w(TAG, "Apply on boot disabled after repeated unstable boots")
-            KernelOperationNotifier.showBootApplyDisabled(context)
-            return
-        }
-
-        if (!TweaksService.start(context)) {
-            guard.markStable()
-            KernelOperationNotifier.showStartFailed(context)
-        }
+        if (TweakPrefs.open(context).getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) applyOnBoot(context)
     }
 
-    private companion object {
-        const val TAG = "BootReceiver"
-        val BOOT_ACTIONS = setOf(
+    companion object {
+        private const val TAG = "BootReceiver"
+
+        /** Подію про завантаження прошивка могла й не надіслати: тоді надолужуємо, щойно застосунок відкрито. */
+        fun catchUp(context: Context): Boolean =
+            BootGuard(TweakPrefs.open(context)).isMissed(TweaksService.bootCount(context)).also { if (it) applyOnBoot(context) }
+
+        private fun applyOnBoot(context: Context) {
+            val guard = BootGuard(TweakPrefs.open(context))
+            if (!guard.onBoot(TweaksService.bootCount(context))) {
+                Log.w(TAG, "Apply on boot disabled after repeated unstable boots")
+                KernelOperationNotifier.showBootApplyDisabled(context)
+                return
+            }
+            if (!TweaksService.start(context)) {
+                guard.markStable()
+                KernelOperationNotifier.showStartFailed(context)
+            }
+        }
+
+        private val BOOT_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
             "android.intent.action.QUICKBOOT_POWERON",
             "com.htc.intent.action.QUICKBOOT_POWERON"
