@@ -2,9 +2,6 @@ package com.craftforge.app.util
 
 import android.content.SharedPreferences
 
-/** Governor-и з окремими затримками: стандартний, Qualcomm 5.10+, Google Tensor і MediaTek 5.10+. */
-private val RATE_GOVERNORS = listOf("schedutil", "walt", "sched_pixel", "sugov_ext")
-
 /**
  * Єдиний опис твіків планувальника: де лежить вузол і під яким ключем збережено вибір. Екран, рушій та
  * служба беруть усе звідси.
@@ -12,12 +9,13 @@ private val RATE_GOVERNORS = listOf("schedutil", "walt", "sched_pixel", "sugov_e
  * @param nodes шляхи за пріоритетом; працює перший, у який можна записати. На ядрах Qualcomm 5.10+
  * параметри WALT переїхали з `/proc/sys/kernel` до `/proc/sys/walt`.
  * @param prefKeys перший ключ чинний, решта лишилися від старих версій застосунку.
- * @param policyNodes шляхи відносно policy: такий твік застосовується до всіх кластерів одразу.
+ * @param governorNodes файли в каталозі активного governor-а кожного кластера. Назви governor-ів не
+ * перелічуємо: ті самі затримки мають і `walt`, `sched_pixel`, `sugov_ext`, і саморобні в кастомних ядрах.
  */
 enum class CpuTweak(
     val prefKeys: List<String>,
     val nodes: List<String> = emptyList(),
-    val policyNodes: List<String> = emptyList()
+    val governorNodes: List<String> = emptyList()
 ) {
     EAS(
         prefKeys = listOf("saved_eas_enable"),
@@ -54,17 +52,17 @@ enum class CpuTweak(
     UP_RATE_LIMIT(
         prefKeys = listOf("saved_schedutil_up_rate", "saved_sched_uprate"),
         nodes = listOf("/sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us"),
-        policyNodes = RATE_GOVERNORS.map { "$it/up_rate_limit_us" }
+        governorNodes = listOf("up_rate_limit_us")
     ),
     SHARED_RATE_LIMIT(
         prefKeys = listOf("saved_schedutil_shared_rate"),
         nodes = listOf("/sys/devices/system/cpu/cpufreq/schedutil/rate_limit_us"),
-        policyNodes = listOf("schedutil/rate_limit_us")
+        governorNodes = listOf("rate_limit_us")
     ),
     DOWN_RATE_LIMIT(
         prefKeys = listOf("saved_schedutil_down_rate"),
         nodes = listOf("/sys/devices/system/cpu/cpufreq/schedutil/down_rate_limit_us"),
-        policyNodes = RATE_GOVERNORS.map { "$it/down_rate_limit_us" }
+        governorNodes = listOf("down_rate_limit_us")
     ),
     INTERACTIVE_HISPEED(
         prefKeys = listOf("saved_interactive_hispeed_khz", "saved_interactive_hispeed"),
@@ -100,13 +98,16 @@ enum class CpuTweak(
     val isThreshold: Boolean get() = this == UP_MIGRATE || this == DOWN_MIGRATE
 
     /** Існує, лише поки активний відповідний governor. */
-    val dependsOnGovernor: Boolean get() = policyNodes.isNotEmpty() || this == INTERACTIVE_HISPEED
+    val dependsOnGovernor: Boolean get() = governorNodes.isNotEmpty() || this == INTERACTIVE_HISPEED
 
     internal fun activePaths(clusters: List<CpuCluster>, root: String = ""): List<String> {
         val active = clusters.mapNotNull { cluster ->
             val governor = cluster.govPath?.let { RootManager.readNode(it, true) } ?: return@mapNotNull null
-            val candidates = if (this == INTERACTIVE_HISPEED) listOf("interactive/hispeed_freq") else policyNodes
-            val matching = candidates.filter { it.substringBefore('/') == governor }
+            val matching = if (this == INTERACTIVE_HISPEED) {
+                listOf("interactive/hispeed_freq").filter { governor == "interactive" }
+            } else {
+                governorNodes.map { "$governor/$it" }
+            }
             if (matching.isEmpty()) return@mapNotNull null
             val local = matching.map { "${cluster.policyPath}/$it" }.firstOrNull { RootManager.nodeExists(it, true) }
             local ?: matching.map { "$root/sys/devices/system/cpu/cpufreq/$it" }.firstOrNull { RootManager.nodeExists(it) }

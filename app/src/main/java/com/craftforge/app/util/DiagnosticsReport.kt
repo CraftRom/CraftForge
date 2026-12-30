@@ -242,7 +242,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
             "GPU" to listOf(
                 "/sys/class/devfreq/*/governor", "/sys/class/devfreq/*/available_*",
                 "/sys/class/devfreq/*/*_freq",
-                "$KGSL/gpu_model", "$KGSL/gpu_busy_percentage", "$KGSL/*pwrlevel*", "$KGSL/idle_timer",
+                "$KGSL/gpu_model", "$KGSL/gpu_busy_percentage", "$KGSL/*pwrlevel*", "$KGSL/*_mhz", "$KGSL/idle_timer",
                 "$KGSL/devfreq/adrenoboost", "/sys/module/adreno_idler/parameters/*",
                 "/proc/gpufreq/*", "/proc/gpufreqv2/*", "/sys/kernel/gpu/*", "/sys/kernel/ged/hal/*", "/sys/class/misc/mali0/device/*governor*",
                 "/sys/class/misc/mali0/device/*clock*", "/sys/class/misc/mali0/device/*freq*",
