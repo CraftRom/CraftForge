@@ -78,10 +78,13 @@ class RefreshRates internal constructor(
             prefs.edit(commit = true) { putString(KEY_BEFORE, toJson(existing)) }
             existing
         }
-        prefs.edit(commit = true) { putString(KEY_APPLIED, rate.toString()) }
+        // Попередню частоту теж пам'ятаємо, доки не діє нова: система може її відхилити, а процес — зникнути перед записом.
+        prefs.edit(commit = true) { putString(KEY_APPLIED, (applied() + rate).joinToString(",")) }
         exec(before.keys.joinToString("; ") { "settings put $it $rate" })
         val after = read() ?: return false
-        return before.keys.all { after[it]?.toFloatOrNull()?.roundToInt() == rate }
+        val isSet = before.keys.all { after[it]?.toFloatOrNull()?.roundToInt() == rate }
+        if (isSet) prefs.edit { putString(KEY_APPLIED, rate.toString()) }
+        return isSet
     }
 
     /** Повертає початкове. Те, що відтоді змінив користувач чи система, не чіпає. */
@@ -89,8 +92,8 @@ class RefreshRates internal constructor(
     fun restore(): Boolean {
         if (!isChanged) return true
         val now = read() ?: return false
-        val applied = prefs.getString(KEY_APPLIED, null)?.toIntOrNull()
-        val ours = saved(KEY_BEFORE).filterKeys { now[it]?.toFloatOrNull()?.roundToInt() == applied }
+        val applied = applied()
+        val ours = saved(KEY_BEFORE).filterKeys { now[it]?.toFloatOrNull()?.roundToInt() in applied }
         if (ours.isNotEmpty()) {
             val result = exec(ours.entries.joinToString("; ") { (key, old) ->
                 if (old == null) "settings delete $key" else "settings put $key ${RootManager.shellQuote(old)}"
@@ -123,6 +126,9 @@ class RefreshRates internal constructor(
             withContext(NonCancellable) { restore() }
         }
     }
+
+    /** Частоти, які могли записати ми. */
+    private fun applied(): Set<Int> = prefs.getString(KEY_APPLIED, null).orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
 
     /** null — команда не виконалася; відсутній ключ теж має значення null. */
     private fun read(): Map<Key, String?>? {
