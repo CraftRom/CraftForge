@@ -143,6 +143,12 @@ class TweaksService : Service() {
     private var applyJob: Job? = null
     private var autoJob: Job? = null
 
+    /** Підсумок останнього застосування. */
+    @Volatile
+    private var applied: TweakApplier.Summary? = null
+    @Volatile
+    private var isZramShown = false
+
     /** Запущено лише заради плитки. */
     private var isOnlyHeld = false
     @Volatile
@@ -215,7 +221,7 @@ class TweaksService : Service() {
             startAutoProfiles()
             // Після завантаження не даємо заснути: інакше вікно розтяглося б, і звичайне перезавантаження
             // здалося б збоєм через твіки.
-            if (isBoot) awake { delay(BootGuard.STABILITY_WINDOW_MS) } else delay(BootGuard.STABILITY_WINDOW_MS)
+            if (isBoot) awake { settle() } else settle()
             guard.markStable()
             keepRunning { keepTweaks() }
         }
@@ -361,20 +367,43 @@ class TweaksService : Service() {
     }
 
     private suspend fun applySystemTweaksWithProgress() {
-        val prefs = TweakPrefs.open(this)
-        val (applied, failed) = TweakApplier.applySaved(prefs, onStep = ::showStep) { stage, progress ->
-            val text = when (stage) {
-                ZramApplyStage.PREPARING -> getString(R.string.zram_progress_preparing)
-                ZramApplyStage.SWAPOFF -> getString(R.string.zram_progress_swapoff)
-                ZramApplyStage.RESETTING -> getString(R.string.zram_progress_reset)
-                ZramApplyStage.SETTING_ALGO -> getString(R.string.zram_progress_set_algo)
-                ZramApplyStage.RESTORING_SIZE -> getString(R.string.zram_progress_restore_size)
-                ZramApplyStage.REENABLING_SWAP -> getString(R.string.zram_progress_reenable_swap)
-                ZramApplyStage.VERIFYING -> getString(R.string.zram_progress_verify)
-                ZramApplyStage.DONE -> getString(R.string.zram_progress_done)
+        applied = TweakApplier.applySaved(TweakPrefs.open(this), isLast = false, onStep = ::showStep, onZram = ::showZram).also(::showSummary)
+    }
+
+    /** Чекає, доки система переживе застосування, і за цей час доробляє те, що одразу після завантаження не вдалося. */
+    private suspend fun settle() = BootGuard.awaitStable { isLast ->
+        var isChanged = false
+        safely {
+            val before = applied
+            val now = awake { TweakApplier.recheck(TweakPrefs.open(this), isLast, ::showZram) }
+            if (now != null) {
+                isChanged = now.isZramRebuilt || now.applied > (before?.applied ?: 0)
+                applied = now
+                // Напис про автоматичний профіль не затираємо; а хід перебудови ZRAM треба прибрати завжди.
+                val isSame = before != null && before.applied == now.applied && before.failed == now.failed
+                if (isZramShown || (!isSame && AutoProfiles.get(this).active.value == null)) showSummary(now)
             }
-            show { setContentText(text).setProgress(100, progress, false) }
         }
+        isChanged
+    }
+
+    private fun showZram(stage: ZramApplyStage, progress: Int) {
+        val text = when (stage) {
+            ZramApplyStage.PREPARING -> R.string.zram_progress_preparing
+            ZramApplyStage.SWAPOFF -> R.string.zram_progress_swapoff
+            ZramApplyStage.RESETTING -> R.string.zram_progress_reset
+            ZramApplyStage.SETTING_ALGO -> R.string.zram_progress_set_algo
+            ZramApplyStage.RESTORING_SIZE -> R.string.zram_progress_restore_size
+            ZramApplyStage.REENABLING_SWAP -> R.string.zram_progress_reenable_swap
+            ZramApplyStage.VERIFYING -> R.string.zram_progress_verify
+            ZramApplyStage.DONE -> R.string.zram_progress_done
+        }
+        isZramShown = true
+        show { setContentText(getString(text)).setProgress(100, progress, false) }
+    }
+
+    private fun showSummary(summary: TweakApplier.Summary) {
+        val (applied, failed) = summary
         showFinal(
             when {
                 applied + failed == 0 -> getString(R.string.service_notification_nothing_saved)
@@ -406,7 +435,10 @@ class TweaksService : Service() {
         }
     }
 
-    private fun showFinal(finalText: String) = show { setContentText(finalText).setProgress(0, 0, false) }
+    private fun showFinal(finalText: String) {
+        isZramShown = false
+        show { setContentText(finalText).setProgress(0, 0, false) }
+    }
 
     /** Пишуть кілька корутин. Після зупинки мовчимо: сповіщення лишилося б висіти без служби. */
     @Synchronized
