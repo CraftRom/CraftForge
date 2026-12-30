@@ -92,4 +92,64 @@ class TweakApplierTest {
             ZramManager.default = manager
         }
     }
+
+    @Test
+    fun `an algorithm for the next start changes nothing now`() = runBlocking {
+        val before = TweakApplier.bootCount
+        try {
+            TweakApplier.bootCount = { 0 }
+            assertFalse("the restart could not be noticed", TweakApplier.scheduleZram(prefs, "zstd"))
+            assertTrue(TweakPrefs.saved(prefs).isEmpty())
+            TweakApplier.bootCount = { 7 }
+            assertTrue(TweakApplier.scheduleZram(prefs, "zstd"))
+            assertEquals("zstd", TweakApplier.scheduledZram(prefs))
+            assertEquals(mapOf("saved_zram_comp" to "zstd"), TweakPrefs.saved(prefs))
+            assertTrue(prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false))
+            // Теперішнє завантаження вже оброблено, наступне ще ні.
+            assertFalse(BootGuard(prefs).isMissed(7))
+            assertTrue(BootGuard(prefs).isMissed(8))
+            assertEquals(TweakApplier.Summary(applied = 0, failed = 0), TweakApplier.applySaved(prefs))
+            TweakApplier.bootCount = { 8 }
+            assertEquals(null, TweakApplier.scheduledZram(prefs))
+        } finally {
+            TweakApplier.bootCount = before
+        }
+    }
+
+    @Test
+    fun `zram waits until the system has set it up`() = runBlocking {
+        val manager = ZramManager.default
+        var reads = 0
+        try {
+            ZramManager.default = ZramManager(object : ZramBackend {
+                override fun exists(path: String) = false
+                override fun read(path: String): String? { reads++; return null }
+                override fun write(path: String, value: String) = error("nothing may be written")
+                override fun exec(cmd: String, timeoutSec: Long) = error("nothing may be run")
+            })
+            TweakPrefs.replaceSaved(prefs, mapOf("saved_zram_comp" to "zstd"))
+            Mmd.isSettingUp = { true }
+            TweakApplier.applySaved(prefs, isLast = false)
+            assertEquals(0, reads)
+            TweakApplier.applySaved(prefs, isLast = true)
+            assertTrue("a silent daemon does not block it forever", reads > 0)
+            reads = 0
+            Mmd.isSettingUp = { false }
+            TweakApplier.applySaved(prefs, isLast = false)
+            assertTrue(reads > 0)
+        } finally {
+            Mmd.isSettingUp = Mmd::readIsSettingUp
+            ZramManager.default = manager
+        }
+    }
+
+    @Test
+    fun `memory daemon is awaited only when it sets zram up`() {
+        fun check(vararg props: Pair<String, String>) = Mmd.isSettingUp { props.toMap()[it].orEmpty() }
+        assertFalse(check())
+        assertFalse(check("mmd.zram.enabled" to "false"))
+        assertTrue(check("mmd.zram.enabled" to "true"))
+        assertFalse(check("mmd.zram.enabled" to "true", "mmd.enabled_aconfig" to "false"))
+        assertFalse(check("mmd.zram.enabled" to "true", "mmd.enabled_aconfig" to "true", "init.svc.mmd" to "running"))
+    }
 }

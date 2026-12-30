@@ -73,12 +73,17 @@ class DiagnosticsReport internal constructor(private val root: String) {
 
         section("Saved tweaks") {
             TweakPrefs.saved(prefs).toSortedMap().map { (key, value) -> "$key = $value" }.ifEmpty { listOf("-") }.forEach(::appendLine)
+            TweakApplier.scheduledZram(prefs)?.let { appendLine("zram after a restart: $it") }
         }
 
         section("Detected") {
             val disk = DataDisk.detect(root)
             appendLine("data disk: ${disk?.let { "${it.name}, layers ${it.layers}" } ?: if (isRooted) "-" else "needs root"}")
             appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
+        }
+
+        section("Memory daemon") {
+            Mmd.PROPS.forEach { name -> appendLine("$name = ${SystemProps.get(name).ifBlank { shellOrOwn("getprop $name") }}") }
         }
 
         section("Crashes") {
