@@ -98,6 +98,8 @@ echo "::group::Class for app_process survives R8"
 adb root
 eventually 60 is_root || fail "No root on this system image"
 APK=$(prop pm path "$RELEASE" | head -1 | sed 's/^package://')
+# Control: if a missing class went unnoticed, the check below would prove nothing.
+if adb shell "CLASSPATH=$APK app_process /system/bin $CODE.util.Missing" > /dev/null 2>&1; then fail "app_process hides a missing class"; fi
 adb shell "CLASSPATH=$APK app_process /system/bin $CODE.util.SwapReader 4096" || fail "SwapReader does not start from the release APK"
 echo "::endgroup::"
 
