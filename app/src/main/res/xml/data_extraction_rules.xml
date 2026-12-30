@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Твіки ядра прив'язані до конкретного пристрою, тому не переносяться на інший. -->
+<!-- Твіки, правила й початкові значення системи прив'язані до конкретного пристрою, тому не переносяться на інший. Повний перелік звіряє BackupRulesTest. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="TweaksPrefs.xml" />
@@ -10,12 +10,17 @@
         <exclude domain="file" path="tweak-trial" />
         <exclude domain="sharedpref" path="SystemApps.xml" />
         <exclude domain="sharedpref" path="RefreshRates.xml" />
+        <exclude domain="sharedpref" path="SystemModes.xml" />
+        <exclude domain="sharedpref" path="ScreenDensity.xml" />
+        <exclude domain="sharedpref" path="NetBlocks.xml" />
+        <exclude domain="sharedpref" path="BatteryHistory.xml" />
         <exclude domain="file" path="charge-limit" />
         <exclude domain="file" path="charge-threshold" />
         <exclude domain="sharedpref" path="CrashLog.xml" />
         <exclude domain="file" path="crashes" />
         <exclude domain="file" path="measurements.json" />
         <exclude domain="file" path="battery-history.csv" />
+        <exclude domain="file" path="service-log.txt" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="TweaksPrefs.xml" />
@@ -26,11 +31,16 @@
         <exclude domain="file" path="tweak-trial" />
         <exclude domain="sharedpref" path="SystemApps.xml" />
         <exclude domain="sharedpref" path="RefreshRates.xml" />
+        <exclude domain="sharedpref" path="SystemModes.xml" />
+        <exclude domain="sharedpref" path="ScreenDensity.xml" />
+        <exclude domain="sharedpref" path="NetBlocks.xml" />
+        <exclude domain="sharedpref" path="BatteryHistory.xml" />
         <exclude domain="file" path="charge-limit" />
         <exclude domain="file" path="charge-threshold" />
         <exclude domain="sharedpref" path="CrashLog.xml" />
         <exclude domain="file" path="crashes" />
         <exclude domain="file" path="measurements.json" />
         <exclude domain="file" path="battery-history.csv" />
+        <exclude domain="file" path="service-log.txt" />
     </device-transfer>
 </data-extraction-rules>
