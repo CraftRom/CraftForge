@@ -126,6 +126,8 @@
     <string name="zram_toast_success">ZRAM algorithm applied successfully.</string>
     <string name="zram_toast_failure">Failed to apply ZRAM algorithm.</string>
 
+    <string name="zram_toast_deferred">ZRAM is too full to change now. The algorithm is saved and will be applied after a restart.</string>
+    <string name="zram_toast_slow">The kernel did not free ZRAM in time. Turn on Apply on Boot, choose the algorithm again, and it will be applied after a restart.</string>
     <string name="zram_toast_low_memory">Not enough free RAM to move swapped pages back. Close some apps and try again.</string>
     <string name="action_failed">The action stopped because of an error. The diagnostics report has the details.</string>
     <string name="tweak_apply_failed">%1$s was rejected by the kernel: %2$s</string>

@@ -408,6 +408,8 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                 }.getOrElse(::failedResult)
                                 val text = when {
                                     result.ok -> R.string.zram_toast_success
+                                    ZramManager.isSwapTooFull(result.err) && TweakApplier.isZramDeferred(prefs) -> R.string.zram_toast_deferred
+                                    result.err == "swapoff_timeout" -> R.string.zram_toast_slow
                                     result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
                                     else -> R.string.zram_toast_failure
                                 }
