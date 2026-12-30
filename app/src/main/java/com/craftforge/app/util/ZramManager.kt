@@ -92,6 +92,8 @@ private object RootZramBackend : ZramBackend {
 class ZramManager internal constructor(
     private val backend: ZramBackend,
     private val swapOffPollMs: Long = 1_000L,
+    /** Причина для звіту: повідомлення на екрані зникає, а без неї не видно, що саме завадило. */
+    private val onRefused: (String) -> Unit = {},
     /** Отримує попередній алгоритм безпосередньо перед зміною: після неї процес може вже не дожити до запису. */
     private val onChanged: (String, String) -> Unit = { _, _ -> }
 ) {
@@ -110,7 +112,7 @@ class ZramManager internal constructor(
             rebuildLocked(algorithm, requestedBytes, expectedPath, onProgress)
         } catch (e: Exception) {
             failure(e.message ?: "zram_exception")
-        }
+        }.also { if (!it.ok) runCatching { onRefused(describe(algorithm, it.err)) } }
     }
 
     private suspend fun rebuildLocked(
@@ -157,7 +159,7 @@ class ZramManager internal constructor(
                 limit()?.takeIf { it >= 0 } ?: return@withLock failure("mem_limit_unreadable")
             } else null
             val free = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
-            if (swap.usedKb >= free - 65536L) return@withLock failure(REASON_LOW_MEMORY)
+            if (!hasRoom(swap.usedKb, sys, free)) return@withLock failure(REASON_LOW_MEMORY)
             if (bytes / 1024 <= swap.usedKb) return@withLock failure("invalid_disksize")
             val rescue = recovery(quoted, before, size, device, swap.priority, sys, streamSetting, mem, secondary)
             if (!backend.startGuard(rescue, swap.name)) return@withLock failure("guard_unavailable")
@@ -223,7 +225,7 @@ class ZramManager internal constructor(
                 val latest = active(backend.read(SWAPS_PATH))
                 if (latest?.path != swap.path || latest.priority != swap.priority) return@withLock failure("zram_device_changed")
                 val available = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
-                if (latest.usedKb >= available - 65536L) return@withLock failure(REASON_LOW_MEMORY)
+                if (!hasRoom(latest.usedKb, sys, available)) return@withLock failure(REASON_LOW_MEMORY)
                 if (bytes / 1024 <= latest.usedKb) return@withLock failure("invalid_disksize")
                 swapOffIssued = true
                 val off = backend.swapOff(swap.path, SWAPOFF_TIMEOUT_SEC)
@@ -252,6 +254,22 @@ class ZramManager internal constructor(
             }
         }
 
+    /**
+     * Сторінки повертаються в пам'ять, але стиснені копії при цьому звільняються. Зараховуємо лише половину:
+     * частина блоків спорожніє аж наприкінці.
+     */
+    private fun hasRoom(usedKb: Long, sys: String, freeKb: Long): Boolean =
+        usedKb - poolKb(sys) / 2 < freeKb - RESERVE_KB
+
+    private fun poolKb(sys: String): Long =
+        backend.read("$sys/mm_stat")?.let(NodeValues::options)?.getOrNull(2)?.toLongOrNull()?.takeIf { it > 0 }?.div(1024) ?: 0L
+
+    private fun describe(algorithm: String, reason: String): String {
+        val swap = active(backend.read(SWAPS_PATH))
+        return "$algorithm refused: $reason (swap used ${swap?.usedKb ?: "-"} kB, pool ${swap?.let { poolKb("/sys/block/${it.name}") } ?: "-"} kB, " +
+            "available ${readMemAvailableKb() ?: "-"} kB)"
+    }
+
     private fun readMemAvailableKb(): Long? = backend.read(MEMINFO_PATH).orEmpty()
         .lineSequence()
         .firstOrNull { it.startsWith("MemAvailable:") }
@@ -271,6 +289,7 @@ class ZramManager internal constructor(
         internal const val SWAPS_PATH = "/proc/swaps"
         internal const val MEMINFO_PATH = "/proc/meminfo"
 
+        private const val RESERVE_KB = 65_536L
         private const val SWAPOFF_TIMEOUT_SEC = 120L
         private const val SHORT_TIMEOUT_SEC = 20L
         private const val SWAPOFF_POLLS = 30
@@ -334,7 +353,13 @@ class ZramManager internal constructor(
         /** Спільний для всіх екземплярів: сервіс і екран не мають перебудовувати zram0 одночасно. */
         private val operationLock = Mutex()
 
-        internal fun system() = ZramManager(RootZramBackend) { path, value -> StockValues.default?.remember(path, value) }
+        /** Куди записати причину відмови; задає застосунок під час запуску. */
+        @Volatile
+        internal var onRefused: (String) -> Unit = {}
+
+        internal fun system() = ZramManager(
+            RootZramBackend, onChanged = { path, value -> StockValues.default?.remember(path, value) }, onRefused = { onRefused(it) }
+        )
 
         /** Тести підставляють модель: інакше вони читали б підкачку комп'ютера, на якому запущені. */
         @Volatile

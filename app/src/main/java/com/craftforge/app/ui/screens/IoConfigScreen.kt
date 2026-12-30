@@ -406,18 +406,17 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                                         }
                                     }
                                 }.getOrElse(::failedResult)
-                                KernelOperationNotifier.showFinished(
-                                    context, resources.getString(if (result.ok) R.string.zram_progress_done else R.string.zram_progress_failed), result.ok
-                                )
                                 val text = when {
                                     result.ok -> R.string.zram_toast_success
                                     result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
                                     else -> R.string.zram_toast_failure
                                 }
+                                val message = if (text == R.string.zram_toast_failure) {
+                                    resources.getString(text) + " " + context.kernelFailure(result.err)
+                                } else resources.getString(text)
+                                // Спливне повідомлення легко пропустити, тож причина лишається і в сповіщенні.
+                                KernelOperationNotifier.showFinished(context, if (result.ok) resources.getString(R.string.zram_progress_done) else message, result.ok)
                                 withContext(Dispatchers.Main) {
-                                    val message = if (text == R.string.zram_toast_failure) {
-                                        resources.getString(text) + " " + context.kernelFailure(result.err)
-                                    } else resources.getString(text)
                                     Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
                                 }
                             }
