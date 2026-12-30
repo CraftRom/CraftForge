@@ -38,8 +38,7 @@ class FeatureSupport internal constructor(private val root: String) {
                     else Feature(title, Support.READ_ONLY, shown(path))
             }
             if (tweak.dependsOnGovernor) return@map feature(title, tweak.activePaths(clusters, root), needsGovernor = true)
-            val perPolicy = clusters.flatMap { cluster -> tweak.policyNodes.map { "${cluster.policyPath}/$it" } }
-            feature(title, perPolicy + tweak.nodes.map { root + it }, needsGovernor = tweak.dependsOnGovernor)
+            feature(title, tweak.nodes.map { root + it })
         }
         return FeatureGroup(
             R.string.tweaks_cpu_config,

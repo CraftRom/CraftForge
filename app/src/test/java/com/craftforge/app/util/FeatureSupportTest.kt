@@ -52,9 +52,9 @@ class FeatureSupportTest {
     }
 
     @Test
-    fun `up and down delays are found for the governors of 5_x vendors`() {
+    fun `up and down delays are found for any governor of stock and custom kernels`() {
         RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
-        listOf("schedutil", "walt", "sched_pixel", "sugov_ext").forEachIndexed { id, name ->
+        listOf("schedutil", "walt", "sched_pixel", "sugov_ext", "vorpal", "blu_schedutil").forEachIndexed { id, name ->
             val policy = tmp.newFolder("policy$id")
             val gov = File(policy, "scaling_governor").apply { writeText(name) }
             val cluster = CpuCluster(id, policy.path, emptyList(), null, null, gov.path, null, null)

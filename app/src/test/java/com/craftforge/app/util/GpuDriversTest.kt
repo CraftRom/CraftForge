@@ -67,6 +67,28 @@ class GpuDriversTest {
     }
 
     @Test
+    fun `adreno without devfreq keeps its limits in kgsl`() = runBlocking {
+        val base = "sys/class/kgsl/kgsl-3d0"
+        // Пасивний пристрій devfreq лишається, але всі його файли драйвер прибирає.
+        File(root, "sys/class/devfreq/3d00000.qcom,kgsl-3d0").mkdirs()
+        node("$base/freq_table_mhz", "1200 902 390 160 ")
+        val min = node("$base/min_clock_mhz", "160")
+        val max = node("$base/max_clock_mhz", "1200")
+        node("$base/clock_mhz", "390")
+        node("$base/gpu_busy_percentage", "35 %")
+
+        val state = gpu.read()!!
+        assertEquals("Adreno (GMU)", state.device.driver)
+        assertNull(state.governor)
+        assertEquals(listOf(160L, 390L, 902L, 1200L), state.frequencies)
+        assertEquals("902 MHz", FrequencyLimits.label(state.frequencies[2], state.unitsPerMhz))
+        assertEquals(GpuLoad(390, 35), gpu.readLoad(state.device))
+        assertTrue(gpu.setFrequencies(state.device, newMin = 390, newMax = 902).all { it.ok })
+        assertEquals(listOf("390", "902"), listOf(min.readText(), max.readText()))
+        assertTrue(gpu.setFrequencies(state.device, newMax = 900).none { it.ok })
+    }
+
+    @Test
     fun `tensor`() = runBlocking {
         val base = "sys/class/misc/mali0/device"
         node("$base/governor", "quickstep")

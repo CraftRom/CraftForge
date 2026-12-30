@@ -48,13 +48,32 @@ class GpuController internal constructor(private val root: String) {
 
     private fun kgsl(): GpuDevice? {
         val base = "$root/sys/class/kgsl/kgsl-3d0"
-        if (!RootManager.nodeExists("$base/devfreq/governor")) return null
+        if (!RootManager.nodeExists("$base/devfreq/governor")) return kgslWithoutDevfreq(base)
         return devfreqDevice("Adreno", "$base/devfreq").copy(
             adrenoBoostPath = "$base/devfreq/adrenoboost",
             adrenoIdlerPath = "$root/sys/module/adreno_idler/parameters/adreno_idler_active",
             idleTimerPath = "$base/idle_timer",
             loadPath = "$base/gpu_busy_percentage",
             clockPath = "$base/gpuclk"
+        )
+    }
+
+    /**
+     * На Adreno 8xx частоту вибирає прошивка самого GPU, тож governor-а немає, а devfreq порожній.
+     * Межі лишаються у файлах kgsl у цілих МГц.
+     */
+    private fun kgslWithoutDevfreq(base: String): GpuDevice? {
+        if (!RootManager.nodeExists("$base/max_clock_mhz") || !RootManager.nodeExists("$base/freq_table_mhz")) return null
+        return GpuDevice(
+            driver = "Adreno (GMU)",
+            path = base,
+            frequenciesPaths = listOf("$base/freq_table_mhz"),
+            minPath = "$base/min_clock_mhz",
+            maxPath = "$base/max_clock_mhz",
+            unitsPerMhz = 1L,
+            idleTimerPath = "$base/idle_timer",
+            loadPath = "$base/gpu_busy_percentage",
+            clockPath = "$base/clock_mhz"
         )
     }
 
