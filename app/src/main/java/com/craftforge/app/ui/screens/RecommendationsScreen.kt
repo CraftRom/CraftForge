@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import com.craftforge.app.R
 import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
@@ -37,6 +36,7 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.service.TweaksService
 import com.craftforge.app.util.Advice
 import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.Recommendation
@@ -99,7 +99,7 @@ fun RecommendationsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () ->
                 FadeSwitch(items, key = { it?.isEmpty() }) { found -> if (found == null) LoadingCards(styles) else RecommendationCards(found, isBusy, styles, ::apply) }
                 if (savedCount > 0 && !runsOnBoot) StyledBlockCard(title = "", styles = styles) {
                     SettingsNavigationRow(stringResource(R.string.advice_boot), stringResource(R.string.auto_boot_hint_subtitle), styles, AppIcons.Reset) {
-                        prefs.edit { putBoolean(BootGuard.KEY_RUN_ON_BOOT, true) }
+                        BootGuard(prefs).setRunOnBoot(true, TweaksService.bootCount(context))
                     }
                 }
             } else {

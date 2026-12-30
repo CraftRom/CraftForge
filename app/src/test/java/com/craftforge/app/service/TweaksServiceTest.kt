@@ -1,5 +1,8 @@
 package com.craftforge.app.service
 
+import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.BootGuard
+import androidx.core.content.edit
 import android.content.Intent
 import android.provider.Settings
 import com.craftforge.app.R
@@ -82,5 +85,23 @@ class TweaksServiceTest {
         TweaksService.start(app)
         TweaksService.stop(app)
         assertFalse(startedAfterUpdate())
+    }
+
+    @Test
+    fun `opening the app catches up on a boot the firmware kept silent about`() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = TweakPrefs.open(app)
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 5)
+        fun started() = shadowOf(app).nextStartedService != null
+        assertFalse(BootReceiver.catchUp(app))
+        prefs.edit(commit = true) { putBoolean(BootGuard.KEY_RUN_ON_BOOT, true) }
+        assertTrue(BootReceiver.catchUp(app))
+        assertTrue(started())
+        assertTrue(BootGuard(prefs).isPending)
+        assertFalse(BootReceiver.catchUp(app))
+        // Коли подія дійшла, надолужувати нічого.
+        Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 6)
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertFalse(BootReceiver.catchUp(app))
     }
 }

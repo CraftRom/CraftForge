@@ -1,5 +1,8 @@
 package com.craftforge.app.util
 
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import android.content.Context
 import androidx.core.content.edit
 import org.junit.Assert.assertEquals
@@ -60,6 +63,39 @@ class BootGuardTest {
             guard.arm()
         }
         assertFalse(guard.onBoot())
+    }
+
+    @Test
+    fun `a boot nobody told about is noticed once`() {
+        assertTrue(guard.isMissed(7))
+        assertFalse("unknown boot number", guard.isMissed(0))
+        assertTrue(guard.onBoot(7))
+        assertFalse(guard.isMissed(7))
+        assertTrue(guard.isMissed(8))
+        // Щойно ввімкнений перемикач не запускає службу в цьому ж завантаженні.
+        guard.setRunOnBoot(true, 8)
+        assertFalse(guard.isMissed(8))
+        assertTrue(guard.isMissed(9))
+        guard.setRunOnBoot(false, 8)
+        assertFalse(guard.isMissed(9))
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `a late change starts the stability window again`() = runTest {
+        suspend fun durationOf(change: Int?): Long {
+            val start = currentTime
+            var calls = 0
+            BootGuard.awaitStable({ currentTime }) { isLast ->
+                assertEquals(calls == 2, isLast)
+                calls++ == change
+            }
+            assertEquals(3, calls)
+            return currentTime - start
+        }
+        assertEquals(90_000L, durationOf(null))
+        assertEquals(120_000L, durationOf(0))
+        assertEquals(180_000L, durationOf(2))
     }
 
     @Test

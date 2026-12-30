@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -179,7 +178,7 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
                     icon = AppIcons.Reset,
                     styles = styles
                 ) {
-                    TweakPrefs.open(app).edit { putBoolean(BootGuard.KEY_RUN_ON_BOOT, true) }
+                    BootGuard(TweakPrefs.open(app)).setRunOnBoot(true, TweaksService.bootCount(app))
                     runsOnBoot = true
                 }
             }

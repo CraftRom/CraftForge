@@ -14,7 +14,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
@@ -22,6 +21,7 @@ import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.theme.*
+import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.BackgroundAccess
 import com.craftforge.app.util.KernelControlEngine
@@ -157,7 +157,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
     val runInBg by TweaksService.running.collectAsStateWithLifecycle()
     val savedCount by rememberFromPrefs(prefs) { TweakPrefs.savedCount(prefs) }
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
-    var runOnBoot by remember { mutableStateOf(prefs.getBoolean("run_on_boot", false)) }
+    var runOnBoot by remember { mutableStateOf(prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) }
 
     var isTrialEnabled by remember { mutableStateOf(TweakTrial.default?.isEnabled != false) }
 
@@ -261,7 +261,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                         title = stringResource(R.string.tweaks_apply_boot), subtitle = stringResource(R.string.tweaks_apply_boot_subtitle), checked = runOnBoot, styles = styles,
                         onCheckedChange = {
                             runOnBoot = it
-                            prefs.edit { putBoolean("run_on_boot", it) }
+                            BootGuard(prefs).setRunOnBoot(it, TweaksService.bootCount(context))
                         }
                     )
                     if (runInBg || runOnBoot) BackgroundLimitRow(isRooted, styles)
