@@ -61,7 +61,7 @@ object CpuTopology {
     private fun listPolicyIds(): List<Int>? {
         val command = "for d in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"${'$'}d\" ] && basename \"${'$'}d\"; done"
         // Каталог зазвичай відкритий усім; root потрібен лише там, де прошивка його сховала.
-        val open = File("/sys/devices/system/cpu/cpufreq").list().orEmpty().filter { it.startsWith("policy") }
+        val open = File("/sys/devices/system/cpu/cpufreq").takeIf { RootManager.readsDirectly }?.list().orEmpty().filter { it.startsWith("policy") }
         val names = open.ifEmpty { RootManager.execRoot(command).let { if (it.ok) it.out.lines() else return null } }
         return names.asSequence()
             .map { it.trim() }

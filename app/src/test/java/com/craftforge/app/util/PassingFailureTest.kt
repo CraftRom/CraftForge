@@ -52,13 +52,13 @@ class PassingFailureTest {
     /** Рушій шляхів не налаштовує, тож підміняємо їх в оболонці: замість ядра комп'ютера вона бачить теку тесту. */
     private fun useRoot(prelude: String = "") {
         val shell = File(createFakeSu(tmp.root, prelude))
-        val rewrite = "sed -u -E 's#(/sys/devices/system/cpu/cpufreq|/proc/sys/kernel/sched_)#${tmp.root.path}\\1#g'"
+        val rewrite = "sed -u -E 's#(/sys/devices/system/cpu|/proc/sys/kernel/sched_)#${tmp.root.path}\\1#g'"
         val su = File(tmp.root, "su").apply {
             writeText("#!/bin/bash\nif [ \"\$1\" = -c ]; then exec ${shell.path} -c \"\$(printf %s \"\$2\" | $rewrite)\"; fi\n$rewrite | ${shell.path}\n")
             setExecutable(true)
         }
         KernelControlEngine.resetForTests()
-        RootManager.resetForTests(listOf(su.path))
+        RootManager.resetForTests(listOf(su.path), readsDirectly = false)
     }
 
     private fun rejectedCpu(): List<String> {
@@ -103,9 +103,9 @@ class PassingFailureTest {
     @Test
     fun `clusters guessed without root are not kept`() {
         val su = File(tmp.root, "su").path
-        RootManager.resetForTests(emptyList())
+        RootManager.resetForTests(emptyList(), readsDirectly = false)
         runBlocking { CpuTopology.detectCpuClusters() }
-        RootManager.resetForTests(listOf(su))
+        RootManager.resetForTests(listOf(su), readsDirectly = false)
         // За цими номерами збережено вибір користувача.
         runBlocking { assertEquals(listOf(0, 4), CpuTopology.detectCpuClusters().map { it.id }) }
     }

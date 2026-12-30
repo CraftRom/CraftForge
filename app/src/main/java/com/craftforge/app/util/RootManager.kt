@@ -112,7 +112,13 @@ object RootManager {
     @Volatile
     internal var suCandidates: List<String> = defaultSuCandidates
 
-    internal fun resetForTests(candidates: List<String>) {
+    /** У тестах вимикається, щоб замість підставлених вузлів не прочитати вузли комп'ютера, на якому вони запущені. */
+    @Volatile
+    internal var readsDirectly = true
+        private set
+
+    internal fun resetForTests(candidates: List<String>, readsDirectly: Boolean = true) {
+        this.readsDirectly = readsDirectly
         synchronized(shellLock) {
             shell?.close()
             shell = null
@@ -314,7 +320,7 @@ object RootManager {
             existsCache[path]?.let { return it }
         }
 
-        val direct = runCatching { File(path).exists() }.getOrDefault(false)
+        val direct = readsDirectly && runCatching { File(path).exists() }.getOrDefault(false)
         if (direct) {
             cachePut(existsCache, path, true)
             return true
@@ -373,7 +379,7 @@ object RootManager {
         }
         val value = runCatching {
             val file = File(path)
-            if (file.canRead()) file.readText().trim().ifEmpty { null } else null
+            if (readsDirectly && file.canRead()) file.readText().trim().ifEmpty { null } else null
         }.getOrNull() ?: execRoot("cat ${shQuote(path)}").let { r -> if (r.ok) r.out.ifEmpty { null } else null }
 
         cachePut(readCache, path, CachedRead(value, System.nanoTime()))
