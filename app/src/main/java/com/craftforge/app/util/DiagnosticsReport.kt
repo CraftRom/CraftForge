@@ -236,7 +236,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
             ),
             "Scheduler" to listOf(
                 "/proc/sys/kernel/sched_*", "/proc/sys/walt/*",
-                "/sys/module/msm_performance/parameters/*", "/sys/module/cpu_boost/parameters/*",
+                "/sys/module/msm_performance/parameters/*", "/sys/module/cpu_boost/parameters/*", "$CPU/cpu_boost/*",
                 "/sys/module/cpu_input_boost/parameters/*", "/sys/module/msm_thermal/parameters/*"
             ),
             "GPU" to listOf(
@@ -252,7 +252,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 when {
                     it.path.startsWith("queue/") -> listOf("/sys/block/sd*/${it.path}", "/sys/block/mmcblk*/${it.path}")
                     it.path.startsWith("zram/") -> listOf("/sys/block/zram*/${it.leaf}")
-                    else -> listOf(it.path)
+                    else -> it.allPaths
                 }
             } + listOf("$CPU/cpufreq/schedutil/*rate_limit_us", "/sys/block/zram*/max_comp_streams",
                 "/sys/kernel/debug/zsmalloc/zram*/classes", "/sys/block/zram*/bd_stat",

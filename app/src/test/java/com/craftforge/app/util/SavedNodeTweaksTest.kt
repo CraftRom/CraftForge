@@ -59,6 +59,21 @@ class SavedNodeTweaksTest {
     }
 
     @Test
+    fun `touch boost duration is found on kernels of any version`() {
+        prefs.edit { putString("saved_probe_input_boost_ms", "80") }
+        listOf("sys/module/cpu_boost/parameters/input_boost_ms", "sys/devices/system/cpu/cpu_boost/input_boost_ms").forEach { path ->
+            val node = node(path, "40")
+            RootManager.clearNodeCaches()
+            assertTrue(path, apply().single().ok)
+            assertEquals(path, "80", node.readText())
+            node.delete()
+        }
+        node("sys/devices/system/cpu/cpu_boost/input_boost_ms", "40")
+        prefs.edit { putString("saved_probe_input_boost_ms", "9999") }
+        assertTrue(!apply().single().ok)
+    }
+
+    @Test
     fun `values reach the disk behind data and every node`() {
         encryptedDataOnSdc()
         val sda = node("sys/block/sda/queue/read_ahead_kb", "128")

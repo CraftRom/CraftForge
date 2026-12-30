@@ -1526,6 +1526,8 @@
     <string name="probe_stune_fg_help">Те саме для задач, які ви помічаєте опосередковано, як-от музика.</string>
     <string name="probe_stune_idle">Вільні ядра для видимого застосунку</string>
     <string name="probe_stune_idle_help">1 — спершу шукати вільне ядро: швидший відгук, трохи більша витрата. 0 — збирати задачі разом.</string>
+    <string name="probe_input_boost">Тривалість прискорення від дотику</string>
+    <string name="probe_input_boost_help">Скільки мілісекунд процесор тримає вищу частоту після дотику. 0 вимикає прискорення й економить батарею.</string>
     <string name="probe_dex_min">Нижня межа CPU для компілятора</string>
     <string name="probe_dex_min_help">Мінімальне завантаження CPU у відсотках для dex2oat. Вищі значення можуть посилити нагрів під час встановлення.</string>
     <string name="probe_swap_recovery_failed">Не вдалося підтвердити роботу swap. Збережіть дані та перезавантажте пристрій.</string>
