@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.util.LruCache
 import android.widget.Toast
 import androidx.annotation.StringRes
@@ -72,6 +73,7 @@ import com.craftforge.app.util.ForegroundApp
 import com.craftforge.app.util.HeatLatch
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
+import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,8 +88,17 @@ internal val AutoTrigger.label: Int
         AutoTrigger.SCREEN_OFF -> R.string.auto_screen
         AutoTrigger.APP -> R.string.auto_app
         AutoTrigger.LOW_BATTERY -> R.string.auto_low
+        AutoTrigger.TIME -> R.string.auto_time
         AutoTrigger.CHARGING -> R.string.auto_charging
+        AutoTrigger.COMPARISON -> R.string.compare_title
     }
+
+/** Щопівгодини, як їх показує годинник телефона. */
+private fun times(context: Context, vararg known: Int): Map<String, Int> {
+    val format = DateFormat.getTimeFormat(context)
+    return ((0 until 24 * 60 step 30) + known.toList()).distinct().sorted()
+        .associateBy { format.format(Calendar.getInstance().apply { set(2024, Calendar.JANUARY, 1, it / 60, it % 60, 0) }.time) }
+}
 
 /** Назва профілю за посиланням із [TweakProfiles]. */
 internal fun Context.profileTitle(ref: String): String = when (ref) {
@@ -226,6 +237,25 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
                     isRooted = true,
                     styles = styles
                 ) { change(rules.copy(hotLevel = it.removeSuffix("°C").toInt())) }
+            }
+            val times = remember(rules.timeFrom, rules.timeTo) { times(context, rules.timeFrom, rules.timeTo) }
+            fun text(minute: Int) = times.entries.first { it.value == minute }.key
+            SettingsDivider(styles)
+            ProfileChoice(
+                stringResource(R.string.auto_time),
+                if (rules.timeFrom == rules.timeTo) stringResource(R.string.auto_time_always)
+                else stringResource(R.string.auto_time_subtitle, text(rules.timeFrom), text(rules.timeTo)),
+                rules.time, profiles, styles
+            ) { change(rules.copy(time = it)) }
+            if (rules.time != null) {
+                SettingsDivider(styles)
+                SettingsDropdownRow(stringResource(R.string.auto_time_from), "", text(rules.timeFrom), times.keys.toList(), isRooted = true, styles = styles) {
+                    change(rules.copy(timeFrom = times.getValue(it)))
+                }
+                SettingsDivider(styles)
+                SettingsDropdownRow(stringResource(R.string.auto_time_to), "", text(rules.timeTo), times.keys.toList(), isRooted = true, styles = styles) {
+                    change(rules.copy(timeTo = times.getValue(it)))
+                }
             }
         }
 

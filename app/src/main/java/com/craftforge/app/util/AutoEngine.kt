@@ -36,7 +36,8 @@ class AutoEngine(
             // Разом із вмістом профілю: змінений під час дії профіль треба застосувати знову.
             rules.choose(state, isHot) { profiles.resolve(it) != null }.let { it to it?.let { choice -> profiles.resolve(choice.profile) } }
         }
-        combine(choices.distinctUntilChanged(), isTrialPending.distinctUntilChanged()) { (choice, _), busy -> choice to busy }
+        val isBusy = combine(isTrialPending, auto.isComparing) { trial, comparing -> trial || comparing }
+        combine(choices.distinctUntilChanged(), isBusy.distinctUntilChanged()) { (choice, _), busy -> choice to busy }
             .collectLatest { (choice, busy) ->
                 auto.wanted = choice
                 if (busy) return@collectLatest
@@ -113,6 +114,8 @@ internal suspend fun AutoProfiles.release(prefs: SharedPreferences, isTrialPendi
     TweakQueue.run { }
     while (active.value != null) {
         isTrialPending.first { !it }
+        // Порівняння поверне вибір користувача саме.
+        isComparing.first { !it }
         if (isWatched() || TweakApplier.switchAuto(prefs, this, choice = null, tweaks = emptyMap()) != null) return
         // Журнал випробування закривається трохи пізніше за саме повідомлення, і тоді перемкнути ще не можна.
         delay(RELEASE_RETRY_MS)

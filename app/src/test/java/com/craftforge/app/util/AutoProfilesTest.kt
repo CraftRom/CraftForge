@@ -136,6 +136,79 @@ class AutoProfilesTest {
     }
 
     @Test
+    fun `time of day crosses midnight and yields only to more specific conditions`() {
+        val rules = AutoRules(true, lowBattery = "low", charging = "power", time = "night")
+        fun at(hour: Int, minute: Int = 0, rules_: AutoRules = rules) = rules_.choose(idle.copy(isCharging = true, minute = hour * 60 + minute))?.profile
+        assertEquals(listOf("power", "night", "night", "night", "power"), listOf(at(22, 59), at(23), at(0), at(6, 59), at(7)))
+        val day = rules.copy(timeFrom = 9 * 60, timeTo = 18 * 60)
+        assertEquals(listOf("power", "night", "power"), listOf(at(8, 59, day), at(9, 0, day), at(18, 0, day)))
+        assertEquals("night", at(12, 0, rules.copy(timeFrom = 0, timeTo = 0)))
+        assertEquals("low", rules.choose(idle.copy(batteryPercent = 5, minute = 0))?.profile)
+        assertNull(rules.choose(idle))
+    }
+
+    @Test
+    fun `clock is read only when a rule needs it`() = runBlocking {
+        fun state() = runBlocking { withTimeout(10_000) { DeviceStateWatcher(app, auto.rules).states().first() } }
+        auto.setRules(AutoRules(true, charging = game))
+        assertNull(state().minute)
+        auto.setRules(AutoRules(true, time = night))
+        assertTrue(state().minute in 0 until 24 * 60)
+    }
+
+    private fun comparison(measure: suspend () -> Unit = {}): Pair<ProfileComparison, List<String?>> {
+        val seen = mutableListOf<String?>()
+        return ProfileComparison(tweaks, auto, profiles, {
+            seen += saved()["saved_test_a"]
+            measure()
+            Measurement(seen.size * 1_000L, auto.active.value?.choice?.profile.orEmpty(), 0, null, false, mapOf(Metric.CPU_ALL to Reading(100.0 + seen.size, 0.0)))
+        }, settleMs = 1) to seen
+    }
+
+    @Test
+    fun `comparison measures both profiles in a mirrored order and brings the own tweaks back`() = runBlocking {
+        val (comparison, seen) = comparison { assertEquals("lz4", saved()["saved_zram_comp"]) }
+        val result = comparison.run(game, night)!!
+        assertEquals(listOf("9", "1", "1", "9"), seen)
+        // 101 і 104 проти 102 і 103: рівномірне нагрівання переваги не дає.
+        assertEquals(listOf(102.5, 102.5), listOf(result.first, result.second).map { it.readings.getValue(Metric.CPU_ALL).value })
+        assertEquals(listOf(game, night), listOf(result.first.profile, result.second.profile))
+        assertEquals(own, saved())
+        assertNull(auto.active.value)
+        assertFalse(auto.isComparing.value)
+        assertEquals("own tweaks are a profile too", listOf("5", "1", "1", "5"), comparison().let { (own, seen) -> own.run(TweakProfiles.CUSTOM, night); seen })
+    }
+
+    @Test
+    fun `stopped comparison brings the own tweaks back`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val job = scope.launch { comparison { started.complete(Unit); delay(60_000) }.first.run(night, game) }
+        withTimeout(20_000) { started.await() }
+        assertEquals("1", saved()["saved_test_b"])
+        job.cancelAndJoin()
+        assertEquals(own, saved())
+        assertFalse(auto.isComparing.value)
+    }
+
+    @Test
+    fun `conditions wait for the comparison and the own choice made meanwhile stays`() = runBlocking {
+        auto.setRules(AutoRules(true, charging = game))
+        startEngine()
+        val chosen = mapOf("saved_test_a" to "3")
+        val (comparison, seen) = comparison {
+            states.value = idle.copy(isCharging = true)
+            delay(300)
+            assertEquals(AutoTrigger.COMPARISON, auto.active.value?.choice?.trigger)
+        }
+        assertNotNull(comparison.run(night, TweakProfiles.STOCK))
+        assertEquals(4, seen.size)
+        await("condition not applied") { auto.active.value?.choice == AutoChoice(AutoTrigger.CHARGING, game) }
+
+        assertNull(comparison { TweakApplier.switchTo(tweaks, chosen, auto) }.first.run(night, game))
+        assertEquals(chosen, saved())
+    }
+
+    @Test
     fun `hot profile ends only after cooling down`() {
         auto.setRules(AutoRules(true, hot = night))
         startEngine()
@@ -150,7 +223,7 @@ class AutoProfilesTest {
 
     @Test
     fun `rules survive a restart`() {
-        val rules = AutoRules(true, screenOff = night, lowLevel = 30, apps = mapOf("x.game" to game), hot = night, hotLevel = 45)
+        val rules = AutoRules(true, screenOff = night, lowLevel = 30, apps = mapOf("x.game" to game), hot = night, hotLevel = 45, time = night, timeFrom = 30, timeTo = 90)
         auto.setRules(rules)
         assertEquals(rules, AutoProfiles(file("auto")) { boot }.rules.value)
     }

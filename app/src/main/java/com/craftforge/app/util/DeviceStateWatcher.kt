@@ -11,6 +11,7 @@ import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.Process
 import androidx.core.content.ContextCompat
+import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
@@ -48,9 +50,27 @@ class DeviceStateWatcher(
             // Порожній потік лишає останнє значення: після вмикання екрана профіль не блимає.
             .flatMapLatest { if (it) ForegroundApp.watch(context) else emptyFlow() }
             .onStart { emit(null) }
-        combine(power, app.distinctUntilChanged()) { state, name -> state.copy(app = name) }
+        val minutes = rules.map { it.enabled && it.time != null }.distinctUntilChanged()
+            .flatMapLatest { if (it) minutes() else flowOf(null) }
+        combine(power, app.distinctUntilChanged(), minutes) { state, name, minute -> state.copy(app = name, minute = minute) }
             .distinctUntilChanged().collect { send(it) }
     }
+
+    /** Телефон, що спить, це не будить: пропущену хвилину система надішле, щойно він прокинеться. */
+    private fun minutes(): Flow<Int> = callbackFlow {
+        fun send() { trySend(Calendar.getInstance().run { get(Calendar.HOUR_OF_DAY) * 60 + get(Calendar.MINUTE) }) }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = send()
+        }
+        val filter = IntentFilter(Intent.ACTION_TIME_TICK).apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        send()
+        awaitClose { context.unregisterReceiver(receiver) }
+    }.conflate()
 
     /** @param withTemperature вона змінюється часто, а історія батареї записує кожну зміну стану. */
     fun powerStates(withTemperature: Boolean = false): Flow<DeviceState> = callbackFlow {

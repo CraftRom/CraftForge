@@ -94,7 +94,10 @@ class SettingsBackup internal constructor(
                     lowLevel = rules.lowLevel.coerceIn(5, 50),
                     apps = rules.apps.mapNotNull { (app, profile) -> ref(profile)?.takeIf { PACKAGE.matches(app) }?.let { app to it } }.toMap(),
                     hot = ref(rules.hot),
-                    hotLevel = rules.hotLevel.coerceIn(35, 60)
+                    hotLevel = rules.hotLevel.coerceIn(35, 60),
+                    time = ref(rules.time),
+                    timeFrom = rules.timeFrom,
+                    timeTo = rules.timeTo
                 )
             )
         }
