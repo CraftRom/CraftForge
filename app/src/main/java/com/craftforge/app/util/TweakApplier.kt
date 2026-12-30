@@ -134,7 +134,7 @@ object TweakApplier {
             ?.forEach { count(it.ok) } ?: count(false)
 
         // Без root не прочитати й переліків, з якими звіряємо вибір, тож тоді такі відмови нічого не означають.
-        if (rejected.isNotEmpty() && RootManager.hasRoot()) prefs.edit { rejected.forEach { remove(it) } }
+        if (rejected.isNotEmpty() && RootManager.hasRoot()) TweakPrefs.refuse(prefs, rejected)
         onStep(Step.DONE)
         return Summary(applied, failed)
     }

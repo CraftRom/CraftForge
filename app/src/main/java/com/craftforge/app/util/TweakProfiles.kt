@@ -52,7 +52,7 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, i
     /** Посилання на профіль, що діє зараз, зокрема автоматичний. */
     fun activeRef(tweaks: SharedPreferences, auto: AutoProfiles): String {
         auto.active.value?.let { return it.choice.profile }
-        val saved = TweakPrefs.saved(tweaks)
+        val saved = TweakPrefs.chosen(tweaks)
         return when {
             saved.isEmpty() -> STOCK
             economy() == saved -> ECONOMY
@@ -137,6 +137,17 @@ class TweakProfiles internal constructor(private val prefs: SharedPreferences, i
 
         /** Частоти й кластери в кожного пристрою свої. */
         private val DEVICE_SPECIFIC = Regex("cluster_.+|core_.+|saved_gpu_.+|saved_adreno.+|saved_cpuset_.+|saved_(min|max)_freq|saved_probe_.*|saved_interactive_hispeed.*")
+
+        /**
+         * Наступний профіль по колу. Однакові набори рахуємо за один, інакше до тих, що після них, черга не дійшла б.
+         *
+         * @return null, якщо [current] не збігається з жодним.
+         */
+        fun next(all: List<TweakProfile>, current: Map<String, String>): TweakProfile? {
+            val different = all.distinctBy { it.tweaks }
+            val active = different.indexOfFirst { it.tweaks == current }
+            return if (active < 0) null else different[(active + 1) % different.size]
+        }
 
         fun refOf(name: String): String = NAME_PREFIX + name
 

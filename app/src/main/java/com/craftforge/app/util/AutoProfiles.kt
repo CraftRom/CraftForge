@@ -88,7 +88,7 @@ class AutoProfiles internal constructor(private val store: SharedPreferences, pr
     /** Власні твіки користувача, зокрема змінені вже під час дії автоматичного профілю. */
     fun base(prefs: SharedPreferences): Map<String, String> {
         val saved = TweakPrefs.saved(prefs)
-        val now = _active.value ?: return saved
+        val now = _active.value ?: return TweakPrefs.chosen(prefs)
         return now.base + saved.filter { (key, value) -> now.tweaks[key] != value }
     }
 
