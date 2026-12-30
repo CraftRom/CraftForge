@@ -31,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.TimeZone
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "uk")
@@ -129,6 +130,39 @@ class DeviceDetailViewModelTest {
         val details = launch(Dispatchers.IO) { viewModel.observe() }
         withTimeout(30_000) { while (viewModel.connectivityData.value.isEmpty()) delay(50) }
         details.cancelAndJoin()
+    }
+
+    @Test
+    fun `density changed while the app runs is shown`() = runBlocking {
+        val viewModel = DeviceDetailViewModel(RuntimeEnvironment.getApplication()).apply { refreshIntervalMs = 50 }
+        fun density() = viewModel.displayCameraData.value.flatMap { it.items }.firstOrNull { it.value.endsWith(" DPI") }?.value
+        val observer = launch(Dispatchers.IO) { viewModel.observe() }
+        withTimeout(30_000) { while (density() == null) delay(10) }
+        val sensors = viewModel.overviewData.value
+        RuntimeEnvironment.setQualifiers("+xxhdpi")
+        withTimeoutOrNull(10_000) { while (density() != "480 DPI") delay(10) }
+        assertEquals("480 DPI", density())
+        assertTrue("the slow part is not collected again", sensors === viewModel.overviewData.value)
+        observer.cancelAndJoin()
+    }
+
+    @Test
+    fun `new time zone is shown without a restart`() = runBlocking {
+        val before = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Kyiv"))
+            val viewModel = DeviceDetailViewModel(RuntimeEnvironment.getApplication()).apply { refreshIntervalMs = 50 }
+            fun zone() = viewModel.systemData.value.flatMap { it.items }.firstOrNull { it.label == "Часовий пояс" }?.value.orEmpty()
+            val observer = launch(Dispatchers.IO) { viewModel.observe() }
+            withTimeout(30_000) { while (zone().isEmpty()) delay(10) }
+            val first = zone()
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
+            withTimeoutOrNull(10_000) { while (zone() == first) delay(10) }
+            assertTrue(zone(), "Tokyo" in zone())
+            observer.cancelAndJoin()
+        } finally {
+            TimeZone.setDefault(before)
+        }
     }
 
     /** Попередні значення застарівають: далі кожне читання видно за зверненням до системи. */

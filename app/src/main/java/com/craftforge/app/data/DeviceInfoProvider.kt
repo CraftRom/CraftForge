@@ -56,9 +56,9 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
     }
 
     @Volatile
-    private var cachedDisplayRefreshRate: Int? = null
+    private var cachedDisplayMode: DisplayMode? = null
     @Volatile
-    private var cachedDisplayRefreshRateAtMs: Long = 0L
+    private var cachedDisplayModeAtMs: Long = 0L
 
     fun getStaticDeviceInfo(storage: Pair<Long, Long> = getStorageBytes()): StaticDeviceInfo {
         val memory = memoryInfo()
@@ -113,8 +113,6 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             simSupported = isSimSupported(),
             activeModemCount = runCatching { telephonyManager.activeModemCount }.getOrNull(),
             isEsimSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC),
-            displayResolution = getDisplayResolution(),
-            displayDensityDpi = getDisplayDensityDpi(),
             isHdrSupported = displayInfo.first,
             isWideColorGamutSupported = displayInfo.second,
             displayMultitouch = getMultitouchDetails(),
@@ -176,7 +174,6 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             mediaClass = Build.VERSION.MEDIA_PERFORMANCE_CLASS.takeIf { it > 0 },
             instructions = cpu.instructions(),
             glInfo = driver,
-            swapMiB = runCatching { File("/proc/meminfo").useLines { HardwareFacts.swapMiB(it) } }.getOrNull(),
             ramType = listOf("ro.boot.ddr_type", "ro.vendor.ddr.type", "ro.boot.ddr").firstNotNullOfOrNull {
                 Regex("LPDDR[3-6]X?").find(prop(it).uppercase())?.value
             },
@@ -233,6 +230,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             gpuLoad = gpuDevice?.let(GpuController.default::readLoad) ?: publicClock.mhz()?.let { GpuLoad(it, null) }
             isGpuRead = true
         }
+        val displayMode = if (LivePart.DISPLAY in parts) displayMode() else displayMode(ANY_AGE)
         val elapsed = SystemClock.elapsedRealtime()
         val awake = SystemClock.uptimeMillis()
 
@@ -261,7 +259,10 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             networkType = connectivity.networkType,
             ipv4Address = connectivity.ipv4Address,
             ipv6Address = connectivity.ipv6Address,
-            displayRefreshRate = if (LivePart.DISPLAY in parts) getDisplayRefreshRateCached() else getDisplayRefreshRateCached(ANY_AGE),
+            displayRefreshRate = displayMode.refreshRate,
+            displayResolution = displayMode.resolution,
+            displayDensityDpi = getDisplayDensityDpi(),
+            swapMiB = if (LivePart.MEMORY in parts) readSwapMiB() else null,
             wifiLinkSpeedMbps = connectivity.wifiLinkSpeedMbps,
             wifiStandard = connectivity.wifiStandard,
             wifiFrequency = connectivity.wifiFrequency,
@@ -305,12 +306,16 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
 
     fun isLowRamDeviceFast(): Boolean = activityManager.isLowRamDevice
 
-    private fun getDisplayRefreshRateCached(maxAgeMs: Long = 3_000L): Int {
+    private class DisplayMode(val refreshRate: Int, val resolution: String)
+
+    /** Частота й роздільність — з одного звернення до системи. */
+    private fun displayMode(maxAgeMs: Long = 3_000L): DisplayMode {
         val now = SystemClock.elapsedRealtime()
-        cachedDisplayRefreshRate?.let { if (now - cachedDisplayRefreshRateAtMs <= maxAgeMs) return it }
-        return getDisplayRefreshRate().also {
-            cachedDisplayRefreshRate = it
-            cachedDisplayRefreshRateAtMs = now
+        cachedDisplayMode?.let { if (now - cachedDisplayModeAtMs <= maxAgeMs) return it }
+        val display = defaultDisplay()
+        return DisplayMode(getDisplayRefreshRate(display), getDisplayResolution(display)).also {
+            cachedDisplayMode = it
+            cachedDisplayModeAtMs = now
         }
     }
 
@@ -357,8 +362,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
         return isHdr to isWcg
     }
 
-    private fun getDisplayRefreshRate(): Int {
-        val display = defaultDisplay() ?: return 0
+    private fun getDisplayRefreshRate(display: Display?): Int {
+        if (display == null) return 0
         val refreshRate = runCatching { display.mode.refreshRate }
             .getOrNull()
             ?.takeIf { it > 0f }
@@ -424,8 +429,7 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             ?.let { "${it shr 22}.${(it shr 12) and 0x3FF}" }
     }.getOrNull()
 
-    private fun getDisplayResolution(): String {
-        val display = defaultDisplay()
+    private fun getDisplayResolution(display: Display?): String {
         val physical = runCatching {
             display?.mode?.let { mode ->
                 val width = mode.physicalWidth
@@ -441,6 +445,8 @@ class DeviceInfoProvider(context: Context, networkMonitor: NetworkMonitor? = nul
             "${bounds.width()}x${bounds.height()}"
         }.getOrDefault(unknown)
     }
+
+    private fun readSwapMiB(): Long? = runCatching { File("/proc/meminfo").useLines { HardwareFacts.swapMiB(it) } }.getOrNull()
 
     private fun getDisplayDensityDpi(): Int = appContext.resources.displayMetrics.densityDpi
 
