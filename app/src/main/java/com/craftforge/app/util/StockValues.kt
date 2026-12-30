@@ -53,21 +53,34 @@ class StockValues internal constructor(
     /**
      * Повертає змінені вузли до початкових значень.
      *
-     * @param skipZram не перебудовувати ZRAM, бо новий профіль однаково задасть свій алгоритм.
+     * @param skipZram не перебудовувати ZRAM, бо новий профіль однаково задасть своє.
      */
     suspend fun restore(skipZram: Boolean = false): Restored {
         val all = snapshot()
-        val (compression, nodes) = all.partition { (path, _) -> path.startsWith("/sys/block/zram") && path.endsWith("/comp_algorithm") }
+        val (memory, nodes) = all.partition { (path, _) -> ZRAM_NODE.matches(path) }
         val pending = restoreNodes(nodes.asReversed())
 
-        val zramFailed = if (skipZram) emptyList() else compression.filterNot { (path, value) -> zram.rebuild(value, expectedPath = path).ok }
-        val left = (pending + zramFailed + if (skipZram) compression else emptyList()).map { it.first }.toSet()
+        // Алгоритм і розмір одного пристрою — однією перебудовою.
+        val zramFailed = if (skipZram) emptyList() else memory.groupBy { it.first.substringBeforeLast('/') }.filterNot { (sys, values) ->
+            val stock = choice(values)
+            zram.rebuild(stock.algorithm, stock.sizeBytes, expectedPath = "$sys/comp_algorithm").ok
+        }.values.flatten()
+        val left = (pending + zramFailed + if (skipZram) memory else emptyList()).map { it.first }.toSet()
         val done = all.map { it.first }.filterNot(left::contains)
         forget(done)
         return Restored(done.size, pending.size + zramFailed.size)
     }
 
+    /** Початкові налаштування ZRAM; null там, де нічого не змінювали. */
+    fun zram(): ZramChoice = choice(snapshot().filter { (path, _) -> ZRAM_NODE.matches(path) })
+
+    private fun choice(values: List<Pair<String, String>>) = ZramChoice(
+        values.firstOrNull { it.first.endsWith("/comp_algorithm") }?.second,
+        values.firstOrNull { it.first.endsWith("/disksize") }?.second?.toLongOrNull()
+    )
+
     companion object {
+        private val ZRAM_NODE = Regex("/sys/block/zram\\d+/(comp_algorithm|disksize)")
         private const val KEY_BOOT = "boot_id"
         private const val KEY_NODES = "nodes"
 

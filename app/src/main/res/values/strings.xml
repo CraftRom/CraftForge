@@ -52,6 +52,9 @@
     <string name="io_zram_title">ZRAM Algorithm</string>
     <string name="io_zram_subtitle">Apply a compression algorithm using a safe reset / restore flow.</string>
     <string name="io_zram_level_note">If the manufacturer set its own compression level, it returns to the default until reboot.</string>
+    <string name="io_zram_size_title">ZRAM Size</string>
+    <string name="io_zram_size_subtitle">How much data fits into compressed memory. More keeps more apps open, but compressed data takes RAM too. Usually 50–100% of RAM.</string>
+    <string name="io_zram_size_format">%1$s GB</string>
     <string name="io_zram_swappiness_title">Swappiness</string>
     <string name="io_zram_swappiness_subtitle">How aggressively memory pages are pushed into ZRAM.</string>
     <string name="io_page_cluster_title">Page Cluster</string>
@@ -123,17 +126,18 @@
     <string name="zram_progress_verify">Verifying current state…</string>
     <string name="zram_progress_done">ZRAM update completed.</string>
     <string name="zram_row_progress_format" translatable="false">%1$d%% • %2$s</string>
-    <string name="zram_toast_success">ZRAM algorithm applied successfully.</string>
-    <string name="zram_toast_failure">Failed to apply ZRAM algorithm.</string>
+    <string name="zram_toast_success">ZRAM settings applied.</string>
+    <string name="zram_toast_failure">Failed to change ZRAM.</string>
 
-    <string name="zram_toast_deferred">ZRAM is too full to change now. The algorithm is saved and will be applied after a restart.</string>
-    <string name="zram_toast_slow">The kernel did not free ZRAM in time. Choose the algorithm again and tap “After a restart”.</string>
+    <string name="zram_toast_deferred">ZRAM is too full to change now. Your choice is saved and will be applied after a restart.</string>
+    <string name="zram_toast_slow">The kernel did not free ZRAM in time. Choose the value again and tap “After a restart”.</string>
     <string name="zram_scheduled">%1$s will be applied after a restart.</string>
     <string name="zram_time_title">When to switch to %1$s?</string>
     <string name="zram_time_text">After a restart ZRAM is almost empty, so the change is quick and reliable. Changing it now can take several minutes and may fail if ZRAM is full.</string>
     <string name="zram_time_boot">“Apply on Boot” will be turned on: all saved tweaks will be applied at startup.</string>
     <string name="zram_time_restart">After a restart</string>
     <string name="zram_time_now">Now</string>
+    <string name="zram_toast_size_in_use">ZRAM now holds more data than the new size can. Choose the size again and tap “After a restart”.</string>
     <string name="zram_toast_low_memory">Not enough free RAM to move swapped pages back. Close some apps and try again.</string>
     <string name="action_failed">The action stopped because of an error. The diagnostics report has the details.</string>
     <string name="tweak_apply_failed">%1$s was rejected by the kernel: %2$s</string>

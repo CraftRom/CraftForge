@@ -45,7 +45,10 @@ import com.craftforge.app.util.SavedNodeTweaks
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.ZramApplyStage
+import com.craftforge.app.util.StockValues
+import com.craftforge.app.util.ZramChoice
 import com.craftforge.app.util.ZramManager
+import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -139,7 +142,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var availableZramComps by remember { mutableStateOf(emptyList<String>()) }
     val zram by TweakApplier.zram.collectAsStateWithLifecycle()
     val scheduledZram by rememberFromPrefs(prefs) { TweakApplier.scheduledZram(prefs) }
-    var zramChoice by rememberSaveable { mutableStateOf<String?>(null) }
+    var currentZramSize by remember { mutableStateOf<Long?>(null) }
+    var zramSizes by remember { mutableStateOf(emptyList<Long>()) }
+    var askedAlgorithm by rememberSaveable { mutableStateOf<String?>(null) }
+    var askedSize by rememberSaveable { mutableStateOf<Long?>(null) }
 
     var maxSwappiness by remember { mutableIntStateOf(200) }
     var swappinessPath by remember { mutableStateOf<String?>(null) }
@@ -180,6 +186,9 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(zram == null, zramCompPath) {
         val path = zramCompPath
         if (zram != null || path == null) return@LaunchedEffect
+        val size = withContext(Dispatchers.IO) { readZramSize(path) }
+        currentZramSize = size
+        zramSizes = withContext(Dispatchers.IO) { zramSizes(size) }
         val raw = withContext(Dispatchers.IO) { RootManager.readNode(path, forceRefresh = true) } ?: return@LaunchedEffect
         availableZramComps = NodeValues.options(raw)
         currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
@@ -288,11 +297,11 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     }
 
     /** Живе довше за екран: результат треба зберегти, навіть якщо екран закрили посеред операції. */
-    fun applyZram(selected: String) {
+    fun applyZram(choice: ZramChoice) {
         tweakScope.launch(Dispatchers.IO) {
             val result = runCatching {
                 LongTasks.run(context.applicationContext) {
-                    TweakApplier.setZram(prefs, selected) { stage, percent ->
+                    TweakApplier.setZram(prefs, choice.algorithm, choice.sizeBytes) { stage, percent ->
                         KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
                     }
                 }
@@ -300,6 +309,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             val text = when {
                 result.ok -> R.string.zram_toast_success
                 ZramManager.isSwapTooFull(result.err) && TweakApplier.isZramDeferred(prefs) -> R.string.zram_toast_deferred
+                result.err == ZramManager.REASON_SIZE_IN_USE -> R.string.zram_toast_size_in_use
                 result.err == "swapoff_timeout" -> R.string.zram_toast_slow
                 result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
                 else -> R.string.zram_toast_failure
@@ -315,18 +325,29 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         }
     }
 
-    fun scheduleZram(selected: String) {
+    fun zramText(choice: ZramChoice) = choice.algorithm ?: resources.getString(R.string.io_zram_size_format, gibibytes(choice.sizeBytes ?: 0))
+
+    fun scheduleZram(choice: ZramChoice, isCancelled: Boolean = false) {
         tweakScope.launch(Dispatchers.IO) {
-            val isSaved = TweakApplier.scheduleZram(prefs, selected)
-            val message = if (isSaved) resources.getString(R.string.zram_scheduled, selected) else resources.getString(R.string.action_failed)
+            val isSaved = TweakApplier.scheduleZram(prefs, choice)
+            if (isSaved && isCancelled) return@launch
+            val message = if (isSaved) resources.getString(R.string.zram_scheduled, zramText(choice)) else resources.getString(R.string.action_failed)
             withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show() }
         }
     }
 
-    zramChoice?.let { algorithm ->
+    /** Теперішнє значення скасовує те, що чекало на перезавантаження, а другого з двох не чіпає. */
+    fun keepZram(choice: ZramChoice) = if (scheduledZram != null) scheduleZram(choice, isCancelled = true) else applyZram(choice)
+
+    if (askedAlgorithm != null || askedSize != null) {
+        val choice = ZramChoice(askedAlgorithm, askedSize)
+        fun close() {
+            askedAlgorithm = null
+            askedSize = null
+        }
         ZramTimeDialog(
-            algorithm, runsOnBoot = prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false), onDismiss = { zramChoice = null },
-            onNow = { zramChoice = null; applyZram(algorithm) }, onRestart = { zramChoice = null; scheduleZram(algorithm) }
+            zramText(choice), runsOnBoot = prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false), onDismiss = ::close,
+            onNow = { close(); applyZram(choice) }, onRestart = { close(); scheduleZram(choice) }
         )
     }
 
@@ -446,8 +467,26 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isBusy = zram != null,
                             progress = zram?.let { it.percent / 100f },
                             progressText = zram?.let { resources.getString(R.string.zram_row_progress_format, it.percent, zramStageText(it.stage)) }
-                                ?: scheduledZram?.let { stringResource(R.string.zram_scheduled, it) }
-                        ) { selected -> if (selected == currentZramComp) applyZram(selected) else zramChoice = selected }
+                                ?: scheduledZram?.algorithm?.takeIf { it != currentZramComp }?.let { stringResource(R.string.zram_scheduled, it) }
+                        ) { selected -> if (selected == currentZramComp) keepZram(ZramChoice(selected)) else askedAlgorithm = selected }
+
+                        val sizes = zramSizes.associateBy { zramText(ZramChoice(sizeBytes = it)) }
+                        SettingsDivider(styles)
+                        SettingsDropdownRow(
+                            title = stringResource(R.string.io_zram_size_title),
+                            subtitle = stringResource(R.string.io_zram_size_subtitle),
+                            currentValue = if (isRooted) currentZramSize?.let { zramText(ZramChoice(sizeBytes = it)) } ?: unknownText else lockedText,
+                            availableValues = sizes.keys.toList(),
+                            isRooted = isRooted,
+                            styles = styles,
+                            // Перебіг показує рядок алгоритму: перебудова одна на двох.
+                            isBusy = zram != null,
+                            progressText = scheduledZram?.sizeBytes?.takeIf { zram == null && it != currentZramSize }
+                                ?.let { stringResource(R.string.zram_scheduled, zramText(ZramChoice(sizeBytes = it))) }
+                        ) { selected ->
+                            val choice = ZramChoice(sizeBytes = sizes[selected])
+                            if (choice.sizeBytes == currentZramSize) keepZram(choice) else askedSize = choice.sizeBytes
+                        }
                     }
 
                     if (swappinessPath != null || !isRooted) {
@@ -597,11 +636,24 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 /** @param values соті частки секунди, як у ядрі. */
 private class DirtyTime(val key: String, @param:StringRes val title: Int, @param:StringRes val subtitle: Int, val values: List<String>)
 
+private fun readZramSize(algorithmPath: String): Long? =
+    RootManager.readNode(algorithmPath.replace("comp_algorithm", "disksize"), forceRefresh = true)?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+
+/** Разом із теперішнім і заводським: до них завжди можна повернутися. */
+private fun zramSizes(current: Long?): List<Long> {
+    val total = RootManager.readNode(ZramManager.MEMINFO_PATH)?.lineSequence()?.firstOrNull { it.startsWith("MemTotal:") }
+        ?.filter(Char::isDigit)?.toLongOrNull() ?: return emptyList()
+    return ZramManager.sizeOptions(total, current, StockValues.default?.zram()?.sizeBytes)
+}
+
+/** Два знаки: заводський розмір не завжди круглий. */
+internal fun gibibytes(bytes: Long): String = NumberFormat.getInstance().apply { maximumFractionDigits = 2 }.format(bytes / 1073741824.0)
+
 @Composable
-internal fun ZramTimeDialog(algorithm: String, runsOnBoot: Boolean, onDismiss: () -> Unit, onNow: () -> Unit, onRestart: () -> Unit) {
+internal fun ZramTimeDialog(value: String, runsOnBoot: Boolean, onDismiss: () -> Unit, onNow: () -> Unit, onRestart: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.zram_time_title, algorithm)) },
+        title = { Text(stringResource(R.string.zram_time_title, value)) },
         text = {
             val text = stringResource(R.string.zram_time_text)
             Text(if (runsOnBoot) text else text + "\n\n" + stringResource(R.string.zram_time_boot), Modifier.verticalScroll(rememberScrollState()))
