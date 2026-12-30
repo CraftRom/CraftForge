@@ -119,6 +119,18 @@ class UpdaterTest {
     }
 
     @Test
+    fun `releases lost with the cache are asked for again`() {
+        updater.check()
+        val checked = await { it.checkedAt > 0 && !it.isChecking }.checkedAt
+        java.io.File(RuntimeEnvironment.getApplication().cacheDir, "updates").deleteRecursively()
+        val restarted = Updater(RuntimeEnvironment.getApplication(), "$base/api", "$base/files/")
+        restarted.checkIfDue(checked + 60_000)
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (restarted.state.value.releases.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(listOf("v0.3.0"), restarted.state.value.newer(20204).map { it.tag })
+    }
+
+    @Test
     fun `failed check does not hide a running download`() {
         updater.check()
         val release = await { it.releases.isNotEmpty() && !it.isChecking }.newer(installed = 20204).first()
