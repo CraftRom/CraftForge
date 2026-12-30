@@ -1348,6 +1348,14 @@
     <string name="control_bucket_frequent">Частий</string>
     <string name="control_bucket_rare">Рідкісний</string>
     <string name="control_bucket_restricted">Обмежений</string>
+    <string name="control_game">Режим гри</string>
+    <string name="control_game_text">«Продуктивність» дбає про частоту кадрів, «Економія» — про заряд. Що саме зміниться, вирішують виробник і сама гра.</string>
+    <string name="control_game_standard">Стандартний</string>
+    <string name="control_game_performance">Продуктивність</string>
+    <string name="control_game_battery">Економія</string>
+    <string name="control_game_scale">Роздільність гри</string>
+    <string name="control_game_scale_text">Менша роздільність розвантажує GPU: картинка м\'якша, зате гра плавніша, а телефон холодніший. Замінює вибраний вище режим і діє після повторного відкриття гри.</string>
+    <string name="control_game_reopen">Закрийте гру й відкрийте знову, щоб побачити нову роздільність</string>
     <string name="control_data_restrict">Заборонити мобільні дані у фоні</string>
     <string name="control_data_allow">Дозволити мобільні дані у фоні</string>
     <string name="control_stop">Зупинити примусово</string>

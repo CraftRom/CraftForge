@@ -95,6 +95,22 @@ class AppUsageScreenTest {
     }
 
     @Test
+    fun `a game offers only the modes the firmware allows`() {
+        val commands = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val controls = AppControls(RuntimeEnvironment.getApplication()) { command ->
+            commands += command
+            RootManager.CmdResult(0, if ("list-modes" in command) "x.game current mode: standard, available game modes: [standard,battery,custom]" else "", "")
+        }
+        compose.setContent { DeviceTheme { AppUsageList(report, controls = controls) } }
+        compose.onNodeWithText("Гра").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Режим гри").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Економія").assertExists()
+        compose.onNodeWithText("Продуктивність").assertDoesNotExist()
+        compose.onNodeWithText("70%").performScrollTo().performClick()
+        compose.waitUntil(5_000) { commands.any { "game set" in it && "0.70" in it && "x.game" in it } }
+    }
+
+    @Test
     fun `optimization explains itself first and a stopped one is not called finished`() {
         val gate = java.util.concurrent.CountDownLatch(1)
         val commands = java.util.concurrent.CopyOnWriteArrayList<String>()
