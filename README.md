@@ -123,6 +123,8 @@ CraftForge uses Kotlin, Jetpack Compose, Material 3 and coroutines. Install JDK 
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+Pull requests also build the release variant with R8 and check it on Android 12 and 16 emulators, including a reboot. To run the instrumented tests on your own device, use `./gradlew :app:connectedDebugAndroidTest`. They stop the CraftForge services of the debug build and clear their rules.
+
 <details>
 <summary><strong>Release builds and signing</strong></summary>
 
