@@ -1,5 +1,7 @@
 package com.craftforge.app.ui.screens
 
+import com.craftforge.app.util.FeatureSupport
+import com.craftforge.app.util.kernelOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,6 +28,14 @@ class SearchTest {
         assertEquals(listOf("Пам'ять ZRAM"), titles(" zram  пам "))
         assertTrue(titles("zram tcp").isEmpty())
         assertTrue(titles("  ").isEmpty())
+    }
+
+    @Test
+    fun `every kernel setting can be found`() {
+        val titles = kernelOptions.map { it.title } + FeatureSupport.CPU_TITLES.values + FeatureSupport.TASK_TITLES.values +
+            FeatureSupport.STORAGE_TITLES.values + FeatureSupport.NETWORK_TITLES.values
+        val resources = RuntimeEnvironment.getApplication().resources
+        assertEquals(emptyList<String>(), (titles - SETTINGS.map { it.title }.toSet()).map(resources::getString))
     }
 
     @Test

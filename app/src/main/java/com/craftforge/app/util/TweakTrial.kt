@@ -293,7 +293,7 @@ class TweakTrial internal constructor(
         private val RISKY = listOf(
             "/sys/devices/system/cpu/", "/proc/sys/kernel/", "/proc/sys/walt/", "/sys/kernel/debug/sched/", "/sys/module/",
             "/sys/class/kgsl/", "/sys/class/devfreq/", "/sys/class/misc/mali0/", "/sys/kernel/gpu/", "/sys/kernel/ged/",
-            "/dev/cpuset/", "/dev/cpuctl/", "/proc/sys/vm/min_free_kbytes", "/proc/sys/vm/extra_free_kbytes",
+            "/dev/cpuset/", "/dev/cpuctl/", "/dev/stune/", "/proc/sys/vm/min_free_kbytes", "/proc/sys/vm/extra_free_kbytes",
             "/sys/kernel/mm/lru_gen/min_ttl_ms", "/sys/block/zram"
         )
 
