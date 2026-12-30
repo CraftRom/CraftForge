@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import com.craftforge.app.MainActivity
 import com.craftforge.app.R
 import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.util.AutoTrigger
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.DeviceState
 import com.craftforge.app.util.DeviceStateWatcher
@@ -124,7 +125,10 @@ class SystemModesService : Service() {
     private suspend fun keepSwitching() {
         while (true) {
             try {
-                val states = DeviceStateWatcher(this, flowOf(), onScreenOff = { wakeLock.acquire(AWAKE_MS) }).powerStates()
+                val states = DeviceStateWatcher(this, flowOf(), onScreenOff = {
+                    // Решта умов від екрана не залежить, і тримати процесор щоразу було б марно.
+                    if (AutoTrigger.SCREEN_OFF in SystemModes.get(this).rules.value.modes.values) wakeLock.acquire(AWAKE_MS)
+                }).powerStates()
                 ModeEngine(SystemModes.get(this), states, ShizukuAccess.state) { wanted, ok ->
                     show(getString(if (!ok) R.string.modes_no_access else if (wanted.isEmpty()) R.string.modes_waiting else R.string.modes_working))
                 }.run()

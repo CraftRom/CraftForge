@@ -518,6 +518,9 @@
     <string name="profile_active">Active</string>
     <string name="profile_custom">Custom</string>
     <string name="profile_applying">Applying…</string>
+    <string name="long_task_running">Working. You can leave the app.</string>
+    <string name="optimize_running">Optimizing apps…</string>
+    <string name="update_running">Updating CraftForge…</string>
     <string name="profile_applied">Profile applied: %1$s</string>
     <string name="profile_applied_partly">%1$s: not accepted by the kernel: %2$d</string>
     <string name="profile_no_root">No root access</string>

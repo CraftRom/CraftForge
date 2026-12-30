@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import com.craftforge.app.MainActivity
@@ -94,6 +95,7 @@ class TweaksService : Service() {
 
         private const val ACTION_STOP = "com.craftforge.app.STOP"
         private const val ACTION_HOLD = "com.craftforge.app.HOLD"
+        private const val EXTRA_TEXT = "text"
         private const val KEY_WANTED_BOOT = "service_wanted_boot"
 
         /** Система може відмовити у запуску; застосунок через це падати не повинен. */
@@ -113,9 +115,9 @@ class TweaksService : Service() {
 
         internal fun bootCount(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
-        /** Тримає процес, доки плитка перемикає профіль: закрита панель інакше дала б системі його заморозити. */
-        fun holdForTile(context: Context): Boolean =
-            isRunning || send(context) { context.startForegroundService(it.setAction(ACTION_HOLD)) }
+        /** Тримає процес, доки тривають [LongTasks]. Коли служба й так працює, більше нічого не треба. */
+        internal fun hold(context: Context, @StringRes text: Int): Boolean =
+            isRunning || send(context) { context.startForegroundService(it.setAction(ACTION_HOLD).putExtra(EXTRA_TEXT, text)) }
 
         /**
          * Команда, а не `stopService`: якщо зупинити службу раніше, ніж вона встигне показати сповіщення,
@@ -149,7 +151,7 @@ class TweaksService : Service() {
     @Volatile
     private var isZramShown = false
 
-    /** Запущено лише заради плитки. */
+    /** Запущено лише заради [LongTasks]. */
     private var isOnlyHeld = false
     @Volatile
     private var isDestroyed = false
@@ -179,7 +181,13 @@ class TweaksService : Service() {
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+
+        val isHold = intent?.action == ACTION_HOLD && applyJob == null
+        // Більшість таких дій триває мить, і сповіщення лише блимнуло б: з відкладеним Android чекає 10 секунд.
+        notificationBuilder.setForegroundServiceBehavior(
+            if (isHold) NotificationCompat.FOREGROUND_SERVICE_DEFERRED else NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE
+        )
+        if (isHold) notificationBuilder.setContentText(getString(intent.getIntExtra(EXTRA_TEXT, R.string.long_task_running)))
 
         try {
             startForeground(NOTIFICATION_ID, notificationBuilder.build())
@@ -201,9 +209,8 @@ class TweaksService : Service() {
             ACTION_HOLD -> {
                 if (applyJob != null) return START_STICKY
                 isOnlyHeld = true
-                show { setContentText(getString(R.string.profile_applying)) }
                 serviceScope.launch {
-                    ProfileTileService.awaitSwitch()
+                    LongTasks.awaitAll()
                     // Не зупинить, якщо тим часом службу запустили по-справжньому.
                     stopSelf(startId)
                 }

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.service.LongTasks
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.components.FadeSwitch
@@ -130,7 +131,7 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
         busy = ""
         tweakScope.launch {
             val failed = try {
-                withContext(Dispatchers.IO) { if (turnOff) store.turnOff(targets) else store.restore(targets) }
+                LongTasks.run(app) { withContext(Dispatchers.IO) { if (turnOff) store.turnOff(targets) else store.restore(targets) } }
             } finally {
                 busy = null
             }

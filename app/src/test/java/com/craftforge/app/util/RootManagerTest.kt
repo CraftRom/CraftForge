@@ -65,6 +65,15 @@ class RootManagerTest {
     }
 
     @Test
+    fun `one stalled session does not give up on sessions`() {
+        val stalled = java.io.File(tmp.root, "stalled")
+        RootManager.resetForTests(listOf(fakeSu("[ \$# -eq 0 ] && [ ! -e '$stalled' ] && touch '$stalled' && exec sleep 30")))
+        assertEquals("hi", RootManager.execRoot("echo hi").out)
+        assertTrue(stalled.exists())
+        assertEquals("shell", RootManager.execRoot("echo hi").used)
+    }
+
+    @Test
     fun `missing root is not remembered as missing nodes`() {
         val path = "/proc/self/does-not-exist"
         RootManager.resetForTests(listOf("/nonexistent/su"))

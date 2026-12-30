@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.service.LongTasks
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.SettingsBadgeRow
 import com.craftforge.app.ui.theme.SettingsDivider
@@ -399,8 +400,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             // Живе довше за екран: результат треба зберегти, навіть якщо екран закрили посеред операції.
                             tweakScope.launch(Dispatchers.IO) {
                                 val result = runCatching {
-                                    TweakApplier.setZram(prefs, selected) { stage, percent ->
-                                        KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
+                                    LongTasks.run(context.applicationContext) {
+                                        TweakApplier.setZram(prefs, selected) { stage, percent ->
+                                            KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
+                                        }
                                     }
                                 }.getOrElse(::failedResult)
                                 KernelOperationNotifier.showFinished(
