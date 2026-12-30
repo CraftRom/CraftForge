@@ -8,12 +8,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +35,7 @@ import com.craftforge.app.ui.theme.SettingsDropdownRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.DataDisk
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.KernelValidation
@@ -133,6 +138,8 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var currentZramComp by remember { mutableStateOf(loadingText) }
     var availableZramComps by remember { mutableStateOf(emptyList<String>()) }
     val zram by TweakApplier.zram.collectAsStateWithLifecycle()
+    val scheduledZram by rememberFromPrefs(prefs) { TweakApplier.scheduledZram(prefs) }
+    var zramChoice by rememberSaveable { mutableStateOf<String?>(null) }
 
     var maxSwappiness by remember { mutableIntStateOf(200) }
     var swappinessPath by remember { mutableStateOf<String?>(null) }
@@ -280,6 +287,49 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         }
     }
 
+    /** Живе довше за екран: результат треба зберегти, навіть якщо екран закрили посеред операції. */
+    fun applyZram(selected: String) {
+        tweakScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                LongTasks.run(context.applicationContext) {
+                    TweakApplier.setZram(prefs, selected) { stage, percent ->
+                        KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
+                    }
+                }
+            }.getOrElse(::failedResult)
+            val text = when {
+                result.ok -> R.string.zram_toast_success
+                ZramManager.isSwapTooFull(result.err) && TweakApplier.isZramDeferred(prefs) -> R.string.zram_toast_deferred
+                result.err == "swapoff_timeout" -> R.string.zram_toast_slow
+                result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
+                else -> R.string.zram_toast_failure
+            }
+            val message = if (text == R.string.zram_toast_failure) {
+                resources.getString(text) + " " + context.kernelFailure(result.err)
+            } else resources.getString(text)
+            // Спливне повідомлення легко пропустити, тож причина лишається і в сповіщенні.
+            KernelOperationNotifier.showFinished(context, if (result.ok) resources.getString(R.string.zram_progress_done) else message, result.ok)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun scheduleZram(selected: String) {
+        tweakScope.launch(Dispatchers.IO) {
+            val isSaved = TweakApplier.scheduleZram(prefs, selected)
+            val message = if (isSaved) resources.getString(R.string.zram_scheduled, selected) else resources.getString(R.string.action_failed)
+            withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    zramChoice?.let { algorithm ->
+        ZramTimeDialog(
+            algorithm, runsOnBoot = prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false), onDismiss = { zramChoice = null },
+            onNow = { zramChoice = null; applyZram(algorithm) }, onRestart = { zramChoice = null; scheduleZram(algorithm) }
+        )
+    }
+
     ConfigScreenLayout(title = stringResource(R.string.io_screen_title), styles = styles, onBack = onBack) {
         Column(
             modifier = Modifier
@@ -396,33 +446,8 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isBusy = zram != null,
                             progress = zram?.let { it.percent / 100f },
                             progressText = zram?.let { resources.getString(R.string.zram_row_progress_format, it.percent, zramStageText(it.stage)) }
-                        ) { selected ->
-                            // Живе довше за екран: результат треба зберегти, навіть якщо екран закрили посеред операції.
-                            tweakScope.launch(Dispatchers.IO) {
-                                val result = runCatching {
-                                    LongTasks.run(context.applicationContext) {
-                                        TweakApplier.setZram(prefs, selected) { stage, percent ->
-                                            KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
-                                        }
-                                    }
-                                }.getOrElse(::failedResult)
-                                val text = when {
-                                    result.ok -> R.string.zram_toast_success
-                                    ZramManager.isSwapTooFull(result.err) && TweakApplier.isZramDeferred(prefs) -> R.string.zram_toast_deferred
-                                    result.err == "swapoff_timeout" -> R.string.zram_toast_slow
-                                    result.err == ZramManager.REASON_LOW_MEMORY -> R.string.zram_toast_low_memory
-                                    else -> R.string.zram_toast_failure
-                                }
-                                val message = if (text == R.string.zram_toast_failure) {
-                                    resources.getString(text) + " " + context.kernelFailure(result.err)
-                                } else resources.getString(text)
-                                // Спливне повідомлення легко пропустити, тож причина лишається і в сповіщенні.
-                                KernelOperationNotifier.showFinished(context, if (result.ok) resources.getString(R.string.zram_progress_done) else message, result.ok)
-                                withContext(Dispatchers.Main) {
-                                    Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
+                                ?: scheduledZram?.let { stringResource(R.string.zram_scheduled, it) }
+                        ) { selected -> if (selected == currentZramComp) applyZram(selected) else zramChoice = selected }
                     }
 
                     if (swappinessPath != null || !isRooted) {
@@ -571,3 +596,20 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
 /** @param values соті частки секунди, як у ядрі. */
 private class DirtyTime(val key: String, @param:StringRes val title: Int, @param:StringRes val subtitle: Int, val values: List<String>)
+
+@Composable
+internal fun ZramTimeDialog(algorithm: String, runsOnBoot: Boolean, onDismiss: () -> Unit, onNow: () -> Unit, onRestart: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.zram_time_title, algorithm)) },
+        text = {
+            val text = stringResource(R.string.zram_time_text)
+            Text(if (runsOnBoot) text else text + "\n\n" + stringResource(R.string.zram_time_boot), Modifier.verticalScroll(rememberScrollState()))
+        },
+        confirmButton = { TextButton(onClick = onRestart) { Text(stringResource(R.string.zram_time_restart)) } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+            TextButton(onClick = onNow) { Text(stringResource(R.string.zram_time_now)) }
+        }
+    )
+}

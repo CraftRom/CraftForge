@@ -94,7 +94,13 @@
     <string name="zram_toast_success">Алгоритм ZRAM застосовано.</string>
     <string name="zram_toast_failure">Не вдалося застосувати алгоритм ZRAM.</string>
     <string name="zram_toast_deferred">ZRAM зараз надто заповнений. Алгоритм збережено, він застосується після перезавантаження.</string>
-    <string name="zram_toast_slow">Ядро не встигло звільнити ZRAM. Увімкніть «Застосовувати при старті» й виберіть алгоритм ще раз: він застосується після перезавантаження.</string>
+    <string name="zram_toast_slow">Ядро не встигло звільнити ZRAM. Виберіть алгоритм ще раз і натисніть «Після перезавантаження».</string>
+    <string name="zram_scheduled">%1$s застосується після перезавантаження.</string>
+    <string name="zram_time_title">Коли перейти на %1$s?</string>
+    <string name="zram_time_text">Після перезавантаження ZRAM майже порожній, тож зміна швидка й надійна. Зараз вона може тривати кілька хвилин і не вдатися, якщо ZRAM заповнений.</string>
+    <string name="zram_time_boot">Буде ввімкнено «Застосовувати при старті»: під час запуску застосуються всі збережені твіки.</string>
+    <string name="zram_time_restart">Після перезавантаження</string>
+    <string name="zram_time_now">Зараз</string>
     <string name="zram_toast_low_memory">Замало вільної RAM, щоб повернути витіснені сторінки. Закрийте кілька застосунків і спробуйте знову.</string>
     <string name="action_failed">Дія обірвалася через помилку. Подробиці будуть у звіті діагностики.</string>
     <string name="tweak_apply_failed">%1$s: ядро відхилило значення (%2$s)</string>

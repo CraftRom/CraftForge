@@ -155,7 +155,9 @@ object TweakApplier {
         if (!isLast) rejected.clear()
 
         // Останнім: swapoff може тривати хвилини, і решта твіків не повинна його чекати.
-        val compression = if (withZram && !isZramDeferred(prefs)) prefs.getString(ZRAM_KEY, null)?.trim().orEmpty() else ""
+        val chosen = if (withZram && !isZramDeferred(prefs)) prefs.getString(ZRAM_KEY, null)?.trim().orEmpty() else ""
+        // Поки буде ще одна звірка, чекати на систему тут не треба: до ZRAM дійде черга в ній.
+        val compression = if (chosen.isNotEmpty() && !isLast && Mmd.isSettingUp()) "" else chosen
         var isZramRebuilt = false
         if (compression.isNotEmpty()) {
             onStep(Step.ZRAM)
@@ -194,6 +196,25 @@ object TweakApplier {
             }
         }
     }
+
+    /**
+     * Лише зберігає вибір: після перезавантаження ZRAM майже порожній, і вимикати його швидко.
+     *
+     * @return false, якщо система не каже номера завантаження: тоді не відрізнити, чи воно вже відбулося.
+     */
+    suspend fun scheduleZram(prefs: SharedPreferences, algorithm: String): Boolean = TweakQueue.run {
+        val boot = bootCount()
+        if (boot <= 0) return@run false
+        if (!prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) BootGuard(prefs).setRunOnBoot(true, boot)
+        prefs.edit(commit = true) {
+            putString(ZRAM_KEY, algorithm)
+            putInt(KEY_ZRAM_DEFERRED, boot)
+        }
+        true
+    }
+
+    /** Алгоритм, який чекає на перезавантаження. */
+    fun scheduledZram(prefs: SharedPreferences): String? = if (isZramDeferred(prefs)) prefs.getString(ZRAM_KEY, null) else null
 
     /** Вибраний алгоритм збережено, але застосується він після перезавантаження. */
     fun isZramDeferred(prefs: SharedPreferences): Boolean = prefs.getInt(KEY_ZRAM_DEFERRED, 0).let { it > 0 && it == bootCount() }
