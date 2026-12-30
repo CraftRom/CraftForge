@@ -1526,6 +1526,12 @@
     <string name="probe_stune_fg_help">Те саме для задач, які ви помічаєте опосередковано, як-от музика.</string>
     <string name="probe_stune_idle">Вільні ядра для видимого застосунку</string>
     <string name="probe_stune_idle_help">1 — спершу шукати вільне ядро: швидший відгук, трохи більша витрата. 0 — збирати задачі разом.</string>
+    <string name="probe_watermark_boost">Прискорене звільнення пам’яті</string>
+    <string name="probe_watermark_boost_help">Скільки пам’яті ядро звільняє додатково, коли вона фрагментована. 0 вимикає це, тож під навантаженням менше затримок.</string>
+    <string name="probe_compaction">Фонове ущільнення пам’яті</string>
+    <string name="probe_compaction_help">Наскільки активно ядро завчасно дефрагментує пам’ять. 0 вимикає це й економить батарею. Вищі значення допомагають виділяти великі блоки.</string>
+    <string name="probe_rt_min">Підсилення задач реального часу</string>
+    <string name="probe_rt_min_help">Найменша потреба в CPU для задач реального часу, 0–1024. 1024 просить для кожної з них найвищу частоту. Менше — економніше, але замале значення може спричинити ривки чи збої звуку.</string>
     <string name="probe_input_boost">Тривалість прискорення від дотику</string>
     <string name="probe_input_boost_help">Скільки мілісекунд процесор тримає вищу частоту після дотику. 0 вимикає прискорення й економить батарею.</string>
     <string name="probe_dex_min">Нижня межа CPU для компілятора</string>

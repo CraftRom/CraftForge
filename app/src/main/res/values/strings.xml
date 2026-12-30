@@ -1581,6 +1581,12 @@
     <string name="probe_stune_fg_help">The same for tasks you notice indirectly, such as music.</string>
     <string name="probe_stune_idle">Idle cores for the visible app</string>
     <string name="probe_stune_idle_help">1 looks for an idle core first: faster response, slightly higher battery use. 0 packs tasks together.</string>
+    <string name="probe_watermark_boost">Memory reclaim boost</string>
+    <string name="probe_watermark_boost_help">How much extra memory the kernel frees when memory gets fragmented. 0 turns it off, so there are fewer stalls under load.</string>
+    <string name="probe_compaction">Background memory compaction</string>
+    <string name="probe_compaction_help">How actively the kernel defragments memory in advance. 0 turns it off and saves battery. Higher values help large allocations.</string>
+    <string name="probe_rt_min">Boost for real-time tasks</string>
+    <string name="probe_rt_min_help">Minimum CPU demand of real-time tasks, 0–1024. 1024 asks for the highest frequency for each of them. Lower saves battery, but too low can cause stutter or sound glitches.</string>
     <string name="probe_input_boost">Touch boost duration</string>
     <string name="probe_input_boost_help">Milliseconds the processor holds a higher frequency after a touch. 0 turns the boost off and saves battery.</string>
     <string name="probe_dex_min">App compiler CPU floor</string>
