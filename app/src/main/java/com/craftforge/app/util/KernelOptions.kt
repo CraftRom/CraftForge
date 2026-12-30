@@ -81,7 +81,7 @@ internal val kernelOptions = listOf(
         listOf(0L, 1L), keyName = "damon_reclaim"),
     KernelOption("Io", "/sys/kernel/mm/transparent_hugepage/enabled", R.string.probe_thp, R.string.probe_thp_help,
         listOf(), words = listOf("never", "madvise", "always"), keyName = "transparent_hugepage"),
-    // У 5.10 вузла ще немає, у 5.15 вже є. Якщо буфером керує масштабування частоти UFS, ядро відхиляє запис.
+    // В основному ядрі від 5.12, в Android — від 5.10. Якщо буфером керує масштабування частоти UFS, ядро відхиляє запис.
     KernelOption("Io", WRITE_BOOSTER, R.string.probe_wb, R.string.probe_wb_help,
         listOf(0L, 1L), probeWrite = true),
     KernelOption("Io", "queue/nomerges", R.string.probe_nomerges, R.string.probe_nomerges_help,

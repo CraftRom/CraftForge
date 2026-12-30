@@ -51,6 +51,7 @@
 
     <string name="io_zram_title">ZRAM Algorithm</string>
     <string name="io_zram_subtitle">Apply a compression algorithm using a safe reset / restore flow.</string>
+    <string name="io_zram_level_note">If the manufacturer set its own compression level, it returns to the default until reboot.</string>
     <string name="io_zram_swappiness_title">Swappiness</string>
     <string name="io_zram_swappiness_subtitle">How aggressively memory pages are pushed into ZRAM.</string>
     <string name="io_page_cluster_title">Page Cluster</string>
@@ -204,6 +205,7 @@
     <string name="cpu_scheduler_section">Task scheduler</string>
     <string name="cpu_eas">Energy Aware Scheduling (EAS)</string>
     <string name="cpu_eas_subtitle">Spreads load across cores with energy use in mind. Usually good for battery.</string>
+    <string name="cpu_eas_needs_schedutil">The kernel offers EAS only while every cluster uses the schedutil governor.</string>
     <string name="cpu_sched_boost">Scheduler Boost</string>
     <string name="cpu_sched_boost_subtitle">Makes the system react faster. Level 1 is the strongest and uses the most power; it does not switch off by itself.</string>
     <string name="cpu_migrate">Up/Down Migrate</string>

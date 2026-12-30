@@ -56,7 +56,7 @@ CraftForge skips replay when the count matches the online mask. A distinct vendo
 
 The [4.9 driver](https://android.googlesource.com/kernel/common/+/refs/heads/deprecated/android-4.9-p/drivers/block/zram/zram_drv.c#415) and [6.1 driver](https://android.googlesource.com/kernel/common/+/refs/heads/android14-6.1/drivers/block/zram/zram_drv.c#1094) both expose the limit in bytes in the fourth field of mm_stat. The latter makes mem_limit write-only.
 
-[6.6 resets all compressor slots](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/drivers/block/zram/zram_drv.c#2015). [6.12 also clears compressor parameters](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/drivers/block/zram/zram_drv.c#3262) set via [a write-only attribute](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/drivers/block/zram/zram_drv.c#3445). CraftForge blocks a rebuild when algorithm_params exists or a present recomp_algorithm is nonempty or unreadable. This conservative choice can block changes even when a device uses default parameters. Statistics and independent controls remain available.
+[6.6 resets all compressor slots](https://android.googlesource.com/kernel/common/+/refs/heads/android15-6.6/drivers/block/zram/zram_drv.c#2015). [6.12 also clears compressor parameters](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/drivers/block/zram/zram_drv.c#3262) set via [a write-only attribute](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/drivers/block/zram/zram_drv.c#3445). CraftForge restores the compressors listed in recomp_algorithm after the reset and blocks a rebuild only when that list cannot be read or parsed. algorithm_params exists on every 6.12+ kernel and cannot be read, so its presence alone is not a reason to block. A compression level set by the manufacturer returns to the default until reboot. Statistics and independent controls remain available.
 
 ### CPU and block queues
 
@@ -85,3 +85,20 @@ Baseline [af8a9df](https://github.com/CraftRom/CraftForge/tree/af8a9df/app/src/m
 Simulate ambiguous mapper slaves, an unmounted disk with a plausible name and a live /data remap. Confirm that the previous queue is untouched. Test non-contiguous CPU masks, missing masks and disjoint frequency tables. Load a legacy thermal override and verify that neither the writer nor the trial script applies it. Simulate autonomous charging recovery followed by a vendor pause and a fresh app process.
 
 On real hardware compare the detected disk with the mounted /data chain and check CPU policy membership without changing thermal protection. Device firmware and concurrent kernel events can still change state between checks and writes.
+
+## Kernel source comparison, 4.4 to 6.18
+
+Compared by reading the source, not by running the kernels: mainline 4.4, 4.9, 4.14, 4.19, 5.4, 5.10, 5.15, 6.1, 6.6, 6.12 and 6.18. Android Common 5.10, 5.15, 6.1, 6.6 and 6.12 (GrapheneOS trees). Vendor trees published by LineageOS: Qualcomm 4.4 to 6.6, MediaTek 4.19, Exynos 4.9 and 4.14, Tensor 5.10.
+
+| Interface | Difference between versions | Handling |
+|---|---|---|
+| zram recomp_algorithm | Since 6.2. Cleared by reset. | Restored before disksize, also by the recovery script. |
+| zram algorithm_params | Since 6.12, write-only, always present. Cleared by reset. | Does not block a rebuild. |
+| zram max_comp_streams | Absent in 6.18. | Skipped when missing. |
+| sched_energy_aware | Since 6.7 reads as empty and refuses writes while a cluster does not use schedutil, unless a vendor hook allows it. | Shown as unavailable, the saved choice is kept. |
+| sched_upmigrate, sched_downmigrate | One value on Qualcomm 4.9, one per cluster transition later. Every column is checked after every write. | An intermediate step is written when neither order is valid. |
+| swappiness | Up to 100 before 5.8, up to 200 later. Some Exynos 4.x kernels allow more than 100. | Limited by version unless the current value is already above 100. |
+| wb_on | Since 5.12 in mainline, also in Android Common 5.10. May refuse writes. | Probed with the current value. |
+| cpuidle current_governor | Before 5.10 only with the cpuidle_sysfs_switch boot parameter. | Offered only when the node is writable. |
+| sched_boost | Levels 0 to 3 on Qualcomm up to 5.15, 4 since 6.1, 5 since 6.6. | Levels 0 to 3 are offered, others are shown as custom. |
+| nr_requests, rq_affinity, nomerges, read_ahead_kb | Same accepted values in 5.10, 6.12 and 6.18. | No change needed. |
