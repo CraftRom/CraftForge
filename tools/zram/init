@@ -46,6 +46,50 @@ if grep -q 'bench_mode=rebuild' /proc/cmdline; then
     echo "PASS rebuild $before -> $after"
     exit 0
 fi
+# Ті самі команди, що їх дає застосунок для повторного стиснення.
+if grep -q 'bench_mode=recompress' /proc/cmdline; then
+    cd /sys/block/zram0
+    uname -r
+    pool() { awk '{print $3}' mm_stat; }
+    setup() {
+        echo lz4 >comp_algorithm
+        if [ -n "$1" ]; then echo "algo=$1 priority=1" >recomp_algorithm; fi
+        echo 134217728 >disksize
+        mkswap /dev/zram0 >/dev/null
+        # Дані за заголовком порожній swap не прочитає. Увімкнений він записувати їх уже не дав би.
+        i=1
+        while [ $i -le 12 ]; do
+            dd if=/bin/busybox of=/dev/zram0 bs=1M seek=$((i*4)) conv=notrunc 2>/dev/null
+            i=$((i+1))
+        done
+        sync
+        echo 3 >/proc/sys/vm/drop_caches
+        swapon /dev/zram0
+    }
+    setup ''
+    echo "recomp_algorithm without a secondary: '$(cat recomp_algorithm)'"
+    if (echo algo=zstd >recompress) 2>/dev/null; then echo 'FAIL accepted an unknown algorithm'; exit 1; fi
+    swapoff /dev/zram0
+    echo 1 >reset
+    setup zstd
+    cat comp_algorithm recomp_algorithm mm_stat
+    before=$(pool)
+    sum=$(dd if=/dev/zram0 bs=1M skip=4 count=48 2>/dev/null | md5sum)
+    echo 3 >/proc/sys/vm/drop_caches
+    timeout 600 sh -c 'echo algo=zstd > /sys/block/zram0/recompress'
+    middle=$(pool)
+    timeout 20 sh -c 'echo 1 > /sys/block/zram0/compact'
+    after=$(pool)
+    echo "pool $before -> $middle -> $after"
+    test "$after" -lt "$before"
+    test "$sum" = "$(dd if=/dev/zram0 bs=1M skip=4 count=48 2>/dev/null | md5sum)"
+    grep -q '^/dev/zram0[[:space:]]' /proc/swaps
+    swapoff /dev/zram0
+    echo 1 >reset
+    echo "recomp_algorithm after reset: '$(cat recomp_algorithm)'"
+    echo 'PASS recompress lz4 -> zstd'
+    exit 0
+fi
 echo 256M >/sys/block/zram0/disksize
 if grep -q 'bench_mode=legacy' /proc/cmdline; then
     mount -t cgroup -o memory none /cg

@@ -1,6 +1,7 @@
 package com.craftforge.app.ui.screens
 
 import android.content.Context
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -29,9 +30,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.service.LongTasks
 import com.craftforge.app.ui.components.LoadingCards
+import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.SettingsBadgeRow
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsDropdownRow
+import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
@@ -47,6 +50,7 @@ import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.ZramApplyStage
 import com.craftforge.app.util.StockValues
 import com.craftforge.app.util.ZramChoice
+import com.craftforge.app.util.ZramRecompression
 import com.craftforge.app.util.ZramManager
 import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
@@ -144,6 +148,10 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     val scheduledZram by rememberFromPrefs(prefs) { TweakApplier.scheduledZram(prefs) }
     var currentZramSize by remember { mutableStateOf<Long?>(null) }
     var zramSizes by remember { mutableStateOf(emptyList<Long>()) }
+    /** null — ядро не вміє стискати повторно, порожній — другого алгоритму не задано. */
+    var currentSecondary by remember { mutableStateOf<String?>(null) }
+    val isRecompressing by TweakApplier.isRecompressing.collectAsStateWithLifecycle()
+    var askedSecondary by rememberSaveable { mutableStateOf<String?>(null) }
     var askedAlgorithm by rememberSaveable { mutableStateOf<String?>(null) }
     var askedSize by rememberSaveable { mutableStateOf<Long?>(null) }
 
@@ -189,6 +197,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         val size = withContext(Dispatchers.IO) { readZramSize(path) }
         currentZramSize = size
         zramSizes = withContext(Dispatchers.IO) { zramSizes(size) }
+        currentSecondary = withContext(Dispatchers.IO) { ZramManager.readSecondary(path.substringBeforeLast('/')) }
         val raw = withContext(Dispatchers.IO) { RootManager.readNode(path, forceRefresh = true) } ?: return@LaunchedEffect
         availableZramComps = NodeValues.options(raw)
         currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
@@ -304,7 +313,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         tweakScope.launch(Dispatchers.IO) {
             val result = runCatching {
                 LongTasks.run(context.applicationContext) {
-                    TweakApplier.setZram(prefs, choice.algorithm, choice.sizeBytes) { stage, percent ->
+                    TweakApplier.setZram(prefs, choice.algorithm, choice.sizeBytes, choice.secondary) { stage, percent ->
                         KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
                     }
                 }
@@ -328,7 +337,22 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         }
     }
 
-    fun zramText(choice: ZramChoice) = choice.algorithm ?: resources.getString(R.string.io_zram_size_format, gibibytes(choice.sizeBytes ?: 0))
+    /** Живе довше за екран: на кількох гігабайтах ядро працює хвилини. */
+    fun recompressZram() {
+        tweakScope.launch(Dispatchers.IO) {
+            val result = runCatching { LongTasks.run(context.applicationContext, R.string.zram_recompress_running) { TweakApplier.recompressZram() } }
+                .getOrElse { ZramRecompression(0, failedResult(it).err) } ?: return@launch
+            val error = result.error
+            val message = when {
+                error != null -> resources.getString(R.string.zram_recompress_failed) + " " + context.kernelFailure(error)
+                result.savedKb == 0L -> resources.getString(R.string.zram_recompress_nothing)
+                else -> resources.getString(R.string.zram_recompress_done, Formatter.formatShortFileSize(context, result.savedKb * 1024))
+            }
+            withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    fun zramText(choice: ZramChoice) = choice.algorithm ?: choice.secondary ?: resources.getString(R.string.io_zram_size_format, gibibytes(choice.sizeBytes ?: 0))
 
     fun scheduleZram(choice: ZramChoice, isCancelled: Boolean = false) {
         tweakScope.launch(Dispatchers.IO) {
@@ -342,11 +366,12 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     /** Теперішнє значення скасовує те, що чекало на перезавантаження, а другого з двох не чіпає. */
     fun keepZram(choice: ZramChoice) = if (scheduledZram != null) scheduleZram(choice, isCancelled = true) else applyZram(choice)
 
-    if (askedAlgorithm != null || askedSize != null) {
-        val choice = ZramChoice(askedAlgorithm, askedSize)
+    if (askedAlgorithm != null || askedSize != null || askedSecondary != null) {
+        val choice = ZramChoice(askedAlgorithm, askedSize, askedSecondary)
         fun close() {
             askedAlgorithm = null
             askedSize = null
+            askedSecondary = null
         }
         ZramTimeDialog(
             zramText(choice), runsOnBoot = prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false), onDismiss = ::close,
@@ -489,6 +514,25 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { selected ->
                             val choice = ZramChoice(sizeBytes = sizes[selected])
                             if (choice.sizeBytes == currentZramSize) keepZram(choice) else askedSize = choice.sizeBytes
+                        }
+
+                        currentSecondary?.let { secondary ->
+                            SettingsDivider(styles)
+                            SettingsDropdownRow(
+                                title = stringResource(R.string.io_zram_recomp_title),
+                                subtitle = stringResource(R.string.io_zram_recomp_subtitle),
+                                currentValue = secondary.ifEmpty { stringResource(R.string.io_zram_recomp_none) },
+                                availableValues = availableZramComps - currentZramComp,
+                                isRooted = isRooted,
+                                styles = styles,
+                                isBusy = zram != null || isRecompressing,
+                                progressText = scheduledZram?.secondary?.takeIf { zram == null && it != secondary }?.let { stringResource(R.string.zram_scheduled, it) }
+                            ) { selected -> if (selected == secondary) keepZram(ZramChoice(secondary = selected)) else askedSecondary = selected }
+                            if (secondary.isNotEmpty() && secondary != currentZramComp) SettingsNavigationRow(
+                                title = stringResource(R.string.zram_recompress_title),
+                                subtitle = stringResource(if (isRecompressing) R.string.zram_recompress_running else R.string.zram_recompress_text, secondary),
+                                styles = styles, icon = AppIcons.Memory, enabled = zram == null && !isRecompressing, onClick = ::recompressZram
+                            )
                         }
                     }
 

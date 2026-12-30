@@ -17,6 +17,7 @@ import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakQueue
 import com.craftforge.app.util.TweakTrial
+import com.craftforge.app.util.ZramManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -141,7 +142,7 @@ internal fun Context.kernelFailure(reason: String): String {
         error == "memory_unavailable" -> R.string.zram_memory_unavailable
         error == "guard_unavailable" -> R.string.probe_guard_unavailable
         error == "timeout" || error == "swapoff_timeout" -> R.string.probe_timeout
-        error == "algorithm_not_supported" -> R.string.probe_invalid_node
+        error == "algorithm_not_supported" || error == ZramManager.REASON_RECOMPRESSION_UNSUPPORTED -> R.string.probe_invalid_node
         error in setOf("no_unique_active_zram", "zram_device_changed", "zram_device_missing") -> R.string.probe_swap_unavailable
         error == "no_su" || error == "shell_dead" || "shell_closed" in error -> R.string.probe_lost_root
         "enoent" in error || "no such file" in error || "node_missing" in error || "node_unreadable" in error -> R.string.probe_lost_node

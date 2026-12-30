@@ -132,9 +132,15 @@ class OliveZramTest {
             assertEquals("lz4" to 2 * gib, kernel.algorithm to kernel.size)
             assertEquals(mapOf("saved_zram_size" to "${2 * gib}"), TweakPrefs.saved(prefs))
 
+            // Профіль із новішого телефона: повторного стиснення це ядро не вміє, але решта застосовується.
+            assertEquals(2, TweakApplier.switchTo(prefs, pair + ("saved_zram_recomp" to "zstd")).applied)
+            assertEquals("zstd" to 2 * gib, kernel.algorithm to kernel.size)
+            assertEquals(pair, TweakPrefs.saved(prefs))
+            assertEquals(4, rebuilds())
+
             TweakApplier.switchTo(prefs, emptyMap())
             assertEquals("lz4" to 1610612736L, kernel.algorithm to kernel.size)
-            assertEquals(4, rebuilds())
+            assertEquals(5, rebuilds())
         } finally {
             StockValues.default = null
             ZramManager.default = manager

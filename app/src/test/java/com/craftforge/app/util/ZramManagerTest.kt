@@ -291,6 +291,72 @@ class ZramManagerTest {
     }
 
     @Test
+    fun `recompression algorithm is changed by a rebuild and needs none when already set`() = runBlocking {
+        val kernel = FakeKernel()
+        val backend = object : ZramBackend by Recompressing(kernel) {
+            override fun exists(path: String) = kernel.exists(path) || path.endsWith("/recomp_algorithm")
+        }
+        val previous = mutableListOf<String>()
+        val manager = ZramManager(backend) { path, value -> previous += "$path=$value" }
+        assertEquals("noop_same_value", manager.apply(ZramChoice(secondary = "deflate")).err)
+        assertEquals(ZramManager.REASON_RECOMPRESSION_UNSUPPORTED, manager.apply(ZramChoice(secondary = "brotli")).err)
+        assertTrue(kernel.commands.isEmpty())
+
+        assertTrue(manager.apply(ZramChoice(secondary = "lzo")).ok)
+        assertEquals(mapOf(1 to "zstd", 2 to "lzo"), ZramManager.parseRecompression(backend.readRecompression("")))
+        assertEquals(listOf("/sys/block/zram0/recomp_algorithm=deflate"), previous)
+        kernel.assertIntact("lz4")
+    }
+
+    @Test
+    fun `kernel without recompression keeps its device untouched`() = runBlocking {
+        val kernel = FakeKernel()
+        assertEquals(ZramManager.REASON_RECOMPRESSION_UNSUPPORTED, ZramManager(kernel).apply(ZramChoice(secondary = "zstd")).err)
+        assertEquals(ZramRecompression(0, ZramManager.REASON_NO_RECOMPRESSION), ZramManager(kernel).recompress())
+        assertTrue(kernel.commands.isEmpty())
+    }
+
+    @Test
+    fun `recompression reports how much smaller the pool became`() = runBlocking {
+        val kernel = FakeKernel()
+        var pool = 100L * 1024 * 1024
+        var isRefused = false
+        var isSettingUp = false
+        val commands = mutableListOf<String>()
+        val backend = object : ZramBackend by Recompressing(kernel) {
+            override fun exists(path: String) = kernel.exists(path) || path.endsWith("/compact")
+            override fun setupRunning() = isSettingUp
+            override fun read(path: String) = if (path.endsWith("/mm_stat")) "300000000 90000000 $pool 0 0 0 0 0" else kernel.read(path)
+            override fun exec(cmd: String, timeoutSec: Long): RootManager.CmdResult {
+                commands += cmd
+                if (isRefused) return RootManager.CmdResult(1, "", "invalid argument")
+                if ("/recompress" in cmd) pool -= 10L * 1024 * 1024
+                if ("/compact" in cmd) pool -= 5L * 1024 * 1024
+                return RootManager.CmdResult(0, "", "")
+            }
+        }
+        val manager = ZramManager(backend)
+        assertEquals(ZramRecompression(15L * 1024), manager.recompress())
+        assertEquals(
+            listOf("sh -c 'echo algo=deflate > /sys/block/zram0/recompress'", "sh -c 'echo 1 > /sys/block/zram0/compact'"), commands
+        )
+        isRefused = true
+        assertEquals(ZramRecompression(0, "invalid argument"), manager.recompress())
+        isSettingUp = true
+        assertEquals(ZramRecompression(0, "mmd_setup_running"), manager.recompress())
+        assertEquals(3, commands.size)
+        kernel.assertIntact("lz4")
+    }
+
+    @Test
+    fun `the same algorithm twice gives nothing to recompress with`() {
+        assertEquals("zstd", ZramManager.recompressionAlgorithm("lzo [lz4] zstd", "#1: lzo lz4 [zstd]"))
+        assertEquals(null, ZramManager.recompressionAlgorithm("lzo lz4 [zstd]", "#1: lzo lz4 [zstd]"))
+        assertEquals(null, ZramManager.recompressionAlgorithm("lzo [lz4] zstd", ""))
+        assertEquals(null, ZramManager.recompressionAlgorithm("lzo [lz4] zstd", null))
+    }
+
+    @Test
     fun `recovery script returns secondary compressors before the size`() {
         val lines = ZramManager.recovery("'/dev/block/zram0'", "lz4", 1024, null, null, secondary = mapOf(1 to "zstd")).lines()
         val index = lines.indexOf("echo 'algo=zstd priority=1' > /sys/block/zram0/recomp_algorithm")

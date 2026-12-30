@@ -55,6 +55,15 @@
     <string name="io_zram_size_title">ZRAM Size</string>
     <string name="io_zram_size_subtitle">How much data fits into compressed memory. More keeps more apps open, but compressed data takes RAM too. Usually 50–100% of RAM.</string>
     <string name="io_zram_size_format">%1$s GB</string>
+    <string name="io_zram_recomp_title">ZRAM recompression algorithm</string>
+    <string name="io_zram_recomp_subtitle">A second, stronger algorithm for data already in ZRAM. A fast one like lz4 above and zstd here save memory without slowing apps down. It does nothing by itself: start recompression below.</string>
+    <string name="io_zram_recomp_none">Not set</string>
+    <string name="zram_recompress_title">Recompress ZRAM now</string>
+    <string name="zram_recompress_text">Compress what is already in ZRAM again with %1$s and free some RAM. May take a few minutes and warm up the phone.</string>
+    <string name="zram_recompress_running">Recompressing ZRAM…</string>
+    <string name="zram_recompress_done">ZRAM now takes %1$s less RAM.</string>
+    <string name="zram_recompress_nothing">There is nothing to compress further right now.</string>
+    <string name="zram_recompress_failed">Failed to recompress ZRAM.</string>
     <string name="io_zram_swappiness_title">Swappiness</string>
     <string name="io_zram_swappiness_subtitle">How aggressively memory pages are pushed into ZRAM.</string>
     <string name="io_page_cluster_title">Page Cluster</string>

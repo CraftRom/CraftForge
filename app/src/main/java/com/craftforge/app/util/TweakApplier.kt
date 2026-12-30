@@ -22,9 +22,14 @@ object TweakApplier {
     private const val TAG = "TweakApplier"
     internal const val ZRAM_KEY = "saved_zram_comp"
     internal const val ZRAM_SIZE_KEY = "saved_zram_size"
+    internal const val ZRAM_RECOMPRESSION_KEY = "saved_zram_recomp"
 
     /** Їх міняє лише сам користувач: перебудова надто довга й важка для автоматичних профілів. */
-    internal val ZRAM_KEYS = setOf(ZRAM_KEY, ZRAM_SIZE_KEY)
+    internal val ZRAM_KEYS = setOf(ZRAM_KEY, ZRAM_SIZE_KEY, ZRAM_RECOMPRESSION_KEY)
+    private val REFUSED_KEYS = mapOf(
+        "algorithm_not_supported" to ZRAM_KEY, "invalid_disksize" to ZRAM_SIZE_KEY,
+        ZramManager.REASON_RECOMPRESSION_UNSUPPORTED to ZRAM_RECOMPRESSION_KEY
+    )
     private const val GROUP_TIMEOUT_MS = 30_000L
 
     /** Є, лише доки триває перемикання: "<завантаження> <manual|auto>". */
@@ -50,6 +55,17 @@ object TweakApplier {
 
     /** Перебудова ZRAM, яка триває зараз, хоч би хто її почав; null — жодної. */
     val zram: StateFlow<ZramProgress?> = _zram.asStateFlow()
+
+    private val _isRecompressing = MutableStateFlow(false)
+
+    /** Триває повторне стиснення, хоч би який екран його почав. */
+    val isRecompressing: StateFlow<Boolean> = _isRecompressing.asStateFlow()
+
+    /** Поза чергою твіків: налаштувань воно не міняє, а перебудови ZRAM чекають на нього самі. */
+    suspend fun recompressZram(work: suspend () -> ZramRecompression = ZramManager.default::recompress): ZramRecompression? {
+        if (!_isRecompressing.compareAndSet(expect = false, update = true)) return null
+        return try { work() } finally { _isRecompressing.value = false }
+    }
 
     private suspend fun rebuildZram(
         choice: ZramChoice,
@@ -166,19 +182,29 @@ object TweakApplier {
             onStep(Step.ZRAM)
             // Чого в наборі немає, повертаємо до початкового: два окремі swapoff тривали б удвічі довше.
             val stock = StockValues.default?.zram()
-            val wanted = ZramChoice(chosen.algorithm ?: stock?.algorithm, chosen.sizeBytes ?: stock?.sizeBytes)
+            val wanted = ZramChoice(chosen.algorithm ?: stock?.algorithm, chosen.sizeBytes ?: stock?.sizeBytes, chosen.secondary ?: stock?.secondary)
             // Без зовнішнього тайм-ауту: переривання між swapoff і swapon лишило б пристрій без swap.
             var result = rebuildZram(wanted, onZram)
-            val chosenKeys = listOfNotNull(chosen.algorithm?.let { ZRAM_KEY }, chosen.sizeBytes?.let { ZRAM_SIZE_KEY })
-            // Ядро не знає лише одного з двох: другий від цього не гірший.
-            val unknown = mapOf("algorithm_not_supported" to ZRAM_KEY, "invalid_disksize" to ZRAM_SIZE_KEY)[result.err]?.takeIf { it in chosenKeys }
-            if (unknown != null && isLast) {
-                reject(unknown)
+            val chosenKeys = listOfNotNull(
+                chosen.algorithm?.let { ZRAM_KEY }, chosen.sizeBytes?.let { ZRAM_SIZE_KEY }, chosen.secondary?.let { ZRAM_RECOMPRESSION_KEY }
+            )
+            // Одного зі значень ядро не знає: решта від цього не гірша.
+            val unknown = mutableSetOf<String>()
+            var rest = wanted
+            while (isLast) {
+                val key = REFUSED_KEYS[result.err]?.takeIf { it in chosenKeys && it !in unknown } ?: break
+                unknown += key
+                reject(key)
                 count(false)
-                val rest = if (unknown == ZRAM_KEY) wanted.copy(algorithm = stock?.algorithm) else wanted.copy(sizeBytes = stock?.sizeBytes)
-                if (!rest.isEmpty) result = rebuildZram(rest, onZram)
+                rest = when (key) {
+                    ZRAM_KEY -> rest.copy(algorithm = stock?.algorithm)
+                    ZRAM_SIZE_KEY -> rest.copy(sizeBytes = stock?.sizeBytes)
+                    else -> rest.copy(secondary = stock?.secondary)
+                }
+                if (rest.isEmpty) break
+                result = rebuildZram(rest, onZram)
             }
-            val left = if (isLast) chosenKeys - setOfNotNull(unknown) else chosenKeys
+            val left = chosenKeys - unknown
             isZramRebuilt = result.ok && result.err != "noop_same_value"
             // Якщо невдалою була вже сама перебудова, повторювати її за пів хвилини не варто.
             if (!result.ok && !ZramManager.isTemporary(result.err) && (isLast || !ZramManager.isUntouched(result.err))) left.forEach(::reject)
@@ -199,14 +225,15 @@ object TweakApplier {
         prefs: SharedPreferences,
         algorithm: String? = null,
         sizeBytes: Long? = null,
+        secondary: String? = null,
         change: suspend (ZramChoice, suspend (ZramApplyStage, Int) -> Unit) -> RootManager.CmdResult = ZramManager.default::apply,
         onZram: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = TweakQueue.run {
         // Відповідь на дотик має бути одразу; без нього про роботу каже вже перший крок самої перебудови.
         _zram.value = ZramProgress(ZramApplyStage.PREPARING, 0)
-        // Друга половина вибору могла ще чекати на перезавантаження: однією перебудовою застосуємо обидві.
+        // Решта вибору могла ще чекати на перезавантаження: застосуємо все однією перебудовою.
         val waiting = scheduledZram(prefs)
-        val choice = ZramChoice(algorithm ?: waiting?.algorithm, sizeBytes ?: waiting?.sizeBytes)
+        val choice = ZramChoice(algorithm ?: waiting?.algorithm, sizeBytes ?: waiting?.sizeBytes, secondary ?: waiting?.secondary)
         rebuildZram(choice, onZram, change).also { result ->
             val boot = bootCount()
             val isDeferred = !result.ok && ZramManager.isSwapTooFull(result.err) && boot > 0 && prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)
@@ -236,12 +263,14 @@ object TweakApplier {
     private fun SharedPreferences.Editor.save(choice: ZramChoice) {
         choice.algorithm?.let { putString(ZRAM_KEY, it) }
         choice.sizeBytes?.let { putString(ZRAM_SIZE_KEY, "$it") }
+        choice.secondary?.let { putString(ZRAM_RECOMPRESSION_KEY, it) }
     }
 
     private fun savedZram(prefs: SharedPreferences) = ZramChoice(
         prefs.getString(ZRAM_KEY, null)?.trim()?.ifEmpty { null },
         // Нечитабельне число ядру не підійде, тож про нього скаже сама перебудова.
-        prefs.getString(ZRAM_SIZE_KEY, null)?.let { it.trim().toLongOrNull() ?: 0L }
+        prefs.getString(ZRAM_SIZE_KEY, null)?.let { it.trim().toLongOrNull() ?: 0L },
+        prefs.getString(ZRAM_RECOMPRESSION_KEY, null)?.trim()?.ifEmpty { null }
     )
 
     /** Вибір, який чекає на перезавантаження. */
