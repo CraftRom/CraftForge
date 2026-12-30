@@ -95,6 +95,7 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 | Storage | Scheduler, read-ahead, queue depth and supported queue flags after verifying the backing disk for user data. |
 | Network | Available TCP congestion algorithms, Fast Open, ECN, socket buffer ceilings and IPv6 settings. |
 | Charging | Hardware charge thresholds where available. For supported charging switches, a separate watchdog can resume charging if the app closes. |
+| Apps | Background activity level, background mobile data and force stop. On Android 14 and later, game mode and rendering resolution for games. Root or Shizuku. |
 
 ### Profiles and recovery
 

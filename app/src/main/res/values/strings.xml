@@ -1433,6 +1433,15 @@
     <string name="control_bucket_frequent">Frequent</string>
     <string name="control_bucket_rare">Rare</string>
     <string name="control_bucket_restricted">Restricted</string>
+    <string name="control_game">Game mode</string>
+    <string name="control_game_text">Performance favors frame rate, Battery saver favors battery life. What exactly changes is up to the manufacturer and the game.</string>
+    <string name="control_game_standard">Standard</string>
+    <string name="control_game_performance">Performance</string>
+    <string name="control_game_battery">Battery saver</string>
+    <string name="control_game_scale">Game resolution</string>
+    <string name="control_game_scale_text">A lower resolution takes load off the GPU: the picture is softer, but the game is smoother and the phone cooler. Replaces the mode chosen above and applies after the game is reopened.</string>
+    <string name="control_game_percent" translatable="false">%1$d%%</string>
+    <string name="control_game_reopen">Close the game and open it again to see the new resolution</string>
     <string name="control_data_restrict">Block mobile data in the background</string>
     <string name="control_data_allow">Allow mobile data in the background</string>
     <string name="control_stop">Force stop</string>

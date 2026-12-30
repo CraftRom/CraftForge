@@ -37,6 +37,8 @@ import com.craftforge.app.util.AppControls
 import com.craftforge.app.util.AppOptimizer
 import com.craftforge.app.util.AppUse
 import com.craftforge.app.util.CrashLog
+import com.craftforge.app.util.GameMode
+import com.craftforge.app.util.GameState
 import com.craftforge.app.util.StandbyBucket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,6 +54,14 @@ private val StandbyBucket.title: Int
         StandbyBucket.RARE -> R.string.control_bucket_rare
         StandbyBucket.RESTRICTED -> R.string.control_bucket_restricted
     }
+
+/** Власний режим окремо не пропонуємо: його вмикає вибір роздільності. */
+private val GAME_MODES = listOf(
+    GameMode.STANDARD to R.string.control_game_standard,
+    GameMode.PERFORMANCE to R.string.control_game_performance,
+    GameMode.BATTERY to R.string.control_game_battery
+)
+private val GAME_SCALES = setOf(100, 90, 80, 70, 60, 50)
 
 /** Спершу пояснення: з самої назви не видно, що саме зміниться. Компіляція застосунків, якими користувалися: корисна після оновлення прошивки. */
 @Composable
@@ -119,6 +129,9 @@ internal fun AppControlRows(item: AppUse, controls: AppControls) {
                 }
             }
         }
+        now.game?.let { game ->
+            GameRows(game, isBusy, { change(null) { controls.setGameMode(item.packages, it) } }) { change(R.string.control_game_reopen) { controls.setGameScale(item.packages, it) } }
+        }
         now.isDataRestricted?.let { isRestricted ->
             TextButton({ change(null) { controls.setDataRestricted(item.packages, !isRestricted) } }, enabled = !isBusy) {
                 Text(stringResource(if (isRestricted) R.string.control_data_allow else R.string.control_data_restrict))
@@ -139,4 +152,27 @@ internal fun AppControlRows(item: AppUse, controls: AppControls) {
         },
         dismissButton = { TextButton({ isStopping = false }) { Text(stringResource(R.string.common_cancel)) } }
     )
+}
+
+@Composable
+private fun GameRows(game: GameState, isBusy: Boolean, onMode: (GameMode) -> Unit, onScale: (Int) -> Unit) {
+    Text(stringResource(R.string.control_game), style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.control_game_text), style = MaterialTheme.typography.bodySmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GAME_MODES.filter { (mode, _) -> mode == GameMode.STANDARD || mode in game.available }.forEach { (mode, title) ->
+            FilterChip(mode == game.mode, { if (mode != game.mode) onMode(mode) }, { Text(stringResource(title)) }, enabled = !isBusy)
+        }
+    }
+    if (GameMode.CUSTOM !in game.available) return
+    Text(stringResource(R.string.control_game_scale), style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.control_game_scale_text), style = MaterialTheme.typography.bodySmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Значення, задане деінде, теж показуємо.
+        (GAME_SCALES + game.scalePercent).sortedDescending().forEach { percent ->
+            FilterChip(
+                percent == game.scalePercent, { if (percent != game.scalePercent) onScale(percent) },
+                { Text(stringResource(R.string.control_game_percent, percent)) }, enabled = !isBusy
+            )
+        }
+    }
 }

@@ -23,11 +23,32 @@ class AppControlsTest {
     private var level = "10"
     private var uids = "none"
     private var obeys = true
+    private var isGame = false
+    private var gameMode = "standard"
+    private var gameScale = "-1.0"
+    private var gameFps = "0"
+
+    // Рядки з GameManagerShellCommand в Android 14.
+    private val gameModes get() = if (isGame) "x.game current mode: $gameMode, available game modes: [standard,performance,custom]"
+        else "x.game current mode: unsupported, available game modes: []"
+    private val gameConfig get() = "x.game interventions: \n[Name:x.game Modes: {2=[Game Mode:2,Scaling:0.9,Use Angle:false,Fps:90,Loading Boost Duration:-1], " +
+        "4=[Game Mode:4,Scaling:$gameScale,Use Angle:false,Fps:$gameFps,Loading Boost Duration:-1]}]"
     private val controls = AppControls(app) { command ->
         commands += command
         val out = when {
             "get-standby-bucket" in command -> level
             "set-standby-bucket" in command -> "".also { if (obeys) level = "40" }
+            "game list-modes" in command -> gameModes
+            "game list-configs" in command -> gameConfig
+            "game mode" in command -> "".also { if (obeys) gameMode = Regex("--user 0 (\\w+) ").find(command)!!.groupValues[1] }
+            "game set" in command -> "".also {
+                if (obeys) {
+                    gameMode = "custom"
+                    gameScale = Regex("--downscale (\\S+)").find(command)!!.groupValues[1].replace("disable", "-1.0")
+                    gameFps = Regex("--fps (\\d+)").find(command)?.groupValues?.get(1) ?: "0"
+                    if ("&& cmd game mode --user 0 standard" in command) gameMode = "standard"
+                }
+            }
             "netpolicy list" in command -> "Restrict background blacklisted UIDs: $uids"
             "netpolicy add" in command -> "".also { if (obeys) uids = "10100 10201" }
             "netpolicy remove" in command -> "".also { uids = "10100" }
@@ -62,6 +83,42 @@ class AppControlsTest {
         obeys = false
         assertEquals("code 0", controls.setBucket(game, StandbyBucket.RESTRICTED))
         assertEquals("code 0", controls.setDataRestricted(game, true))
+    }
+
+    @Test
+    fun `game mode and resolution are read back`() {
+        val game = listOf("x.game")
+        assertNull(controls.read(game)!!.game)
+        isGame = true
+        val modes = setOf(GameMode.STANDARD, GameMode.PERFORMANCE, GameMode.CUSTOM)
+        assertEquals(GameState(GameMode.STANDARD, modes, 100), controls.read(game)!!.game)
+        assertNull(controls.setGameMode(game, GameMode.PERFORMANCE))
+        assertEquals(GameState(GameMode.PERFORMANCE, modes, 100), controls.read(game)!!.game)
+
+        assertNull(controls.setGameScale(game, 70))
+        assertEquals(GameState(GameMode.CUSTOM, modes, 70), controls.read(game)!!.game)
+        assertTrue(commands.any { it.startsWith("cmd game set --user 0 --downscale 0.70 ") })
+        assertNull(controls.setGameScale(game, 100))
+        assertEquals(GameState(GameMode.STANDARD, modes, 100), controls.read(game)!!.game)
+
+        // Частоту кадрів власного режиму задано в системній панелі: повна роздільність її не скасовує.
+        gameMode = "custom"
+        gameFps = "60"
+        assertNull(controls.setGameScale(game, 50))
+        assertNull(controls.setGameScale(game, 100))
+        assertEquals("custom" to "60", gameMode to gameFps)
+
+        obeys = false
+        assertEquals("code 0", controls.setGameMode(game, GameMode.BATTERY))
+        assertEquals("code 0", controls.setGameScale(game, 80))
+        assertEquals("protected", controls.setGameScale(listOf("com.miui.home"), 80))
+    }
+
+    @Test
+    fun `older Android does not tell the game mode`() {
+        assertNull(AppControls.parseGameModes("Game manager (game) commands:\n  help\n  mode [--user <USER_ID>] [1|2|3|standard|performance|battery] <PACKAGE_NAME>"))
+        assertNull(AppControls.parseGameModes("Package x.mail is not of game type, to use the game mode commands"))
+        assertNull(AppControls.parseCustomConfig("x.game interventions: \n No intervention found for package x.game"))
     }
 
     @Test
