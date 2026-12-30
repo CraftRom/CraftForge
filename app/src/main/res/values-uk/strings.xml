@@ -1520,6 +1520,12 @@
     <string name="probe_wmem_max">Ліміт буфера надсилання</string>
     <string name="probe_wmem_max_help">Байти на сокет. Більші буфери можуть збільшити затримку.</string>
     <string name="probe_unverified">Неможливо перевірити поточне значення або безпечні межі для %1$s.</string>
+    <string name="probe_stune_top">Підсилення видимого застосунку</string>
+    <string name="probe_stune_top_help">Відсотки. Планувальник вважає застосунок важчим і раніше піднімає частоту. Більше — плавніше, але швидше сідає батарея.</string>
+    <string name="probe_stune_fg">Підсилення активних задач</string>
+    <string name="probe_stune_fg_help">Те саме для задач, які ви помічаєте опосередковано, як-от музика.</string>
+    <string name="probe_stune_idle">Вільні ядра для видимого застосунку</string>
+    <string name="probe_stune_idle_help">1 — спершу шукати вільне ядро: швидший відгук, трохи більша витрата. 0 — збирати задачі разом.</string>
     <string name="probe_dex_min">Нижня межа CPU для компілятора</string>
     <string name="probe_dex_min_help">Мінімальне завантаження CPU у відсотках для dex2oat. Вищі значення можуть посилити нагрів під час встановлення.</string>
     <string name="probe_swap_recovery_failed">Не вдалося підтвердити роботу swap. Збережіть дані та перезавантажте пристрій.</string>

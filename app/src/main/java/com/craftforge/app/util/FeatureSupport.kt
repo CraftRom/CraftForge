@@ -64,7 +64,9 @@ class FeatureSupport internal constructor(private val root: String) {
         Feature(option.title, status, shown(path))
     }
 
-    private fun tasks() = FeatureGroup(R.string.tasks_title, TASK_TITLES.map { (key, title) -> saved(key, title) } + extra("Tasks"))
+    private fun tasks() = FeatureGroup(R.string.tasks_title, TASK_TITLES.map { (key, title) -> saved(key, title) } +
+        // schedtune є лише на старих ядрах; на новіших його замінив uclamp, тож «немає» тут нічого не пояснює.
+        extra("Tasks").filterNot { it.support == Support.MISSING && it.title in STUNE_TITLES })
 
     private fun gpu(): FeatureGroup {
         val device = GpuController(root).detect()
@@ -132,6 +134,8 @@ class FeatureSupport internal constructor(private val root: String) {
             "saved_cpuset_bg" to R.string.tasks_bg_cpus,
             "saved_cpuset_sysbg" to R.string.tasks_sysbg_cpus
         )
+
+        internal val STUNE_TITLES = kernelOptions.filter { it.path.startsWith("/dev/stune/") }.map { it.title }.toSet()
 
         internal val STORAGE_TITLES = mapOf(
             "saved_swappiness" to R.string.io_zram_swappiness_title,

@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +32,7 @@ import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.DataDisk
 import com.craftforge.app.util.KernelOperationNotifier
+import com.craftforge.app.util.KernelValidation
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SavedNodeTweaks
@@ -130,6 +132,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var availableZramComps by remember { mutableStateOf(emptyList<String>()) }
     val zram by TweakApplier.zram.collectAsStateWithLifecycle()
 
+    var maxSwappiness by remember { mutableIntStateOf(200) }
     var swappinessPath by remember { mutableStateOf<String?>(null) }
     var currentSwappiness by remember { mutableStateOf(loadingText) }
     var pageClusterPath by remember { mutableStateOf<String?>(null) }
@@ -229,6 +232,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                 val swappinessProbe = probeNode("/proc/sys/vm/swappiness")
                 swappinessPath = swappinessProbe?.first
+                maxSwappiness = KernelValidation.maxSwappiness(System.getProperty("os.version"), swappinessProbe?.second?.toIntOrNull())
                 currentSwappiness = displayForRaw(swappinessProbe?.second, swappinessLevels)
 
                 val pcProbe = probeNode("/proc/sys/vm/page-cluster")
@@ -420,7 +424,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             title = stringResource(R.string.io_zram_swappiness_title),
                             subtitle = stringResource(R.string.io_zram_swappiness_subtitle),
                             currentValue = currentSwappiness,
-                            availableValues = swappinessLevels,
+                            availableValues = swappinessLevels.filter { it.substringBefore(" ").toInt() <= maxSwappiness },
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->

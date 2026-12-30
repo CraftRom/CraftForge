@@ -12,7 +12,7 @@ internal data class KernelOption(
     val choices: List<Long>
 ) {
     val leaf = path.substringAfterLast('/')
-    val key = "saved_probe_" + (if (group == "Tasks") path.substringAfter("/dev/cpuctl/").replace('/', '_') else leaf).replace('.', '_')
+    val key = "saved_probe_" + (if (group == "Tasks") path.removePrefix("/dev/cpuctl/").removePrefix("/dev/stune/").replace('/', '_') else leaf).replace('.', '_')
     val readOnly get() = choices.isEmpty()
 
     fun choicesFor(path: String) = choices.map { it.toString() }.filter { KernelValidation.target(path, it) != null }
@@ -52,6 +52,13 @@ internal val kernelOptions = listOf(
         listOf(0L, 5L, 10L, 15L)),
     KernelOption("Tasks", "/dev/cpuctl/foreground/cpu.uclamp.max", R.string.probe_cpu_uclamp_max, R.string.probe_cpu_uclamp_max_help,
         listOf(60L, 75L, 90L, 100L)),
+    // Ядра 4.9–4.19 замість uclamp мають schedtune: це надбавка до навантаження задачі, а не межа частоти.
+    KernelOption("Tasks", "/dev/stune/top-app/schedtune.boost", R.string.probe_stune_top, R.string.probe_stune_top_help,
+        listOf(0L, 5L, 10L, 20L, 30L, 50L)),
+    KernelOption("Tasks", "/dev/stune/foreground/schedtune.boost", R.string.probe_stune_fg, R.string.probe_stune_fg_help,
+        listOf(0L, 5L, 10L, 20L)),
+    KernelOption("Tasks", "/dev/stune/top-app/schedtune.prefer_idle", R.string.probe_stune_idle, R.string.probe_stune_idle_help,
+        listOf(0L, 1L)),
     KernelOption("Net", "/proc/sys/net/core/rmem_max", R.string.probe_rmem_max, R.string.probe_rmem_max_help,
         listOf(212992L, 524288L, 1048576L, 2097152L, 4194304L)),
     KernelOption("Net", "/proc/sys/net/core/wmem_max", R.string.probe_wmem_max, R.string.probe_wmem_max_help,

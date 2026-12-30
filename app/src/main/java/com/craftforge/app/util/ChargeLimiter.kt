@@ -234,9 +234,14 @@ class ChargeLimiter internal constructor(
         private val NODES = listOf(
             Node("$BATTERY/charge_control_end_threshold", run = "100", stop = null),
             Node("/sys/devices/platform/google,charger/charge_stop_level", run = "100", stop = null),
+            // Pixel із ядрами 4.9–4.19.
+            Node("/sys/devices/platform/soc/soc:google,charger/charge_stop_level", run = "100", stop = null),
             Node("$BATTERY/charging_enabled", run = "1", stop = "0"),
             Node("$BATTERY/battery_charging_enabled", run = "1", stop = "0"),
+            Node("$BATTERY/mmi_charging_enable", run = "1", stop = "0"),
             Node("$BATTERY/input_suspend", run = "0", stop = "1"),
+            Node("/sys/class/qcom-battery/input_suspend", run = "0", stop = "1"),
+            Node("$BATTERY/batt_slate_mode", run = "0", stop = "1"),
             Node("/proc/mtk_battery_cmd/current_cmd", run = "0 0", stop = "0 1", isReadable = false)
         )
 

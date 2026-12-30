@@ -9,6 +9,16 @@ internal object KernelValidation {
         "tcp_ecn" to 0..2, "tcp_window_scaling" to 0..1, "disable_ipv6" to 0..1
     )
 
+    /**
+     * До 5.8 ядро приймає swappiness лише до 100. Деякі виробники підняли межу й на старших ядрах; тоді
+     * поточне значення зазвичай уже більше за 100.
+     */
+    fun maxSwappiness(release: String?, current: Int?): Int {
+        val version = release?.let { Regex("^(\\d+)\\.(\\d+)").find(it) }?.groupValues?.drop(1)?.map { it.toInt() }
+        val isOld = version != null && (version[0] < 5 || version[0] == 5 && version[1] < 8)
+        return if (isOld && (current ?: 0) <= 100) 100 else 200
+    }
+
     /** One shared interactive target must be valid on every active policy. */
     fun commonFrequencies(tables: List<List<Long>>): List<Long> =
         tables.firstOrNull().orEmpty().distinct().filter { hz -> hz > 0 && tables.all { hz in it } }

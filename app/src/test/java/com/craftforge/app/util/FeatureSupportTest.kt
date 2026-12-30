@@ -4,6 +4,7 @@ import com.craftforge.app.R
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -71,6 +72,17 @@ class FeatureSupportTest {
         assertEquals(Support.MISSING, of(R.string.probe_dex_min).support)
         assertEquals(Support.MISSING, of(R.string.net_tcp).support)
         assertEquals(Support.MISSING, of(R.string.gpu_governor).support)
+    }
+
+    @Test
+    fun `schedtune is listed only where the kernel has it`() {
+        val root = tmp.newFolder("fs")
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        fun find() = runBlocking { FeatureSupport(root.path).check() }.flatMap { it.features }.firstOrNull { it.title == R.string.probe_stune_top }
+        assertNull(find())
+        File(root, "dev/stune/top-app/schedtune.boost").apply { parentFile!!.mkdirs(); writeText("0") }
+        RootManager.clearNodeCaches()
+        assertEquals(Feature(R.string.probe_stune_top, Support.AVAILABLE, "/dev/stune/top-app/schedtune.boost"), find())
     }
 
     @Test
