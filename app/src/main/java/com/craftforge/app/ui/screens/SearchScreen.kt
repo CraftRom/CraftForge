@@ -91,6 +91,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.GPU_CONFIG, R.string.common_min_frequency, R.string.gpu_min_freq_subtitle),
     SettingEntry(TweaksRoute.GPU_CONFIG, R.string.gpu_idler, R.string.gpu_idler_subtitle),
     SettingEntry(TweaksRoute.GPU_CONFIG, R.string.gpu_idle_timer, R.string.gpu_idle_timer_subtitle),
+    SettingEntry(TweaksRoute.GPU_CONFIG, R.string.gpu_power_policy, R.string.gpu_power_policy_subtitle),
     SettingEntry(TweaksRoute.GPU_CONFIG, R.string.gpu_boost, R.string.gpu_boost_subtitle),
     SettingEntry(TweaksRoute.IO_CONFIG, R.string.tweaks_io_config, R.string.tweaks_io_config_subtitle),
     SettingEntry(TweaksRoute.IO_CONFIG, R.string.io_scheduler_title, R.string.io_scheduler_subtitle),

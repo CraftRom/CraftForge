@@ -6,10 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.core.content.edit
 import com.craftforge.app.util.Advice
+import com.craftforge.app.util.IO_SCHEDULER_KEYS
 import com.craftforge.app.util.Recommendation
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
+import com.craftforge.app.util.createFakeSu
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -21,6 +24,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.file.Files
 import java.util.Collections
 
 @RunWith(RobolectricTestRunner::class)
@@ -84,6 +89,32 @@ class TweakWriterTest {
         val prefs = TweakPrefs.open(compose.activity)
         compose.waitUntil(5_000) { compose.waitForIdle(); prefs.contains("saved_swappiness") }
         assertEquals("60", prefs.getString("saved_swappiness", null))
+    }
+
+    @Test
+    fun `settings of the old scheduler are forgotten only once it is really replaced`() {
+        val dir = Files.createTempDirectory("queue").toFile()
+        RootManager.resetForTests(listOf(createFakeSu(dir)))
+        try {
+            val node = File(dir, "node").apply { writeText("10") }
+            val prefs = TweakPrefs.open(compose.activity)
+            prefs.edit(commit = true) { putString("saved_probe_read_expire", "200").putString("saved_vfs", "50") }
+            lateinit var writer: TweakWriter
+            compose.setContent { writer = rememberTweakWriter() }
+            fun write(path: String) {
+                val done = CompletableDeferred<Unit>()
+                compose.runOnUiThread { writer.write("Scheduler", listOf(path), "20", "saved_scheduler", IO_SCHEDULER_KEYS) { done.complete(Unit) } }
+                compose.waitUntil(5_000) { compose.waitForIdle(); done.isCompleted }
+            }
+
+            write(File(dir, "missing").path)
+            assertEquals(setOf("saved_probe_read_expire", "saved_vfs"), TweakPrefs.saved(prefs).keys)
+            write(node.path)
+            assertEquals(mapOf("saved_scheduler" to "20", "saved_vfs" to "50"), TweakPrefs.saved(prefs))
+        } finally {
+            RootManager.resetForTests(emptyList())
+            dir.deleteRecursively()
+        }
     }
 
     @Test

@@ -81,7 +81,8 @@ class FeatureSupport internal constructor(private val root: String) {
                 feature(R.string.common_min_frequency, device?.minPath),
                 feature(R.string.gpu_boost, device?.adrenoBoostPath),
                 feature(R.string.gpu_idler, device?.adrenoIdlerPath),
-                feature(R.string.gpu_idle_timer, device?.idleTimerPath)
+                feature(R.string.gpu_idle_timer, device?.idleTimerPath),
+                feature(R.string.gpu_power_policy, device?.powerPolicyPath)
             )
         )
     }
@@ -103,7 +104,9 @@ class FeatureSupport internal constructor(private val root: String) {
                 listOf(R.string.io_zram_title to "comp_algorithm", R.string.io_zram_size_title to "disksize", R.string.io_zram_recomp_title to "recomp_algorithm").map { (title, leaf) ->
                     if (isProtected) Feature(title, Support.PROTECTED, shown(sys)) else feature(title, sys?.let { "$it/$leaf" })
                 }
-            } + STORAGE_TITLES.map { (key, title) -> saved(key, title) } + extra("Io")
+            } + STORAGE_TITLES.map { (key, title) -> saved(key, title) } +
+                // У кожного планувальника свої параметри, тож «немає» тут означає лише, що вибрано інший.
+                extra("Io").filterNot { it.support == Support.MISSING && it.title in IO_SCHEDULER_TITLES }
         )
     }
 
@@ -139,6 +142,8 @@ class FeatureSupport internal constructor(private val root: String) {
         )
 
         internal val STUNE_TITLES = kernelOptions.filter { it.path.startsWith("/dev/stune/") }.map { it.title }.toSet()
+
+        internal val IO_SCHEDULER_TITLES = kernelOptions.filter { it.path.startsWith(IO_SCHEDULER_NODES) }.map { it.title }.toSet()
 
         internal val STORAGE_TITLES = mapOf(
             "saved_swappiness" to R.string.io_zram_swappiness_title,

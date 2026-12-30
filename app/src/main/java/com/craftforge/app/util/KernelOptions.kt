@@ -17,20 +17,23 @@ internal data class KernelOption(
     /** Для вузлів, які приймають слова, а не числа. */
     val words: List<String> = emptyList(),
     /** Для назв, з яких ключ вийшов би неоднозначним: `enable`, `enabled`. */
-    private val keyName: String? = null
+    private val keyName: String? = null,
+    /** Сусідній вузол із частотами в кГц, які підтримує саме це залізо: сталого переліку для них немає. */
+    val table: String? = null
 ) {
     val allPaths = listOf(path) + otherPaths
 
     val leaf = path.substringAfterLast('/')
     val key = "saved_probe_" + (keyName ?: if (group == "Tasks") path.removePrefix("/dev/cpuctl/").removePrefix("/dev/stune/").replace('/', '_') else leaf).replace('.', '_')
     val values = choices.map { it.toString() } + words
-    val readOnly get() = values.isEmpty()
+    val readOnly get() = values.isEmpty() && table == null
 
     fun canWrite(path: String, forceRefresh: Boolean = false) =
         RootManager.nodeWritable(path, forceRefresh) && (!probeWrite || RootManager.nodeAcceptsWrites(path))
 
     /** Одне слово на вибір — це не вибір: наприклад, у ядрі є лише один governor простою. */
-    fun choicesFor(path: String) = values.filter { KernelValidation.target(path, it) != null }
+    fun choicesFor(path: String) = (if (table == null) values else NodeValues.options(RootManager.readNode(path.substringBeforeLast('/') + "/$table").orEmpty()))
+        .filter { KernelValidation.target(path, it) != null }
         .let { if (words.isNotEmpty() && it.size < 2) emptyList() else it }
 
     /** Прочитане з вузла у вигляді одного з [values]. */
@@ -40,6 +43,10 @@ internal data class KernelOption(
         raw.trim() == "N" -> "0"
         else -> raw
     }
+
+    /** Напис для вибору: частоти показуємо в МГц, решту — як у вузлі. */
+    fun label(value: String): String =
+        if (table == null) value else value.toLongOrNull()?.let { FrequencyLimits.label(it, KHZ_PER_MHZ) } ?: value
 
     fun paths(root: String): List<String> = when {
         path.startsWith("queue/") -> DataDisk.detect(root)?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/$path" }
@@ -51,6 +58,8 @@ internal data class KernelOption(
     }
 }
 
+private const val KHZ_PER_MHZ = 1_000L
+
 internal fun compressionSummary(raw: String): String? {
     val fields = NodeValues.options(raw).take(3).map { it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: return null }
     if (fields.size != 3) return null
@@ -58,8 +67,12 @@ internal fun compressionSummary(raw: String): String? {
     return "$ratio · ${fields[2] / 1048576} MiB"
 }
 
+/** Параметри самого планувальника: ядро створює їх разом із ним і забуває, коли вибрано інший. */
+internal const val IO_SCHEDULER_NODES = "queue/iosched/"
+
 /** Лежить у першому ядрі кожного кластера, яким керує core_ctl. */
 internal const val CORE_CTL = "core_ctl/enable"
+internal const val BUS_DCVS = "/sys/devices/system/cpu/bus_dcvs"
 internal const val WRITE_BOOSTER = "wb_on"
 internal const val IDLE_GOVERNOR = "/sys/devices/system/cpu/cpuidle/current_governor"
 
@@ -95,6 +108,20 @@ internal val kernelOptions = listOf(
         listOf(0L, 536870912L, 1073741824L, 2147483648L, 4294967296L)),
     KernelOption("Io", "zram/mm_stat", R.string.probe_mm_stat, R.string.probe_mm_stat_help,
         listOf()),
+    // Час у мілісекундах ядро округлює до свого такту, тож пропонуємо лише значення, які не змінюються за будь-якого.
+    KernelOption("Io", "${IO_SCHEDULER_NODES}read_expire", R.string.probe_read_expire, R.string.probe_read_expire_help,
+        listOf(100L, 200L, 500L, 1000L)),
+    KernelOption("Io", "${IO_SCHEDULER_NODES}low_latency", R.string.probe_low_latency, R.string.probe_low_latency_help,
+        listOf(0L, 1L)),
+    KernelOption("Io", "${IO_SCHEDULER_NODES}slice_idle", R.string.probe_slice_idle, R.string.probe_slice_idle_help,
+        listOf(0L, 2L, 4L, 8L)),
+    KernelOption("Io", "${IO_SCHEDULER_NODES}read_lat_nsec", R.string.probe_read_lat, R.string.probe_read_lat_help,
+        listOf(1000000L, 2000000L, 4000000L, 8000000L)),
+    // Snapdragon від 5.10. Це нижня межа; верхньої не пропонуємо: пам'ять ділять між собою екран, камера й модем.
+    KernelOption("Cpu", "$BUS_DCVS/DDR/boost_freq", R.string.probe_ddr, R.string.probe_ddr_help,
+        listOf(), keyName = "ddr_boost_freq", table = "available_frequencies"),
+    KernelOption("Cpu", "$BUS_DCVS/LLCC/boost_freq", R.string.probe_llcc, R.string.probe_llcc_help,
+        listOf(), keyName = "llcc_boost_freq", table = "available_frequencies"),
     // Від 5.13 параметр лежить у debugfs, якщо його змонтовано.
     KernelOption("Cpu", "/proc/sys/kernel/sched_migration_cost_ns", R.string.probe_sched_migration_cost_ns, R.string.probe_sched_migration_cost_ns_help,
         listOf(100000L, 250000L, 500000L, 1000000L), otherPaths = listOf("/sys/kernel/debug/sched/migration_cost_ns")),
@@ -139,3 +166,5 @@ internal val kernelOptions = listOf(
     KernelOption("Net", "/proc/sys/net/ipv4/tcp_slow_start_after_idle", R.string.probe_slow_start, R.string.probe_slow_start_help,
         listOf(0L, 1L))
 )
+
+internal val IO_SCHEDULER_KEYS = kernelOptions.filter { it.path.startsWith(IO_SCHEDULER_NODES) }.map { it.key }.toSet()

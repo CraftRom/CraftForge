@@ -262,7 +262,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
                     it.path == IDLE_GOVERNOR -> listOf("$CPU/cpuidle/*")
                     else -> it.allPaths
                 }
-            } + listOf("$CPU/cpufreq/schedutil/*rate_limit_us", "/sys/block/zram*/max_comp_streams",
+            } + listOf("$CPU/cpufreq/schedutil/*rate_limit_us", "$BUS_DCVS/*/*_freq", "$BUS_DCVS/*/available_frequencies",
+                "/sys/block/zram*/max_comp_streams",
                 "/sys/kernel/debug/zsmalloc/zram*/classes", "/sys/block/zram*/bd_stat",
                 "/proc/sys/net/ipv6/conf/*/disable_ipv6", "/dev/cpuset/*/cpuset.cpus")),
             "Storage queues" to listOf(

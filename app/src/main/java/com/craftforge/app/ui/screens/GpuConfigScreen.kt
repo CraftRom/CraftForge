@@ -185,7 +185,7 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
         }
     }
 
-    if (gpu.adrenoIdler != null || gpu.idleTimerMs != null) {
+    if (gpu.adrenoIdler != null || gpu.idleTimerMs != null || gpu.powerPolicies.size > 1) {
         StyledBlockCard(styles = styles, title = stringResource(R.string.gpu_idle_section)) {
             gpu.adrenoIdler?.let { enabled ->
                 val idlerTitle = stringResource(R.string.gpu_idler)
@@ -218,6 +218,23 @@ private fun GpuControls(gpu: GpuState, styles: InfoCardStyles, onChange: ((GpuSt
                     val value = selected.removeSuffix(" ms")
                     onChange { it.copy(idleTimerMs = value) }
                     writer.write(timerTitle, listOfNotNull(gpu.device.idleTimerPath), value, GpuController.KEY_IDLE_TIMER) { actual -> onChange { it.copy(idleTimerMs = actual) } }
+                }
+            }
+            if (gpu.powerPolicy != null && gpu.powerPolicies.size > 1) {
+                if (gpu.adrenoIdler != null || gpu.idleTimerMs != null) SettingsDivider(styles)
+                val policyTitle = stringResource(R.string.gpu_power_policy)
+                SettingsDropdownRow(
+                    title = policyTitle,
+                    subtitle = stringResource(R.string.gpu_power_policy_subtitle),
+                    currentValue = gpu.powerPolicy,
+                    availableValues = gpu.powerPolicies,
+                    isRooted = true,
+                    styles = styles
+                ) { selected ->
+                    onChange { it.copy(powerPolicy = selected) }
+                    writer.write(policyTitle, listOfNotNull(gpu.device.powerPolicyPath), selected, GpuController.KEY_POWER_POLICY) { actual ->
+                        onChange { it.copy(powerPolicy = NodeValues.selected(actual)) }
+                    }
                 }
             }
         }

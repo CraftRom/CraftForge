@@ -297,6 +297,8 @@
     <string name="gpu_idler_subtitle">Aggressively drops the GPU frequency when idle to save battery.</string>
     <string name="gpu_idle_timer">GPU Idle Timer</string>
     <string name="gpu_idle_timer_subtitle">Time before the GPU sleeps. Higher is smoother, lower saves battery.</string>
+    <string name="gpu_power_policy">GPU core power-off</string>
+    <string name="gpu_power_policy_subtitle">coarse_demand turns the GPU off when it is not needed. always_on keeps it powered: less delay, but more heat and battery use.</string>
     <string name="gpu_boost_section">Advanced Rendering</string>
     <string name="gpu_boost" translatable="false">Adreno Boost</string>
     <string name="gpu_boost_subtitle">Raises the frequency faster under heavy 3D load.</string>
@@ -1673,6 +1675,18 @@
     <string name="probe_watermark_boost_help">How much extra memory the kernel frees when memory gets fragmented. 0 turns it off, so there are fewer stalls under load.</string>
     <string name="probe_compaction">Background memory compaction</string>
     <string name="probe_compaction_help">How actively the kernel defragments memory in advance. 0 turns it off and saves battery. Higher values help large allocations.</string>
+    <string name="probe_read_expire">Read deadline (ms)</string>
+    <string name="probe_read_expire_help">For the mq-deadline scheduler. Lower means reads wait less behind large writes, but overall speed may drop. Changing the scheduler resets this value.</string>
+    <string name="probe_low_latency">Priority for the app in use</string>
+    <string name="probe_low_latency_help">For the BFQ scheduler. 1 puts requests of the apps you are using first, 0 gives higher overall speed. Changing the scheduler resets this value.</string>
+    <string name="probe_slice_idle">Pause for the next request (ms)</string>
+    <string name="probe_slice_idle_help">For the BFQ scheduler. How long storage waits for the next request of the same app. On UFS, 0 is usually faster, but apps share access less evenly. Changing the scheduler resets this value.</string>
+    <string name="probe_read_lat">Target read delay (ns)</string>
+    <string name="probe_read_lat_help">For the Kyber scheduler. Lower holds back other requests more so that reads answer sooner. 2000000 is 2 ms. Changing the scheduler resets this value.</string>
+    <string name="probe_ddr">Minimum memory frequency</string>
+    <string name="probe_ddr_help">Memory will not slow down below this frequency. Higher means fewer stutters in games but noticeably more battery use, even when idle. The lowest value restores normal behavior.</string>
+    <string name="probe_llcc">Minimum system cache frequency</string>
+    <string name="probe_llcc_help">The cache shared by the CPU, GPU and other blocks will not slow down below this frequency. Higher means faster access to data but more battery use.</string>
     <string name="probe_rt_min">Boost for real-time tasks</string>
     <string name="probe_rt_min_help">Minimum CPU demand of real-time tasks, 0–1024. 1024 asks for the highest frequency for each of them. Lower saves battery, but too low can cause stutter or sound glitches.</string>
     <string name="probe_pelt">CPU load tracking speed</string>

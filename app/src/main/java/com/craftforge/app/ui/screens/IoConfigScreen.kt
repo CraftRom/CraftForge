@@ -40,6 +40,7 @@ import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.DataDisk
+import com.craftforge.app.util.IO_SCHEDULER_KEYS
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.KernelValidation
 import com.craftforge.app.util.NodeValues
@@ -130,6 +131,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var blockDevice by remember { mutableStateOf(virtualUnknownText) }
     var schedulerPaths by remember { mutableStateOf(emptyList<String>()) }
     var currentIo by remember { mutableStateOf(loadingText) }
+    var schedulerChanges by remember { mutableIntStateOf(0) }
     var availableIos by remember { mutableStateOf(emptyList<String>()) }
     var currentReadAhead by remember { mutableStateOf(loadingText) }
     var readAheadPaths by remember { mutableStateOf(emptyList<String>()) }
@@ -411,8 +413,12 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             isRooted = isRooted,
                             styles = styles
                         ) { selected ->
+                            val lost = if (selected == currentIo) emptySet() else IO_SCHEDULER_KEYS
                             currentIo = selected
-                            writer.write(resources.getString(R.string.io_scheduler_title), schedulerPaths, selected, "saved_scheduler") { currentIo = NodeValues.selected(it).ifBlank { unknownText } }
+                            writer.write(resources.getString(R.string.io_scheduler_title), schedulerPaths, selected, "saved_scheduler", lost) {
+                                currentIo = NodeValues.selected(it).ifBlank { unknownText }
+                                schedulerChanges++
+                            }
                         }
                     }
 
@@ -586,7 +592,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 }
             }
 
-            if (isRooted) ExtraControls("Io", styles)
+            if (isRooted) ExtraControls("Io", styles, refresh = schedulerChanges)
             val showAdvVmSection = mglruPath != null || watermarkPath != null || !isRooted
             if (showAdvVmSection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.io_section_adv_vm)) {

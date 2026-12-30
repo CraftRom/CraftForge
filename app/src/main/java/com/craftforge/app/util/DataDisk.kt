@@ -70,7 +70,7 @@ data class DataDisk(val name: String, val layers: List<String>) {
         fun ownsQueue(path: String): Boolean {
             val root = path.substringBeforeLast("/sys/block/")
             val disk = detect(root) ?: return false
-            val leaf = path.substringAfterLast('/')
+            val leaf = path.substringAfter("/queue/")
             return disk.devicesFor(leaf).any { path == "$root/sys/block/$it/queue/$leaf" }
         }
     }

@@ -94,6 +94,7 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 | Memory | Swappiness, page clustering, cache pressure, reclaim reserves, MGLRU and dirty ratios. ZRAM shows compression and memory use. On kernels with multiple compressors, data already in ZRAM can be recompressed with a stronger algorithm on request. Rebuilds require one active ZRAM device and restorable settings. |
 | Storage | Scheduler, read-ahead, queue depth and supported queue flags after verifying the backing disk for user data. |
 | Network | Available TCP congestion algorithms, Fast Open, ECN, socket buffer ceilings and IPv6 settings. |
+| Fine tuning | Settings of the mq-deadline, BFQ and Kyber schedulers, the Mali power policy, and lower limits for the memory and system cache frequency on Snapdragon kernels 5.10 and newer. |
 | Charging | Hardware charge thresholds where available. For supported charging switches, a separate watchdog can resume charging if the app closes. |
 | Apps | Background activity level, background mobile data and force stop. On Android 14 and later, game mode and rendering resolution for games. Root or Shizuku. |
 

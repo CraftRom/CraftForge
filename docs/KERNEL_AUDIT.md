@@ -22,6 +22,9 @@ The root screens, support report and diagnostic export share the additional cont
 
 | Area | Probe and constraints |
 |---|---|
+| Memory bus | Qualcomm `bus_dcvs/{DDR,LLCC}/boost_freq` only, with a value from `available_frequencies`. It is a floor for the shared vote. No upper limit is offered: the display, camera and modem share the same memory. MediaTek `mtk-dvfsrc-devfreq` is left out: its `userspace` governor can keep the raised frequency after the floor is removed. |
+| Mali | `power_policy` accepts only a name the driver lists. |
+| Scheduler settings | Write `queue/iosched` after the scheduler. Choosing another scheduler drops them, as the kernel does. |
 | VM | Limit min_free_kbytes to 1/256 through 1/32 of MemTotal, extra_free_kbytes to at most 1/128. Limit MGLRU min_ttl_ms to 500 ms. Preserve dirty byte mode. |
 | Storage | Resolve the physical data queue through device-mapper and partition links. Offer nomerges and rq_affinity values 0, 1 and 2. Offer wbt_lat_usec from 0 to 10000 only when it can be read. |
 | ZRAM | Read mm_stat for the compression ratio and memory use. A nonzero mem_limit must leave at least 64 MiB above current use and be between half and all of disksize. Zero removes the cap. A cap can still cause write failures as usage grows. |

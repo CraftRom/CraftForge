@@ -165,6 +165,32 @@ class GpuDriversTest {
     }
 
     @Test
+    fun `mali power policy is one of those the driver lists`() = runBlocking {
+        val base = "sys/class/misc/mali0/device"
+        node("$base/governor", "quickstep")
+        node("$base/available_frequencies", "150000 890000")
+        node("$base/scaling_max_freq", "890000")
+        assertTrue(gpu.read()!!.powerPolicies.isEmpty())
+
+        val policy = node("$base/power_policy", "[coarse_demand] always_on \n")
+        RootManager.clearNodeCaches()
+        val state = gpu.read()!!
+        assertEquals("coarse_demand", state.powerPolicy)
+        assertEquals(listOf("coarse_demand", "always_on"), state.powerPolicies)
+
+        prefs.edit(commit = true) { clear().putString(GpuController.KEY_POWER_POLICY, "demand") }
+        val rejected = mutableListOf<String>()
+        assertFalse(gpu.applySaved(prefs) { rejected += it }.single().ok)
+        assertEquals(listOf(GpuController.KEY_POWER_POLICY), rejected)
+        assertTrue(policy.readText().startsWith("[coarse_demand]"))
+
+        prefs.edit(commit = true) { putString(GpuController.KEY_POWER_POLICY, "always_on") }
+        assertTrue(gpu.applySaved(prefs).single().ok)
+        assertEquals("always_on", policy.readText())
+        assertEquals(listOf("always_on"), gpu.savedTargets(prefs).map { it.value })
+    }
+
+    @Test
     fun `older mediatek table`() {
         val raw = "[00] freq = 836000, vgpu = 65000\n[01] freq = 700000, vgpu = 60000\n"
         assertEquals(listOf(836_000L, 700_000L), GpuController.parseFrequencies(raw, isOppTable = true))
