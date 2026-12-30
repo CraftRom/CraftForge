@@ -111,7 +111,7 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         styles = styles,
                         onValueSelected = { selected ->
                             currentTcp = selected
-                            writer.write(resources.getString(R.string.net_tcp), listOfNotNull(tcpPath), selected, "saved_tcp") { currentTcp = it }
+                            writer.write(resources.getString(R.string.net_tcp), listOfNotNull(tcpPath), selected, "saved_tcp") { currentTcp = it.ifBlank { resources.getString(R.string.common_unknown) } }
                         }
                     )
                 }

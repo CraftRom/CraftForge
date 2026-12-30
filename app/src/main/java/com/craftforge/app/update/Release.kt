@@ -16,7 +16,8 @@ data class Release(
     val isPrerelease: Boolean
 ) {
     companion object {
-        private val APK = Regex("CraftForge-v(\\d+)\\.(\\d+)\\.(\\d+)(?:-[0-9A-Za-z.]+)??-build(\\d+)\\.apk")
+        /** Довжину чисел обмежено, щоб вони вміщалися в Int: виняток відкинув би весь список випусків. */
+        private val APK = Regex("CraftForge-v(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(?:-[0-9A-Za-z.]+)??-build(\\d{1,9})\\.apk")
 
         /** Та сама формула, що й у release.yml: номер збірки на пристрої порівнюється саме з нею. */
         internal fun versionCode(apkName: String): Int? {

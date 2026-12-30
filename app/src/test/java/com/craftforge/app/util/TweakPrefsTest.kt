@@ -1,6 +1,7 @@
 package com.craftforge.app.util
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,5 +62,20 @@ class TweakPrefsTest {
         assertEquals("1800" to "2400", saved())
         save(isMax = true, 600)
         assertEquals("600" to "600", saved())
+    }
+
+    /** Профіль перемикає служба, поки екран чи віджет читає той самий набір. */
+    @Test
+    fun `tweaks removed while reading never turn into the word null`() {
+        val real = TweakPrefs.open(RuntimeEnvironment.getApplication() as Context)
+        real.edit {
+            putString("saved_swappiness", "60")
+            putString("saved_scheduler", "none")
+        }
+        val changing = object : SharedPreferences by real {
+            override fun getAll(): MutableMap<String, *> = real.all.also { real.edit { remove("saved_swappiness") } }
+        }
+
+        assertEquals(mapOf("saved_swappiness" to "60", "saved_scheduler" to "none"), TweakPrefs.saved(changing))
     }
 }
