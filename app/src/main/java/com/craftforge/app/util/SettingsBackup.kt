@@ -92,7 +92,9 @@ class SettingsBackup internal constructor(
                     lowBattery = ref(rules.lowBattery),
                     charging = ref(rules.charging),
                     lowLevel = rules.lowLevel.coerceIn(5, 50),
-                    apps = rules.apps.mapNotNull { (app, profile) -> ref(profile)?.takeIf { PACKAGE.matches(app) }?.let { app to it } }.toMap()
+                    apps = rules.apps.mapNotNull { (app, profile) -> ref(profile)?.takeIf { PACKAGE.matches(app) }?.let { app to it } }.toMap(),
+                    hot = ref(rules.hot),
+                    hotLevel = rules.hotLevel.coerceIn(35, 60)
                 )
             )
         }

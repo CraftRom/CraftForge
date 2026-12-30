@@ -49,9 +49,12 @@ class AutoProfilesScreenTest {
 
         choose("Низький заряд", "Економний")
         choose("Поріг низького заряду", "30%")
+        choose("Гаряча батарея", "Економний")
+        choose("Поріг гарячої батареї", "45°C")
         choose("Не встановлено", "Прибрати")
-        assertEquals(AutoRules(lowBattery = TweakProfiles.ECONOMY, lowLevel = 30), auto.rules.value)
+        assertEquals(AutoRules(lowBattery = TweakProfiles.ECONOMY, lowLevel = 30, hot = TweakProfiles.ECONOMY, hotLevel = 45), auto.rules.value)
         compose.onNodeWithText("За 30% і менше, без заряджання.").assertExists()
+        compose.onNodeWithText("Від 45°C, доки не охолоне до 41°C.").assertExists()
         compose.onNodeWithText("Потрібен доступ до статистики").assertExists()
     }
 }

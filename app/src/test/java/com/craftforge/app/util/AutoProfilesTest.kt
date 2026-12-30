@@ -32,6 +32,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -94,7 +95,7 @@ class AutoProfilesTest {
     @Test
     fun `most important condition wins and deleted profiles are skipped`() {
         val rules = AutoRules(true, screenOff = "off", lowBattery = "low", charging = "power", lowLevel = 20, apps = mapOf("x.game" to "game"))
-        fun pick(state: DeviceState, exists: (String) -> Boolean = { true }) = rules.choose(state, exists)?.profile
+        fun pick(state: DeviceState, exists: (String) -> Boolean = { true }) = rules.choose(state, exists = exists)?.profile
         assertNull(pick(idle))
         assertEquals("low", pick(idle.copy(batteryPercent = 20)))
         assertEquals("power", pick(idle.copy(batteryPercent = 20, isCharging = true)))
@@ -114,8 +115,42 @@ class AutoProfilesTest {
     }
 
     @Test
+    fun `battery stays hot until it really cools down`() {
+        val heat = HeatLatch()
+        fun update(value: Float?, level: Int? = 42) = heat.update(value, level)
+        assertEquals(listOf(false, true, true, true, false, false), listOf(41.9f, 42f, 38.1f, null, 38f, 41f).map { update(it) })
+        assertTrue(update(43f))
+        // Нову межу порівнюємо з поточною температурою, а не з попереднім станом.
+        assertFalse(update(43f, 45))
+        assertTrue(update(45f, 45))
+        assertFalse(update(45f, null))
+        assertTrue("restarted service", HeatLatch(isHot = true).update(40f, 42))
+    }
+
+    @Test
+    fun `hot battery outranks everything else`() {
+        val rules = AutoRules(true, screenOff = "off", apps = mapOf("x.game" to "game"), hot = "cool")
+        assertEquals(AutoChoice(AutoTrigger.HOT, "cool"), rules.choose(idle.copy(app = "x.game"), isHot = true))
+        assertEquals("cool", rules.choose(idle.copy(isScreenOn = false), isHot = true)?.profile)
+        assertEquals("game", rules.choose(idle.copy(app = "x.game"), isHot = true) { it != "cool" }?.profile)
+    }
+
+    @Test
+    fun `hot profile ends only after cooling down`() {
+        auto.setRules(AutoRules(true, hot = night))
+        startEngine()
+        states.value = idle.copy(temperatureC = 42.5f)
+        await("not switched") { saved()["saved_test_b"] == "1" && auto.active.value != null }
+        states.value = idle.copy(temperatureC = 40f)
+        Thread.sleep(400)
+        assertEquals("1", saved()["saved_test_b"])
+        states.value = idle.copy(temperatureC = 37f)
+        await("not returned") { saved() == own && auto.active.value == null }
+    }
+
+    @Test
     fun `rules survive a restart`() {
-        val rules = AutoRules(true, screenOff = night, lowLevel = 30, apps = mapOf("x.game" to game))
+        val rules = AutoRules(true, screenOff = night, lowLevel = 30, apps = mapOf("x.game" to game), hot = night, hotLevel = 45)
         auto.setRules(rules)
         assertEquals(rules, AutoProfiles(file("auto")) { boot }.rules.value)
     }
@@ -254,6 +289,7 @@ class AutoProfilesTest {
     fun `battery, charger and screen are watched`() = runBlocking {
         val battery = Intent(Intent.ACTION_BATTERY_CHANGED)
             .putExtra(BatteryManager.EXTRA_LEVEL, 30).putExtra(BatteryManager.EXTRA_SCALE, 200).putExtra(BatteryManager.EXTRA_PLUGGED, 1)
+            .putExtra(BatteryManager.EXTRA_TEMPERATURE, 415)
         // Останній стан батареї система віддає одразу під час реєстрації приймача.
         var registrations = 0
         var releases = 0
@@ -270,9 +306,10 @@ class AutoProfilesTest {
         }
         shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
         val state = withTimeout(10_000) { DeviceStateWatcher(context, auto.rules).states().first() }
-        assertEquals(DeviceState(isScreenOn = false, isCharging = true, batteryPercent = 15), state)
+        assertEquals(DeviceState(isScreenOn = false, isCharging = true, batteryPercent = 15, temperatureC = 41.5f), state)
         assertEquals(1, registrations)
         assertEquals(1, releases)
+        assertNull("history would grow", withTimeout(10_000) { DeviceStateWatcher(context, auto.rules).powerStates().first() }.temperatureC)
     }
 
     @Test

@@ -42,7 +42,7 @@ class DeviceStateWatcher(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun states(): Flow<DeviceState> = channelFlow {
         // Обидві гілки мають отримувати події з одного приймача, особливо ACTION_SCREEN_OFF.
-        val power = powerStates().shareIn(this, SharingStarted.Eagerly, replay = 1)
+        val power = powerStates(withTemperature = true).shareIn(this, SharingStarted.Eagerly, replay = 1)
         val needsApp = combine(rules, power) { rules, state -> rules.enabled && rules.apps.isNotEmpty() && state.isScreenOn }
         val app = needsApp.distinctUntilChanged()
             // Порожній потік лишає останнє значення: після вмикання екрана профіль не блимає.
@@ -52,7 +52,8 @@ class DeviceStateWatcher(
             .distinctUntilChanged().collect { send(it) }
     }
 
-    fun powerStates(): Flow<DeviceState> = callbackFlow {
+    /** @param withTemperature вона змінюється часто, а історія батареї записує кожну зміну стану. */
+    fun powerStates(withTemperature: Boolean = false): Flow<DeviceState> = callbackFlow {
         val power = context.getSystemService(PowerManager::class.java)
         var battery: Intent? = null
         fun send() {
@@ -60,7 +61,8 @@ class DeviceStateWatcher(
                 DeviceState(
                     isScreenOn = power.isInteractive,
                     isCharging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
-                    batteryPercent = battery?.levelPercent()
+                    batteryPercent = battery?.levelPercent(),
+                    temperatureC = if (withTemperature) battery?.let(BatteryNow::from)?.temperatureC else null
                 )
             )
         }

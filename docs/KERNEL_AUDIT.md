@@ -23,11 +23,11 @@ The root screens, support report and diagnostic export share the additional cont
 | Area | Probe and constraints |
 |---|---|
 | VM | Limit min_free_kbytes to 1/256 through 1/32 of MemTotal, extra_free_kbytes to at most 1/128. Limit MGLRU min_ttl_ms to 500 ms. Preserve dirty byte mode. |
-| Storage | Resolve the physical data queue through device-mapper and partition links. Offer nomerges and rq_affinity values 0, 1 and 2. |
+| Storage | Resolve the physical data queue through device-mapper and partition links. Offer nomerges and rq_affinity values 0, 1 and 2. Offer wbt_lat_usec from 0 to 10000 only when it can be read. |
 | ZRAM | Read mm_stat for the compression ratio and memory use. A nonzero mem_limit must leave at least 64 MiB above current use and be between half and all of disksize. Zero removes the cap. A cap can still cause write failures as usage grows. |
 | CPU | Select per-policy or global rate limits for the current governor. Offer migration cost presets from 100000 to 1000000 ns. |
-| Tasks | Offer foreground uclamp.max and dex2oat uclamp.min when the peer limit is readable. Convert percentages to the 1024 scale only when the reported maximum exceeds 100. Values at or below 100 alone cannot distinguish the scales. |
-| Network | Socket buffer ceilings range from 212992 to 4194304 bytes. Preserve unrelated TCP Fast Open flags. Validate congestion control against the live list. |
+| Tasks | Offer uclamp.max for the top-app, foreground and system-background groups and dex2oat uclamp.min when the peer limit is readable. Convert percentages to the 1024 scale only when the reported maximum exceeds 100. Values at or below 100 alone cannot distinguish the scales. |
+| Network | Offer tcp_slow_start_after_idle values 0 and 1. Socket buffer ceilings range from 212992 to 4194304 bytes. Preserve unrelated TCP Fast Open flags. Validate congestion control against the live list. |
 
 ZRAM rebuilds require exactly one active ZRAM device. Other swap types can coexist. The app checks available memory with a 64 MiB reserve before swapoff. It refuses an ambiguous device or unreadable required state. The algorithm control preserves the original disk size. The internal resize path rounds up to the kernel page size. The recovery process checks its ownership token, a separate marker set by the swapoff shell, and the live swap status before acting. A device that disappears before swapoff must not be reset. Writeback configuration is restored when present. zsmalloc and writeback statistics are diagnostic only.
 
@@ -101,4 +101,5 @@ Compared by reading the source, not by running the kernels: mainline 4.4, 4.9, 4
 | wb_on | Since 5.12 in mainline, also in Android Common 5.10. May refuse writes. | Probed with the current value. |
 | cpuidle current_governor | Before 5.10 only with the cpuidle_sysfs_switch boot parameter. | Offered only when the node is writable. |
 | sched_boost | Levels 0 to 3 on Qualcomm up to 5.15, 4 since 6.1, 5 since 6.6. | Levels 0 to 3 are offered, others are shown as custom. |
+| wbt_lat_usec | Same accepted values in mainline 4.19, 5.10, 6.1, 6.12 and 6.18. Reading fails while throttling is not set up. Since 6.12 it reads as 0 while the scheduler (BFQ) turns throttling off, and a write may then have no effect. | Hidden when unreadable. The readback check reports an ignored write. |
 | nr_requests, rq_affinity, nomerges, read_ahead_kb | Same accepted values in 5.10, 6.12 and 6.18. | No change needed. |

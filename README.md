@@ -99,7 +99,7 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 ### Profiles and recovery
 
 - **Stock** attempts to restore recorded values. **Economy** limits performance cores and the GPU where supported. Save, export or import your own profiles and select them from Quick Settings.
-- **Automatic Profiles** can respond to charging, battery level, screen state or the foreground app. Automatic switches skip ZRAM rebuilds.
+- **Automatic Profiles** can respond to charging, battery level, battery temperature, screen state or the foreground app. Automatic switches skip ZRAM rebuilds.
 - **Tweak Keeper** checks for changed settings once a minute while the screen is on and stops retrying after three attempts.
 - **Risky Change Timer** rolls back selected changes unless you confirm within 15 seconds. **Bootloop Guard** disables automatic boot application after repeated early restarts.
 
@@ -113,7 +113,7 @@ The optional daily update check uses GitHub Releases. Before installation, Craft
 
 ## Build and test
 
-CraftForge uses Kotlin, Jetpack Compose, Material 3 and coroutines. Install JDK 21 and Android SDK Platform 36, then run the Gradle wrapper from the repository root.
+CraftForge uses Kotlin, Jetpack Compose, Material 3 and coroutines. Install JDK 21 and Android SDK Platform 37.1, then run the Gradle wrapper from the repository root.
 
 ```bash
 ./gradlew :app:assembleDebug

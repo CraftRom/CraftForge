@@ -83,7 +83,7 @@ internal object KernelValidation {
                 if (cap != 0L && (cap - 67108864 < used || cap !in size / 2..size)) return null
             }
             "cpu.uclamp.min", "cpu.uclamp.max" -> {
-                if (dir.substringAfterLast('/') !in listOf("foreground", "top-app", "background", "dex2oat")) return null
+                if (dir.substringAfterLast('/') !in listOf("foreground", "top-app", "background", "system-background", "dex2oat")) return null
                 val min = leaf.endsWith(".min")
                 val high = read("$dir/cpu.uclamp.max")
                 val scale = if ((high?.toIntOrNull() ?: 0) in 101..1024) 1024 else 100
