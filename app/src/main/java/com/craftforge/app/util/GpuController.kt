@@ -237,8 +237,9 @@ class GpuController internal constructor(private val root: String) {
         }
 
     private fun setMaxByIndex(device: GpuDevice, frequency: Long): RootManager.CmdResult {
-        val index = oppIndex(device, frequency)
-            ?: return RootManager.CmdResult(-1, "", "unknown_frequency", used = device.maxPath)
+        val table = oppTable(device)
+        val index = table.entries.firstOrNull { it.value == frequency }?.key
+            ?: return RootManager.CmdResult(-1, "", if (table.isEmpty()) "node_unreadable" else "unknown_frequency", used = device.maxPath)
         return RootManager.writeNode(device.maxPath, index.toString())
     }
 
@@ -276,7 +277,7 @@ class GpuController internal constructor(private val root: String) {
             saved.governor?.let {
                 val path = state.device.governorPath!!
                 val result = if (it in state.governors) RootManager.writeNode(path, it)
-                    else RootManager.CmdResult(-1, "", "governor_unavailable", used = path)
+                    else RootManager.CmdResult(-1, "", if (state.governors.isEmpty()) "node_unreadable" else "governor_unavailable", used = path)
                 add(result)
                 if (result.isRejected) onRejected(KEY_GOVERNOR)
             }

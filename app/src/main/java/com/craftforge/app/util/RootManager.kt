@@ -67,12 +67,13 @@ object RootManager {
     const val ERR_TIMEOUT = "timeout"
     const val ERR_READBACK_MISMATCH = "readback_mismatch"
 
-    private val TEMPORARY_ERRORS = setOf(ERR_TIMEOUT, "no_su", "shell_dead", "node_missing", "node_unreadable")
+    private val TEMPORARY_ERRORS = setOf(ERR_TIMEOUT, "no_su", "shell_dead", "node_missing", "node_unreadable", "storage_changed")
     private val TEMPORARY_TEXTS = listOf("resource busy", "broken pipe", "stream closed")
 
     /**
      * Завадило щось тимчасове: зник root, не відповіла оболонка, вузол зайнятий чи його ще немає. Про саме значення це
-     * нічого не каже, тож вибір користувача через таку помилку забувати не можна.
+     * нічого не каже, тож вибір користувача через таку помилку забувати не можна. Так само, коли не вдалося з'ясувати, на
+     * якому диску лежить /data.
      */
     internal fun isTemporary(error: String): Boolean {
         val reason = error.removePrefix("rollback_failed: ").lowercase()
@@ -326,7 +327,10 @@ object RootManager {
         return ok
     }
 
-    fun nodeWritable(path: String, forceRefresh: Boolean = false): Boolean {
+    fun nodeWritable(path: String, forceRefresh: Boolean = false): Boolean = nodeWritableOrNull(path, forceRefresh) == true
+
+    /** null — перевірити не вдалося (немає root, оболонка не відповіла), тож висновків робити не можна. */
+    internal fun nodeWritableOrNull(path: String, forceRefresh: Boolean = false): Boolean? {
         if (!forceRefresh) {
             writableCache[path]?.let { return it }
         }
@@ -337,11 +341,10 @@ object RootManager {
         val r = execRoot(
             "[ -w $quoted ] && case \"\$(stat -L -c %A $quoted)\" in ??w*|?????w*|????????w*) echo 1;; *) echo 0;; esac || echo 0"
         )
-        val ok = r.ok && r.out == "1"
-        if (r.ok) {
-            if (ok) cachePut(existsCache, path, true)
-            cachePut(writableCache, path, ok)
-        }
+        if (!r.ok) return null
+        val ok = r.out == "1"
+        if (ok) cachePut(existsCache, path, true)
+        cachePut(writableCache, path, ok)
         return ok
     }
 
@@ -513,8 +516,10 @@ object RootManager {
         val touched = mutableListOf<Pair<String, String>>()
         val results = mutableListOf<CmdResult>()
         val validated = writes.map { (path, raw) ->
-            val value = KernelValidation.target(path, raw)
-                ?: return listOf(CmdResult(-1, "", "EINVAL", used = path))
+            // Перевірка спирається на сусідні вузли. Якщо якийсь не прочитався, саме значення може бути й придатним.
+            var isUnknown = false
+            val value = KernelValidation.target(path, raw) { node -> readNode(node, forceRefresh = true).also { if (it == null) isUnknown = true } }
+                ?: return listOf(CmdResult(-1, "", if (isUnknown) "node_unreadable" else "EINVAL", used = path))
             path to value
         }
         for ((path, value) in validated) {
