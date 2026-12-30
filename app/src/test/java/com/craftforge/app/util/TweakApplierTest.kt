@@ -148,6 +148,8 @@ class TweakApplierTest {
         fun check(vararg props: Pair<String, String>) = Mmd.isSettingUp { props.toMap()[it].orEmpty() }
         assertFalse(check())
         assertTrue(check("init.svc.mmd_setup" to "running"))
+        assertTrue(check("mmd.zram.enabled" to "1", "mmd.enabled_aconfig" to "1"))
+        assertFalse(check("mmd.zram.enabled" to "1", "mmd.enabled_aconfig" to "0"))
         assertFalse(check("mmd.zram.enabled" to "false"))
         assertTrue(check("mmd.zram.enabled" to "true"))
         assertFalse(check("mmd.zram.enabled" to "true", "mmd.enabled_aconfig" to "false"))
@@ -169,6 +171,20 @@ class TweakApplierTest {
             assertEquals(mapOf("saved_zram_comp" to "lz4", "saved_zram_size" to "${2L shl 30}"), TweakPrefs.saved(prefs))
         } finally {
             TweakApplier.bootCount = before
+        }
+    }
+
+    @Test
+    @Config(sdk = [31, 35, 37])
+    fun detectsBackportedSetupFromLiveProperties() {
+        val key = "init.svc.mmd_setup"
+        try {
+            org.robolectric.shadows.ShadowSystemProperties.override(key, "running")
+            assertTrue(Mmd.readIsSettingUp())
+            org.robolectric.shadows.ShadowSystemProperties.override(key, "stopped")
+            assertFalse(Mmd.readIsSettingUp())
+        } finally {
+            org.robolectric.shadows.ShadowSystemProperties.override(key, "")
         }
     }
 }

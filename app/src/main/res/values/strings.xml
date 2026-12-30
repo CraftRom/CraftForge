@@ -1623,6 +1623,8 @@
     <string name="probe_dex_min_help">Minimum CPU utilization in percent for dex2oat. Higher values can increase heat during installation.</string>
     <string name="probe_swap_recovery_failed">Could not confirm that swap is active. Save your work and restart the device.</string>
     <string name="probe_restore_failed">Could not restore all settings. Check the current values.</string>
+    <string name="zram_setup_running">Android is setting up ZRAM. Try again after startup.</string>
+    <string name="zram_memory_unavailable">Could not check RAM. ZRAM was left unchanged.</string>
     <string name="probe_guard_unavailable">Recovery process unavailable. ZRAM was left unchanged.</string>
     <string name="probe_timeout">The operation timed out. Check the current state before retrying.</string>
     <string name="probe_swap_unavailable">A single active ZRAM device could not be confirmed.</string>

@@ -495,7 +495,8 @@ class ZramManagerTest {
     fun liveSetupDefersSwapoffEvenAfterPreparation() = runBlocking {
         val fake = FakeKernel()
         val backend = object : ZramBackend by fake {
-            override fun setupRunning() = true
+            var checks = 0
+            override fun setupRunning() = ++checks == 2
         }
         val failure = ZramManager(backend).applyCompressionAlgorithm("zstd")
         assertEquals("mmd_setup_running", failure.err)
@@ -525,6 +526,69 @@ class ZramManagerTest {
         }
         assertEquals("guard_unavailable", ZramManager(backend).rebuild("zstd").err)
         assertEquals(listOf("swapoff '/dev/block/zram0'", "swapon '/dev/block/zram0'"), fake.commands)
+        fake.assertIntact("lz4")
+    }
+
+    @Test
+    fun mixedSwapSkipsGlobalPageReader() = runBlocking {
+        val fake = FakeKernel(usedKb = 80_000)
+        var reads = 0
+        val backend = object : ZramBackend by fake {
+            override fun read(path: String) = if (path == ZramManager.SWAPS_PATH)
+                fake.read(path) + "\n/data/swapfile file 8000000 3000000 -3" else fake.read(path)
+            override fun readBack(timeoutSec: Long) { reads++ }
+        }
+        assertTrue(ZramManager(backend).rebuild("zstd").ok)
+        assertEquals(0, reads)
+        fake.assertIntact("zstd")
+    }
+
+    @Test
+    fun stalePoolStatisticsCannotConsumeMemoryReserve() = runBlocking {
+        val fake = FakeKernel(usedKb = 1_000, availableKb = 50_000)
+        val backend = object : ZramBackend by fake {
+            override fun read(path: String) = if (path.endsWith("/mm_stat"))
+                "0 0 268435456 0 0 0 0" else fake.read(path)
+        }
+        assertEquals(ZramManager.REASON_LOW_MEMORY, ZramManager(backend, 1).rebuild("zstd").err)
+        assertTrue(fake.commands.isEmpty())
+        fake.assertIntact("lz4")
+    }
+
+    @Test
+    fun duplicateCompressorPriorityBlocksReset() = runBlocking {
+        val fake = FakeKernel()
+        val backend = object : ZramBackend by fake {
+            override fun readRecompression(sys: String) = "#1: [zstd]\n#1: [lz4]"
+        }
+        assertEquals("zram_config_protected", ZramManager(backend).rebuild("zstd").err)
+        assertTrue(fake.commands.isEmpty())
+        fake.assertIntact("lz4")
+    }
+
+    @Test
+    fun setupAlreadyRunningSkipsReadBack() = runBlocking {
+        val fake = FakeKernel(usedKb = 80_000)
+        var reads = 0
+        val backend = object : ZramBackend by fake {
+            override fun setupRunning() = true
+            override fun readBack(timeoutSec: Long) { reads++ }
+        }
+        assertEquals("mmd_setup_running", ZramManager(backend).rebuild("zstd").err)
+        assertEquals(0, reads)
+        fake.assertIntact("lz4")
+    }
+
+    @Test
+    fun unknownRamDoesNotAllowUnboundedResize() = runBlocking {
+        val fake = FakeKernel()
+        val backend = object : ZramBackend by fake {
+            override fun read(path: String) = if (path == ZramManager.MEMINFO_PATH)
+                "MemAvailable: 2000000 kB" else fake.read(path)
+        }
+        val result = ZramManager(backend).rebuild(null, 1L shl 40)
+        assertEquals("memory_unavailable", result.err)
+        assertTrue(fake.commands.isEmpty())
         fake.assertIntact("lz4")
     }
 }

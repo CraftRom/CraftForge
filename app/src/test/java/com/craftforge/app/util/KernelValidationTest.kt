@@ -70,7 +70,7 @@ class KernelValidationTest {
     fun `swappiness above 100 is not offered to kernels that reject it`() {
         fun max(release: String?, current: Int? = 60) = KernelValidation.maxSwappiness(release, current)
         listOf("4.9.337-perf", "4.14.190", "4.19.157-perf+", "5.4.210-qgki").forEach { assertEquals(it, 100, max(it)) }
-        listOf("5.10.66-android12-9", "6.1.75", "6.12.0", null, "weird").forEach { assertEquals(it, 200, max(it)) }
+        listOf("5.10.66-android12-9", "6.1.75", "6.12.0", null, "weird", "999999999999.4").forEach { assertEquals(it, 200, max(it)) }
         // Виробник підняв межу на старому ядрі.
         assertEquals(200, max("4.19.157-perf+", 160))
     }
@@ -121,5 +121,25 @@ class KernelValidationTest {
         assertTrue("saved_probe_top-app_schedtune_boost" in keys)
         // Ключі вже збережених твіків змінювати не можна.
         assertTrue("saved_probe_foreground_cpu_uclamp_max" in keys)
+    }
+
+    @Test
+    fun legacyZramUsesMemUsedTotalOnlyWhenMmStatIsAbsent() {
+        val dir = "/sys/block/zram0"
+        val nodes = mutableMapOf(
+            "/proc/swaps" to "Filename Type Size Used Priority\n/dev/zram0 partition 1048572 65536 -1",
+            "$dir/disksize" to "1073741824", "$dir/mem_used_total" to "33554432"
+        )
+        fun target() = KernelValidation.target("$dir/mem_limit", "536870912", nodes::get)
+        assertEquals("536870912", target())
+        nodes["$dir/mm_stat"] = "0 0 520000000 0 0 0 0"
+        assertNull(target())
+        nodes["$dir/mm_stat"] = "0 0 -1"
+        assertNull(target())
+        nodes.remove("$dir/mm_stat")
+        nodes["$dir/mem_used_total"] = "520000000"
+        assertNull(target())
+        nodes.remove("$dir/mem_used_total")
+        assertNull(target())
     }
 }

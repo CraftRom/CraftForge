@@ -16,6 +16,16 @@ object NodeValues {
     private val TRUE_VALUES = setOf("1", "y", "yes", "on", "true", "enabled")
     private val FALSE_VALUES = setOf("0", "n", "no", "off", "false", "disabled")
 
+    private val KERNEL_RELEASE = Regex("""^(\d+)\.(\d+)""")
+
+    /** Для евристик, яких не можна перевірити через sysfs. Невідома версія не дає відповіді. */
+    fun kernelBefore(release: String?, major: Int, minor: Int): Boolean? {
+        val (a, b) = KERNEL_RELEASE.find(release.orEmpty())?.destructured ?: return null
+        val first = a.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val second = b.toIntOrNull() ?: return null
+        return first < major || (first == major && second < minor)
+    }
+
     fun normalize(value: String): String = value.trim().replace(WHITESPACE, " ")
 
     /** `"mq-deadline [none] bfq"` -> `"none"`; рядок без дужок повертається як є. */

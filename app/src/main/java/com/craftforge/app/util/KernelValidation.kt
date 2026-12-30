@@ -14,8 +14,7 @@ internal object KernelValidation {
      * поточне значення зазвичай уже більше за 100.
      */
     fun maxSwappiness(release: String?, current: Int?): Int {
-        val version = release?.let { Regex("^(\\d+)\\.(\\d+)").find(it) }?.groupValues?.drop(1)?.map { it.toInt() }
-        val isOld = version != null && (version[0] < 5 || version[0] == 5 && version[1] < 8)
+        val isOld = NodeValues.kernelBefore(release, 5, 8) == true
         return if (isOld && (current ?: 0) <= 100) 100 else 200
     }
 
@@ -75,7 +74,10 @@ internal object KernelValidation {
             "mem_limit" -> {
                 val root = dir.substringBeforeLast("/sys/block/")
                 if (ZramManager.active(read("$root/proc/swaps"))?.name != dir.substringAfterLast('/')) return null
-                val used = tokens("$dir/mm_stat").getOrNull(2)?.toLongOrNull() ?: return null
+                // До появи mm_stat у 4.1 драйвер показував витрати пам'яті окремим вузлом.
+                val stats = read("$dir/mm_stat")
+                val pool = if (stats == null) read("$dir/mem_used_total")?.trim() else NodeValues.options(stats).getOrNull(2)
+                val used = pool?.toLongOrNull()?.takeIf { it >= 0 } ?: return null
                 val size = read("$dir/disksize")?.toLongOrNull() ?: return null
                 val cap = value.toLong()
                 if (cap != 0L && (cap - 67108864 < used || cap !in size / 2..size)) return null

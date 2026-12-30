@@ -1568,6 +1568,8 @@
     <string name="probe_dex_min_help">Мінімальне завантаження CPU у відсотках для dex2oat. Вищі значення можуть посилити нагрів під час встановлення.</string>
     <string name="probe_swap_recovery_failed">Не вдалося підтвердити роботу swap. Збережіть дані та перезавантажте пристрій.</string>
     <string name="probe_restore_failed">Не вдалося відновити всі налаштування. Перевірте поточні значення.</string>
+    <string name="zram_setup_running">Android налаштовує ZRAM. Повторіть спробу після завантаження системи.</string>
+    <string name="zram_memory_unavailable">Не вдалося перевірити оперативну пам’ять. ZRAM залишено без змін.</string>
     <string name="probe_guard_unavailable">Процес відновлення недоступний. Налаштування ZRAM залишилися без змін.</string>
     <string name="probe_timeout">Час очікування вичерпано. Перевірте поточний стан перед повторною спробою.</string>
     <string name="probe_swap_unavailable">Не вдалося підтвердити наявність одного активного пристрою ZRAM.</string>
