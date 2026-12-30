@@ -25,3 +25,6 @@
 
 # Shizuku створює службу за назвою класу у своєму процесі.
 -keep class com.craftforge.app.shell.ShellService { <init>(...); }
+
+# Запускає app_process за назвою класу.
+-keep class com.craftforge.app.util.SwapReader { public static void main(java.lang.String[]); }

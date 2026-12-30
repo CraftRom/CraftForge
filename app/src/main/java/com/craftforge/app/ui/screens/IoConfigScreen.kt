@@ -192,6 +192,9 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         val raw = withContext(Dispatchers.IO) { RootManager.readNode(path, forceRefresh = true) } ?: return@LaunchedEffect
         availableZramComps = NodeValues.options(raw)
         currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
+        // На час перебудови swappiness дорівнює нулю, і саме його міг прочитати щойно відкритий екран.
+        val swappiness = withContext(Dispatchers.IO) { RootManager.readNode("/proc/sys/vm/swappiness", forceRefresh = true) }
+        if (swappinessPath != null && swappiness != null) currentSwappiness = displayForRaw(swappiness, swappinessLevels)
     }
 
     var isLoading by remember { mutableStateOf(isRooted) }

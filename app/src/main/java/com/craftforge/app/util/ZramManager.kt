@@ -1,9 +1,13 @@
 package com.craftforge.app.util
 
 import android.os.Process
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -26,6 +30,12 @@ interface ZramBackend {
     fun write(path: String, value: String): RootManager.CmdResult
     fun exec(cmd: String, timeoutSec: Long): RootManager.CmdResult
     fun swapOff(device: String, timeoutSec: Long) = exec("swapoff ${RootManager.shellQuote(device)}", timeoutSec)
+
+    /** Швидко повертає сторінки в пам'ять ще до swapoff. Лише допомога: що не вдалося, забере swapoff. */
+    fun readBack(timeoutSec: Long) = Unit
+
+    /** Закриває застосунки, які система тримає лише про запас. */
+    fun closeCached() = Unit
 
     /**
      * Запускає окремий процес root, який сам увімкне swap, якщо застосунок зникне посеред операції:
@@ -57,10 +67,20 @@ private object RootZramBackend : ZramBackend {
     override fun swapOff(device: String, timeoutSec: Long): RootManager.CmdResult {
         val pattern = RootManager.shellQuote("^$device[[:space:]]")
         return RootManager.execRootIsolated(
-            "grep -Eq $pattern /proc/swaps && cat $GUARD_TOKEN > $GUARD_TOKEN.armed && " +
+            RootManager.LEAVE_CGROUPS + "renice -n -10 \$\$ >/dev/null 2>&1; grep -Eq $pattern /proc/swaps && cat $GUARD_TOKEN > $GUARD_TOKEN.armed && " +
                 "timeout $timeoutSec swapoff ${RootManager.shellQuote(device)}",
             timeoutSec + CLIENT_MARGIN_SEC
         )
+    }
+
+    override fun readBack(timeoutSec: Long) {
+        if (!SwapReader.isWorthIt(System.getProperty("os.version"))) return
+        val apk = SwapReader.apk ?: return
+        RootManager.execRootIsolated(RootManager.LEAVE_CGROUPS + SwapReader.command(apk, pageSize(), timeoutSec), timeoutSec + CLIENT_MARGIN_SEC)
+    }
+
+    override fun closeCached() {
+        RootManager.execRootIsolated("timeout 10 am kill-all", 10 + CLIENT_MARGIN_SEC)
     }
 
     // An empty recompression list is valid. A failed read is not evidence of an empty list.
@@ -99,8 +119,8 @@ data class ZramChoice(val algorithm: String? = null, val sizeBytes: Long? = null
 class ZramManager internal constructor(
     private val backend: ZramBackend,
     private val swapOffPollMs: Long = 1_000L,
-    /** Причина для звіту: повідомлення на екрані зникає, а без неї не видно, що саме завадило. */
-    private val onRefused: (String) -> Unit = {},
+    /** Для звіту: повідомлення на екрані зникає, а без запису не видно, що завадило чи що тривало довго. */
+    private val onLog: (String) -> Unit = {},
     /** Отримує попередній алгоритм безпосередньо перед зміною: після неї процес може вже не дожити до запису. */
     private val onChanged: (String, String) -> Unit = { _, _ -> }
 ) {
@@ -123,7 +143,7 @@ class ZramManager internal constructor(
             rebuildLocked(algorithm, requestedBytes, expectedPath, onProgress)
         } catch (e: Exception) {
             failure(e.message ?: "zram_exception")
-        }.also { if (!it.ok) runCatching { onRefused(describe(ZramChoice(algorithm, requestedBytes), it.err)) } }
+        }.also { if (!it.ok) runCatching { onLog(describe(ZramChoice(algorithm, requestedBytes), it.err)) } }
     }
 
     private suspend fun rebuildLocked(
@@ -170,15 +190,33 @@ class ZramManager internal constructor(
             val mem = if (backend.exists("$sys/mem_limit")) {
                 limit()?.takeIf { it >= 0 } ?: return@withLock failure("mem_limit_unreadable")
             } else null
-            val free = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
-            if (!hasRoom(swap.usedKb, sys, free)) return@withLock failure(REASON_LOW_MEMORY)
-            if (bytes / 1024 <= swap.usedKb) return@withLock failure(REASON_SIZE_IN_USE)
+            fun obstacle(): String? {
+                val latest = active(backend.read(SWAPS_PATH))
+                if (latest?.path != swap.path || latest.priority != swap.priority) return "zram_device_changed"
+                val free = readMemAvailableKb() ?: return "memory_unavailable"
+                return when {
+                    !hasRoom(latest.usedKb, sys, free) -> REASON_LOW_MEMORY
+                    bytes / 1024 <= latest.usedKb -> REASON_SIZE_IN_USE
+                    else -> null
+                }
+            }
+            var obstacle = obstacle()
+            if (obstacle == REASON_LOW_MEMORY || obstacle == REASON_SIZE_IN_USE) {
+                backend.closeCached()
+                // Пам'ять завершених процесів звільняється не одразу.
+                for (check in 1..CLOSE_POLLS) {
+                    obstacle = obstacle()
+                    if (obstacle == null) break
+                    delay(swapOffPollMs)
+                }
+            }
+            if (obstacle != null) return@withLock failure(obstacle)
             val rescue = recovery(quoted, before, size, device, swap.priority, sys, streamSetting, mem, secondary)
             if (!backend.startGuard(rescue, swap.name)) return@withLock failure("guard_unavailable")
             fun enabled(): Boolean? = parseSwaps(backend.read(SWAPS_PATH))?.any { it.name == swap.name }
             suspend fun configure(algo: String, disk: Long, rollback: Boolean): String? {
                 if (enabled() != false) return "swap_not_confirmed_off"
-                if (!rollback) progress(ZramApplyStage.RESETTING, 45)
+                if (!rollback) progress(ZramApplyStage.RESETTING, 82)
                 val reset = backend.write("$sys/reset", "1")
                 if (!reset.ok) return reset.err.ifBlank { "reset_failed" }
                 var degraded: String? = null
@@ -188,7 +226,7 @@ class ZramManager internal constructor(
                     degraded = result.err.ifBlank { "${leaf}_restore_failed" }
                     return rollback
                 }
-                if (!rollback) progress(ZramApplyStage.SETTING_ALGO, 60)
+                if (!rollback) progress(ZramApplyStage.SETTING_ALGO, 85)
                 if (streamSetting != null && backend.read("$sys/max_comp_streams")?.trim() != streamSetting.toString() &&
                     !restore("max_comp_streams", "$streamSetting") {
                         val current = backend.read("$sys/max_comp_streams")?.trim()?.toIntOrNull()
@@ -202,13 +240,13 @@ class ZramManager internal constructor(
                 }
                 if (device != null && !restore("backing_dev", device) { backend.read("$sys/backing_dev")?.trim() == device }) return degraded
                 if (mem != null && mem > 0 && !restore("mem_limit", "$mem") { limit() == mem }) return degraded
-                if (!rollback) progress(ZramApplyStage.RESTORING_SIZE, 78)
+                if (!rollback) progress(ZramApplyStage.RESTORING_SIZE, 88)
                 val sized = backend.write("$sys/disksize", "$disk")
                 if (!sized.ok || backend.read("$sys/disksize")?.trim()?.toLongOrNull() != disk)
                     return sized.err.ifBlank { "disksize_readback_mismatch" }
                 val made = backend.exec("mkswap $quoted", SHORT_TIMEOUT_SEC)
                 if (!made.ok) return made.err.ifBlank { "mkswap_failed" }
-                if (!rollback) progress(ZramApplyStage.REENABLING_SWAP, 90)
+                if (!rollback) progress(ZramApplyStage.REENABLING_SWAP, 94)
                 val priority = swap.priority.takeIf { it >= 0 }?.let { "-p $it " }.orEmpty()
                 var on = backend.exec("swapon $priority$quoted", SHORT_TIMEOUT_SEC)
                 var fallback = false
@@ -233,14 +271,23 @@ class ZramManager internal constructor(
             var swapOffIssued = false
             var uncertainTimeout = false
             try {
-                progress(ZramApplyStage.SWAPOFF, 25)
-                val latest = active(backend.read(SWAPS_PATH))
-                if (latest?.path != swap.path || latest.priority != swap.priority) return@withLock failure("zram_device_changed")
-                val available = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
-                if (!hasRoom(latest.usedKb, sys, available)) return@withLock failure(REASON_LOW_MEMORY)
-                if (bytes / 1024 <= latest.usedKb) return@withLock failure(REASON_SIZE_IN_USE)
-                swapOffIssued = true
-                val off = backend.swapOff(swap.path, SWAPOFF_TIMEOUT_SEC)
+                progress(ZramApplyStage.SWAPOFF, SWAPOFF_FROM)
+                obstacle()?.let { return@withLock failure(it) }
+                val started = System.nanoTime()
+                val initial = usedKb(swap.name) ?: 0
+                var rest = initial
+                var readAt = started
+                val off = tracking(swap.name, initial, { progress(ZramApplyStage.SWAPOFF, it) }) {
+                    if (initial >= READ_BACK_KB) {
+                        backend.readBack(READ_BACK_TIMEOUT_SEC)
+                        rest = usedKb(swap.name) ?: 0
+                    }
+                    readAt = System.nanoTime()
+                    obstacle()?.let { return@withLock failure(it) }
+                    swapOffIssued = true
+                    backend.swapOff(swap.path, SWAPOFF_TIMEOUT_SEC)
+                }
+                val offAt = System.nanoTime()
                 if (off.err == RootManager.ERR_TIMEOUT || off.code == TIMEOUT_EXIT_CODE) {
                     repeat(SWAPOFF_POLLS) { if (enabled() == true) delay(swapOffPollMs) }
                     if (enabled() != false) {
@@ -259,6 +306,11 @@ class ZramManager internal constructor(
                 progress(ZramApplyStage.VERIFYING, 98)
                 if (enabled() != true) return@withLock recover("swap_verification_failed")
                 progress(ZramApplyStage.DONE, 100)
+                fun seconds(from: Long, to: Long) = "${(to - from) / 100_000_000 / 10.0} s"
+                runCatching {
+                    onLog("$target, $bytes bytes: swap $initial -> $rest kB in ${seconds(started, readAt)}, " +
+                        "swapoff ${seconds(readAt, offAt)}, setup ${seconds(offAt, System.nanoTime())}")
+                }
                 RootManager.CmdResult(0, target, "", used = "$sys/comp_algorithm")
             } catch (e: Exception) {
                 if (swapOffIssued) recover(e.message ?: "zram_exception") else failure(e.message ?: "zram_exception")
@@ -266,6 +318,23 @@ class ZramManager internal constructor(
                 if (!swapOffIssued || (!uncertainTimeout && enabled() == true)) backend.stopGuard()
             }
         }
+
+    private fun usedKb(name: String): Long? = parseSwaps(backend.read(SWAPS_PATH))?.firstOrNull { it.name == name }?.usedKb
+
+    /** Поки триває [work], показує, яку частину даних уже повернуто: саме на це йде майже весь час. */
+    private suspend inline fun <T> tracking(name: String, initial: Long, crossinline show: suspend (Int) -> Unit, work: () -> T): T {
+        val watcher = CoroutineScope(currentCoroutineContext()).launch {
+            var shown = SWAPOFF_FROM
+            while (true) {
+                delay(TRACK_MS)
+                val left = runCatching { usedKb(name) }.getOrNull() ?: continue
+                val percent = SWAPOFF_FROM + ((initial - left).coerceAtLeast(0) * (SWAPOFF_TO - SWAPOFF_FROM) / initial.coerceAtLeast(1)).toInt()
+                if (percent > shown) show(percent)
+                shown = maxOf(shown, percent)
+            }
+        }
+        return try { work() } finally { watcher.cancelAndJoin() }
+    }
 
     /**
      * Сторінки повертаються в пам'ять, але стиснені копії при цьому звільняються. Зараховуємо лише половину:
@@ -311,6 +380,14 @@ class ZramManager internal constructor(
         private const val SWAPOFF_TIMEOUT_SEC = 120L
         private const val SHORT_TIMEOUT_SEC = 20L
         private const val SWAPOFF_POLLS = 30
+        private const val SWAPOFF_FROM = 12
+        private const val SWAPOFF_TO = 80
+        private const val TRACK_MS = 500L
+        private const val CLOSE_POLLS = 5
+        private const val READ_BACK_TIMEOUT_SEC = 60L
+
+        /** Меншу кількість swapoff забере швидше, ніж запуститься помічник. */
+        private const val READ_BACK_KB = 32_768L
         /** Код, з яким утиліта `timeout` завершується, коли перервала команду. */
         private const val TIMEOUT_EXIT_CODE = 124
         internal data class Swap(val path: String, val usedKb: Long, val priority: Int) {
@@ -386,10 +463,10 @@ class ZramManager internal constructor(
 
         /** Куди записати причину відмови; задає застосунок під час запуску. */
         @Volatile
-        internal var onRefused: (String) -> Unit = {}
+        internal var onLog: (String) -> Unit = {}
 
         internal fun system() = ZramManager(
-            RootZramBackend, onChanged = { path, value -> StockValues.default?.remember(path, value) }, onRefused = { onRefused(it) }
+            RootZramBackend, onChanged = { path, value -> StockValues.default?.remember(path, value) }, onLog = { onLog(it) }
         )
 
         /** Тести підставляють модель: інакше вони читали б підкачку комп'ютера, на якому запущені. */

@@ -16,6 +16,7 @@ import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.ScreenDensity
 import com.craftforge.app.util.ServiceLog
 import com.craftforge.app.util.StockValues
+import com.craftforge.app.util.SwapReader
 import com.craftforge.app.util.ZramManager
 import com.craftforge.app.util.TweakApplier
 import com.craftforge.app.util.TweakPrefs
@@ -33,7 +34,8 @@ class CraftForgeApplication : Application() {
         AppearanceStore.get(this)
         ShizukuAccess.init(this)
         StockValues.default = StockValues.open(this)
-        ZramManager.onRefused = { ServiceLog.open(this).add("ZRAM", it) }
+        SwapReader.apk = applicationInfo.sourceDir
+        ZramManager.onLog = { ServiceLog.open(this).add("ZRAM", it) }
         RootManager.beforeWrite = { path, current -> StockValues.default?.remember(path, current) }
 
         val trial = TweakTrial.open(this)

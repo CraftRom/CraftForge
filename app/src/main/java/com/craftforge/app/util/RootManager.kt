@@ -307,6 +307,13 @@ object RootManager {
 
     private const val CGROUPS = "/sys/fs/cgroup/cgroup.procs /acct/cgroup.procs"
 
+    /**
+     * KernelSU запускає root у групах самого застосунку: згорнутий, він дістав би лише повільні ядра або й зовсім
+     * зупинився б. Magisk робить це в групах свого процесу, і там це нічого не змінює.
+     */
+    internal const val LEAVE_CGROUPS =
+        "for g in $CGROUPS /dev/cpuset/cgroup.procs /dev/cpuctl/cgroup.procs /dev/stune/cgroup.procs; do [ -e \"\$g\" ] && echo \$\$ > \"\$g\"; done 2>/dev/null; "
+
     fun clearNodeCaches() {
         existsCache.clear()
         writableCache.clear()
