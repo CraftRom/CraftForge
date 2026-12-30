@@ -649,7 +649,7 @@
     <string name="battery_night_profile">Профіль</string>
     <string name="battery_night_profiles">змінювався протягом ночі</string>
     <string name="battery_nights_how">Як порівнювати ночі</string>
-    <string name="battery_nights_text">Для кожної ночі показано найдовший відрізок без заряджання й з вимкненим екраном, щонайменше 4 години. Щоб порівняння було чесним, зберігайте однаковими мережу, режим живлення, Always-on Display і початковий заряд.</string>
+    <string name="battery_nights_text">Для кожної ночі показано найдовший відрізок між 21:00 і 10:00 без заряджання й з вимкненим екраном, щонайменше 4 години. Вечір і ранок, коли екран вмикали частіше ніж раз на годину, до ночі не входять. Щоб порівняння було чесним, зберігайте однаковими мережу, режим живлення, Always-on Display і початковий заряд.</string>
     <string name="nights_open">Усі ночі й аналітика</string>
     <string name="nights_open_text">Перелік за 30 днів, графік, зміни й порівняння профілів.</string>
     <string name="nights_newest">Найновіші</string>
