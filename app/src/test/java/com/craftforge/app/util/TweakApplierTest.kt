@@ -147,6 +147,7 @@ class TweakApplierTest {
     fun `memory daemon is awaited only when it sets zram up`() {
         fun check(vararg props: Pair<String, String>) = Mmd.isSettingUp { props.toMap()[it].orEmpty() }
         assertFalse(check())
+        assertTrue(check("init.svc.mmd_setup" to "running"))
         assertFalse(check("mmd.zram.enabled" to "false"))
         assertTrue(check("mmd.zram.enabled" to "true"))
         assertFalse(check("mmd.zram.enabled" to "true", "mmd.enabled_aconfig" to "false"))

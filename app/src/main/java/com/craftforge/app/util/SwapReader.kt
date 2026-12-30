@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
  * Повертає витіснені сторінки процесів у пам'ять. Працює окремим процесом із правами root (`app_process`).
  *
  * Ядра до 5.1 під час swapoff для кожної сторінки перебирають пам'ять усіх процесів, тож він триває хвилини. Коли ж
- * сторінку просто читають, ядро знаходить її одразу, а її місце в ZRAM звільняє. Прочитане нікуди не потрапляє:
+ * сторінку просто читають, ядро знаходить її одразу, але спільні сторінки й кеш можуть утримувати місце в ZRAM. Прочитане нікуди не потрапляє:
  * потрібне лише саме звертання. Те, що не прочиталося, забере звичайний swapoff.
  */
 internal object SwapReader {
@@ -33,9 +33,11 @@ internal object SwapReader {
         return major.toInt() < 5 || (major == "5" && minor == "0")
     }
 
-    /** На час читання забороняємо витісняти: інакше прочитане поверталося б у ZRAM. */
+    /** На час читання зменшуємо схильність до витіснення. Без збереженого значення нічого не змінюємо. */
     fun command(apk: String, pageSize: Long, timeoutSec: Long, swappiness: String = "/proc/sys/vm/swappiness"): String =
-        "old=\$(cat $swappiness) && trap 'echo \$old > $swappiness' EXIT && trap 'exit 1' HUP INT TERM PIPE; echo 0 > $swappiness; " +
+        "old=\$(cat $swappiness) || exit 1; case \"\$old\" in ''|*[!0-9]*) exit 1;; esac; " +
+            "trap 'echo \"\$old\" > $swappiness' EXIT && trap 'exit 1' HUP INT TERM PIPE || exit 1; " +
+            "echo 0 > $swappiness || exit 1; " +
             "CLASSPATH=${RootManager.shellQuote(apk)} timeout $timeoutSec app_process /system/bin ${SwapReader::class.java.name} $pageSize"
 
     /** @param args розмір сторінки пам'яті. */

@@ -36,12 +36,15 @@ interface ZramBackend {
 
     /** Закриває застосунки, які система тримає лише про запас. */
     fun closeCached() = Unit
+    fun setupRunning(): Boolean = false
 
     /**
      * Запускає окремий процес root, який сам увімкне swap, якщо застосунок зникне посеред операції:
      * swapoff забирає пам'ять, і саме тоді система найімовірніше його завершить чи заморозить.
      */
-    fun startGuard(recovery: String, name: String): Boolean = true
+    fun startGuard(recovery: String, name: String, resume: String): Boolean = true
+    fun guardArmed(): Boolean = true
+    fun prepareReset(): Boolean = true
     fun pageSize(): Long = 4096L
 
     /** Вміст `recomp_algorithm`; порожній, якщо вузла немає, і null, якщо прочитати не вдалося. */
@@ -79,6 +82,8 @@ private object RootZramBackend : ZramBackend {
         RootManager.execRootIsolated(RootManager.LEAVE_CGROUPS + SwapReader.command(apk, pageSize(), timeoutSec), timeoutSec + CLIENT_MARGIN_SEC)
     }
 
+    override fun setupRunning() = Mmd.setupRunning()
+
     override fun closeCached() {
         RootManager.execRootIsolated("timeout 10 am kill-all", 10 + CLIENT_MARGIN_SEC)
     }
@@ -91,16 +96,22 @@ private object RootZramBackend : ZramBackend {
 
     override fun pageSize() = android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
 
-    override fun startGuard(recovery: String, name: String): Boolean {
+    override fun startGuard(recovery: String, name: String, resume: String): Boolean {
         val id = System.nanoTime().toString()
         return RootManager.execDetached(
-            ZramManager.guardScript(GUARD_TOKEN, id, Process.myPid(), recovery, name = name),
+            ZramManager.guardScript(GUARD_TOKEN, id, Process.myPid(), recovery, name = name, resume = resume),
             prepare = ZramManager.guardPrepare(GUARD_TOKEN, id)
         ).ok
     }
 
+    override fun guardArmed() = RootManager.execRoot(
+        "test -s $GUARD_TOKEN && test \"\$(cat $GUARD_TOKEN.armed)\" = \"\$(cat $GUARD_TOKEN)\""
+    ).ok
+
+    override fun prepareReset() = RootManager.execRoot("cat $GUARD_TOKEN.armed > $GUARD_TOKEN.reset").ok
+
     override fun stopGuard() {
-        RootManager.execRoot("rm -f $GUARD_TOKEN $GUARD_TOKEN.armed")
+        RootManager.execRoot("rm -f $GUARD_TOKEN $GUARD_TOKEN.armed $GUARD_TOKEN.reset")
     }
 
     private const val CLIENT_MARGIN_SEC = 5L
@@ -182,11 +193,9 @@ class ZramManager internal constructor(
             if (streams == null && backend.exists("$sys/max_comp_streams")) return@withLock failure("streams_unreadable")
             fun limit() = backend.read("$sys/mem_limit")?.let(NodeValues::bytes)
                 ?: backend.read("$sys/mm_stat")?.let(NodeValues::options)?.getOrNull(3)?.toLongOrNull()
-            // Android Common reports num_online_cpus() here and ignores writes. Some vendor
-            // drivers still have a real tunable. Do not replay a snapshot of the online mask.
-            val streamSetting = streams?.takeUnless {
-                it == NodeValues.parseCpuList(backend.read("/sys/devices/system/cpu/online").orEmpty()).size
-            }
+            // На новіших ядрах це кількість активних CPU, на старих — окреме налаштування.
+            fun onlineCount() = NodeValues.parseCpuList(backend.read("/sys/devices/system/cpu/online").orEmpty()).size
+            val matchedOnline = streams != null && streams == onlineCount()
             val mem = if (backend.exists("$sys/mem_limit")) {
                 limit()?.takeIf { it >= 0 } ?: return@withLock failure("mem_limit_unreadable")
             } else null
@@ -211,8 +220,8 @@ class ZramManager internal constructor(
                 }
             }
             if (obstacle != null) return@withLock failure(obstacle)
-            val rescue = recovery(quoted, before, size, device, swap.priority, sys, streamSetting, mem, secondary)
-            if (!backend.startGuard(rescue, swap.name)) return@withLock failure("guard_unavailable")
+            val rescue = recovery(quoted, before, size, device, swap.priority, sys, streams, mem, secondary)
+            if (!backend.startGuard(rescue, swap.name, activation(quoted, swap.priority))) return@withLock failure("guard_unavailable")
             fun enabled(): Boolean? = parseSwaps(backend.read(SWAPS_PATH))?.any { it.name == swap.name }
             suspend fun configure(algo: String, disk: Long, rollback: Boolean): String? {
                 if (enabled() != false) return "swap_not_confirmed_off"
@@ -227,11 +236,16 @@ class ZramManager internal constructor(
                     return rollback
                 }
                 if (!rollback) progress(ZramApplyStage.SETTING_ALGO, 85)
-                if (streamSetting != null && backend.read("$sys/max_comp_streams")?.trim() != streamSetting.toString() &&
-                    !restore("max_comp_streams", "$streamSetting") {
-                        val current = backend.read("$sys/max_comp_streams")?.trim()?.toIntOrNull()
-                        current == streamSetting || current == NodeValues.parseCpuList(backend.read("/sys/devices/system/cpu/online").orEmpty()).size
-                    }) return degraded
+                // На 4.4 reset повертає один потік, навіть якщо раніше їх було стільки ж, як CPU.
+                if (streams != null) {
+                    fun currentStreams() = backend.read("$sys/max_comp_streams")?.trim()?.toIntOrNull()
+                    val current = currentStreams()
+                    if (current != streams && !(matchedOnline && current == onlineCount()) &&
+                        !restore("max_comp_streams", "$streams") {
+                            val actual = currentStreams()
+                            actual == streams || actual == onlineCount()
+                        }) return degraded
+                }
                 if (!restore("comp_algorithm", algo) { parseCurrentAlgorithm(backend.read("$sys/comp_algorithm").orEmpty()) == algo }) return degraded
                 for ((priority, name) in secondary) {
                     if (!restore("recomp_algorithm", recompression(priority, name)) {
@@ -269,7 +283,22 @@ class ZramManager internal constructor(
                 return failure(if (error == null) reason else "$reason | rollback: $error")
             }
             var swapOffIssued = false
-            var uncertainTimeout = false
+            var keepGuard = false
+            var resetAllowed = false
+            fun resumeOriginal(reason: String): RootManager.CmdResult {
+                // Без підтвердженого swapoff не можна скидати пристрій чи повторно форматувати його.
+                keepGuard = true
+                if (enabled() == false && backend.guardArmed()) {
+                    val priority = swap.priority.takeIf { it >= 0 }?.let { "-p $it " }.orEmpty()
+                    val result = backend.exec("swapon $priority$quoted", SHORT_TIMEOUT_SEC)
+                    if (!result.ok && priority.isNotEmpty() && enabled() == false) {
+                        backend.exec("swapon $quoted", SHORT_TIMEOUT_SEC)
+                    }
+                    if (enabled() != true) return failure("swap_recovery_failed: $reason")
+                    keepGuard = false
+                }
+                return failure(reason)
+            }
             try {
                 progress(ZramApplyStage.SWAPOFF, SWAPOFF_FROM)
                 obstacle()?.let { return@withLock failure(it) }
@@ -284,6 +313,7 @@ class ZramManager internal constructor(
                     }
                     readAt = System.nanoTime()
                     obstacle()?.let { return@withLock failure(it) }
+                    if (backend.setupRunning()) return@withLock failure("mmd_setup_running")
                     swapOffIssued = true
                     backend.swapOff(swap.path, SWAPOFF_TIMEOUT_SEC)
                 }
@@ -291,14 +321,15 @@ class ZramManager internal constructor(
                 if (off.err == RootManager.ERR_TIMEOUT || off.code == TIMEOUT_EXIT_CODE) {
                     repeat(SWAPOFF_POLLS) { if (enabled() == true) delay(swapOffPollMs) }
                     if (enabled() != false) {
-                        uncertainTimeout = true
+                        keepGuard = true
                         return@withLock failure("swapoff_timeout")
                     }
                 } else if (!off.ok) {
-                    // An external service may have deactivated it. A failed swapoff gives us no right to reset it.
-                    swapOffIssued = false
-                    return@withLock failure(off.err.ifBlank { "swapoff_failed" })
+                    return@withLock resumeOriginal(off.err.ifBlank { "swapoff_failed" })
                 }
+                if (enabled() != false) return@withLock resumeOriginal("swap_not_confirmed_off")
+                if (!backend.prepareReset()) return@withLock resumeOriginal("guard_unavailable")
+                resetAllowed = true
                 if (target != before) onChanged("$sys/comp_algorithm", before)
                 if (bytes != size) onChanged("$sys/disksize", "$size")
                 val error = configure(target, bytes, false)
@@ -313,9 +344,14 @@ class ZramManager internal constructor(
                 }
                 RootManager.CmdResult(0, target, "", used = "$sys/comp_algorithm")
             } catch (e: Exception) {
-                if (swapOffIssued) recover(e.message ?: "zram_exception") else failure(e.message ?: "zram_exception")
+                val reason = e.message ?: "zram_exception"
+                when {
+                    resetAllowed -> recover(reason)
+                    swapOffIssued -> resumeOriginal(reason)
+                    else -> failure(reason)
+                }
             } finally {
-                if (!swapOffIssued || (!uncertainTimeout && enabled() == true)) backend.stopGuard()
+                if (!swapOffIssued || (!keepGuard && enabled() == true)) backend.stopGuard()
             }
         }
 
@@ -477,6 +513,10 @@ class ZramManager internal constructor(
         private const val GUARD_POLL_SEC = 5
         private const val GUARD_POLLS = 60
 
+        private fun activation(device: String, priority: Int?): String =
+            priority?.takeIf { it >= 0 }?.let { "timeout 20 swapon -p $it $device || timeout 20 swapon $device" }
+                ?: "timeout 20 swapon $device"
+
         internal fun recovery(
             quotedDevice: String, algorithm: String, diskSize: Long, backingDevice: String?, priority: Int?,
             sys: String = "/sys/block/zram0", streams: Int? = null, limit: Long? = null,
@@ -490,7 +530,7 @@ class ZramManager internal constructor(
             limit?.takeIf { it > 0 }?.let { "echo $it > $sys/mem_limit" },
             "echo $diskSize > $sys/disksize || exit 1",
             "timeout 20 mkswap $quotedDevice || exit 1",
-            priority?.takeIf { it >= 0 }?.let { "timeout 20 swapon -p $it $quotedDevice || timeout 20 swapon $quotedDevice" } ?: "timeout 20 swapon $quotedDevice"
+            activation(quotedDevice, priority)
         ).joinToString("\n")
 
         /**
@@ -500,14 +540,14 @@ class ZramManager internal constructor(
         internal fun guardPrepare(token: String, id: String): String {
             val tools = listOf("timeout", "swapoff", "mkswap", "swapon", "grep", "setsid")
             return tools.joinToString(" && ") { "command -v $it >/dev/null" } +
-                " && ! pidof swapoff >/dev/null 2>&1 && rm -f $token.armed && echo $id > $token"
+                " && ! pidof swapoff >/dev/null 2>&1 && rm -f $token.armed $token.reset && echo $id > $token"
         }
 
         /** Причина може минути сама, а про алгоритм нічого не каже: вузол зник, не прочитався або пам'яті зараз замало. */
         private val TEMPORARY = setOf(
             REASON_LOW_MEMORY, REASON_SIZE_IN_USE, "no_unique_active_zram", "guard_unavailable", "memory_unavailable",
             "zram_device_missing", "zram_device_changed", "comp_algorithm_unavailable", "disksize_unavailable",
-            "backing_dev_unreadable", "streams_unreadable", "mem_limit_unreadable"
+            "mmd_setup_running", "backing_dev_unreadable", "streams_unreadable", "mem_limit_unreadable"
         )
 
         /**
@@ -531,7 +571,8 @@ class ZramManager internal constructor(
         /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
         internal fun guardScript(
             token: String, id: String, pid: Int, recovery: String,
-            swaps: String = SWAPS_PATH, pollSec: Int = GUARD_POLL_SEC, polls: Int = GUARD_POLLS, name: String = "zram0"
+            swaps: String = SWAPS_PATH, pollSec: Int = GUARD_POLL_SEC, polls: Int = GUARD_POLLS, name: String = "zram0",
+            resume: String
         ): String = """
             mine() { [ "${'$'}(cat ${RootManager.shellQuote(token)} 2>/dev/null)" = ${RootManager.shellQuote(id)} ]; }
             n=0
@@ -542,9 +583,14 @@ class ZramManager internal constructor(
             grep -Eq '^Filename[[:space:]]+Type[[:space:]]+Size[[:space:]]+Used[[:space:]]+Priority' ${RootManager.shellQuote(swaps)} || exit 1
             [ "${'$'}(cat ${RootManager.shellQuote("$token.armed")} 2>/dev/null)" = ${RootManager.shellQuote(id)} ] || exit 0
             mine || exit 0
-            rm -f ${RootManager.shellQuote(token)} ${RootManager.shellQuote("$token.armed")}
+            reset_id=${'$'}(cat ${RootManager.shellQuote("$token.reset")} 2>/dev/null)
+            rm -f ${RootManager.shellQuote(token)} ${RootManager.shellQuote("$token.armed")} ${RootManager.shellQuote("$token.reset")}
             grep -Eq ${RootManager.shellQuote("^/dev/(block/)?$name[[:space:]]")} ${RootManager.shellQuote(swaps)}
             [ ${'$'}? -eq 1 ] || exit 0
+            if [ "${'$'}reset_id" != ${RootManager.shellQuote(id)} ]; then
+                $resume
+                exit ${'$'}?
+            fi
         """.trimIndent() + "\n" + recovery
 
         fun parseCurrentAlgorithm(raw: String): String =

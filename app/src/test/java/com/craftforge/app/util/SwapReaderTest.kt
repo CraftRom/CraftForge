@@ -59,4 +59,12 @@ class SwapReaderTest {
         run("exit 1")
         run("kill -TERM \$PPID")
     }
+
+    @Test
+    fun missingSwappinessIsNeverCreated() {
+        val missing = File(tmp.root, "absent")
+        val command = SwapReader.command("app.apk", 4096, 1, missing.path)
+        ProcessBuilder("sh", "-c", command).start().waitFor()
+        assertFalse(missing.exists())
+    }
 }

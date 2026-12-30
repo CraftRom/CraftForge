@@ -184,7 +184,7 @@ class ZramManagerTest {
             override fun read(path: String) = if (path == ZramManager.MEMINFO_PATH) null else fake.read(path)
         }
         val unsafe = object : ZramBackend by fake {
-            override fun startGuard(recovery: String, name: String) = false
+            override fun startGuard(recovery: String, name: String, resume: String) = false
         }
         for (backend in listOf(missing, unsafe)) assertFalse(ZramManager(backend).rebuild("zstd").ok)
         assertTrue(fake.commands.isEmpty())
@@ -339,7 +339,7 @@ class ZramManagerTest {
         val fake = FakeKernel()
         var stopped = false
         val backend = object : ZramBackend by fake {
-            override fun startGuard(recovery: String, name: String): Boolean {
+            override fun startGuard(recovery: String, name: String, resume: String): Boolean {
                 fake.swapOn = false
                 return true
             }
@@ -352,20 +352,23 @@ class ZramManagerTest {
     }
 
     /** Виконує сторожа справжньою оболонкою; повертає, чи дійшло до відновлення. */
-    private fun runGuard(swapOn: Boolean, tokenId: String, pid: Int, armed: Boolean = true): Boolean {
+    private fun runGuard(swapOn: Boolean, tokenId: String, pid: Int, armed: Boolean = true, reset: Boolean = true): Boolean {
         val dir = java.nio.file.Files.createTempDirectory("zram").toFile()
         val token = java.io.File(dir, "token").apply { writeText(tokenId) }
         if (armed) java.io.File(dir, "token.armed").writeText(tokenId)
+        if (reset) java.io.File(dir, "token.reset").writeText(tokenId)
         val swaps = java.io.File(dir, "swaps").apply { writeText("Filename Type Size Used Priority\n" + if (swapOn) "/dev/block/zram0 partition 4000 1 -2" else "") }
         val done = java.io.File(dir, "done")
-        val script = ZramManager.guardScript(token.path, "7", pid, "touch ${done.path}", swaps.path, pollSec = 0, polls = 3)
+        val script = ZramManager.guardScript(token.path, "7", pid, "touch ${done.path}", swaps.path, pollSec = 0, polls = 3, resume = "touch ${dir.path}/resume")
         assertEquals(0, ProcessBuilder("sh", "-c", script).start().waitFor())
+        if (!reset) assertTrue(java.io.File(dir, "resume").exists())
         return done.exists().also { dir.deleteRecursively() }
     }
 
     @Test
     fun `guard enables swap only when the app left it off`() {
         val dead = 99_999_999
+        assertFalse(runGuard(swapOn = false, tokenId = "7", pid = dead, reset = false))
         assertFalse(runGuard(swapOn = false, tokenId = "7", pid = dead, armed = false))
         assertTrue(runGuard(swapOn = false, tokenId = "7", pid = dead))
         assertTrue("frozen app", runGuard(swapOn = false, tokenId = "7", pid = 1))
@@ -413,7 +416,7 @@ class ZramManagerTest {
                 override fun write(path: String, value: String): RootManager.CmdResult { step(); return kernel.write(path, value) }
                 override fun exec(cmd: String, timeoutSec: Long): RootManager.CmdResult { step(); return kernel.exec(cmd, timeoutSec) }
                 override fun swapOff(device: String, timeoutSec: Long): RootManager.CmdResult { step(); isArmed = true; return kernel.exec("swapoff $device", timeoutSec) }
-                override fun startGuard(recovery: String, name: String): Boolean { step(); script = recovery; isGuarded = true; return true }
+                override fun startGuard(recovery: String, name: String, resume: String): Boolean { step(); script = recovery; isGuarded = true; return true }
                 override fun stopGuard() { step(); isGuarded = false }
             }
             val result = runCatching {
@@ -452,5 +455,76 @@ class ZramManagerTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun legacyStreamsEqualToCpuCountSurviveReset() = runBlocking {
+        val fake = FakeKernel()
+        var streams = "4"
+        val backend = object : ZramBackend by fake {
+            override fun read(path: String) = when (path) {
+                "/sys/block/zram0/max_comp_streams" -> streams
+                "/sys/devices/system/cpu/online" -> "0-3"
+                else -> fake.read(path)
+            }
+            override fun write(path: String, value: String): RootManager.CmdResult {
+                if (path == ZramManager.RESET_PATH) streams = "1"
+                if (path.endsWith("/max_comp_streams")) streams = value
+                return fake.write(path, value)
+            }
+        }
+        assertTrue(ZramManager(backend).rebuild("zstd").ok)
+        assertEquals("4", streams)
+    }
+
+    @Test
+    fun failedClientAfterSuccessfulSwapoffRestoresSwap() = runBlocking {
+        val fake = FakeKernel(priority = 42)
+        val backend = object : ZramBackend by fake {
+            override fun swapOff(device: String, timeoutSec: Long): RootManager.CmdResult {
+                fake.swapOn = false
+                return RootManager.CmdResult(1, "", "shell_dead")
+            }
+        }
+        assertEquals("shell_dead", ZramManager(backend).applyCompressionAlgorithm("zstd").err)
+        fake.assertIntact("lz4")
+        assertEquals(listOf("swapon -p 42 '/dev/block/zram0'"), fake.commands)
+    }
+
+    @Test
+    fun liveSetupDefersSwapoffEvenAfterPreparation() = runBlocking {
+        val fake = FakeKernel()
+        val backend = object : ZramBackend by fake {
+            override fun setupRunning() = true
+        }
+        val failure = ZramManager(backend).applyCompressionAlgorithm("zstd")
+        assertEquals("mmd_setup_running", failure.err)
+        assertTrue(ZramManager.isTemporary(failure.err))
+        assertTrue(fake.commands.isEmpty())
+        fake.assertIntact("lz4")
+    }
+
+    @Test
+    fun guardSurvivesClientLossWhileSwapStillLooksActive() = runBlocking {
+        val fake = FakeKernel()
+        var stopped = false
+        val backend = object : ZramBackend by fake {
+            override fun swapOff(device: String, timeoutSec: Long) = RootManager.CmdResult(1, "", "shell_dead")
+            override fun stopGuard() { stopped = true }
+        }
+        assertFalse(ZramManager(backend).applyCompressionAlgorithm("zstd").ok)
+        assertFalse(stopped)
+        fake.assertIntact("lz4")
+    }
+
+    @Test
+    fun markerFailureReactivatesWithoutFormatting() = runBlocking {
+        val fake = FakeKernel()
+        val backend = object : ZramBackend by fake {
+            override fun prepareReset() = false
+        }
+        assertEquals("guard_unavailable", ZramManager(backend).rebuild("zstd").err)
+        assertEquals(listOf("swapoff '/dev/block/zram0'", "swapon '/dev/block/zram0'"), fake.commands)
+        fake.assertIntact("lz4")
     }
 }
