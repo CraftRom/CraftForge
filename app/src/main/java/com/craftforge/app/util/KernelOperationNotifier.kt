@@ -68,6 +68,7 @@ object KernelOperationNotifier {
             .setSmallIcon(R.drawable.ic_logo)
             .setContentTitle(context.getString(R.string.zram_notification_title))
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setOngoing(false)

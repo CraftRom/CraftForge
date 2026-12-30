@@ -91,7 +91,6 @@
     <string name="zram_progress_reenable_swap">Повторне ввімкнення swap…</string>
     <string name="zram_progress_verify">Перевірка стану…</string>
     <string name="zram_progress_done">ZRAM оновлено.</string>
-    <string name="zram_progress_failed">Не вдалося оновити ZRAM.</string>
     <string name="zram_toast_success">Алгоритм ZRAM застосовано.</string>
     <string name="zram_toast_failure">Не вдалося застосувати алгоритм ZRAM.</string>
     <string name="zram_toast_low_memory">Замало вільної RAM, щоб повернути витіснені сторінки. Закрийте кілька застосунків і спробуйте знову.</string>

@@ -122,7 +122,6 @@
     <string name="zram_progress_reenable_swap">Re-enabling swap…</string>
     <string name="zram_progress_verify">Verifying current state…</string>
     <string name="zram_progress_done">ZRAM update completed.</string>
-    <string name="zram_progress_failed">ZRAM update failed.</string>
     <string name="zram_row_progress_format" translatable="false">%1$d%% • %2$s</string>
     <string name="zram_toast_success">ZRAM algorithm applied successfully.</string>
     <string name="zram_toast_failure">Failed to apply ZRAM algorithm.</string>
