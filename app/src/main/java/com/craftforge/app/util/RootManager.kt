@@ -261,6 +261,11 @@ object RootManager {
         suFailures = listOf(reason)
         lastSuFailureNanos = System.nanoTime()
         cachedSu = null
+        // Доступ може повернутися вже від іншого менеджера чи його нової версії, тож висновки про сесію застаріли.
+        synchronized(shellLock) {
+            persistentShellUnsupported = false
+            hasShellStalled = false
+        }
         clearNodeCaches()
     }
 

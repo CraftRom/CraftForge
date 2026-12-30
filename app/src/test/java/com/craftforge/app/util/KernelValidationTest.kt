@@ -89,6 +89,20 @@ class KernelValidationTest {
     }
 
     @Test
+    fun `task ceilings never go below the floor and queue options take only presets`() {
+        fun ceiling(group: String, value: String, min: String = "0.00") =
+            KernelValidation.target("/dev/cpuctl/$group/cpu.uclamp.max", value) { if (it.endsWith(".min")) min else "max" }
+        assertEquals("75", ceiling("top-app", "75"))
+        assertNull(ceiling("top-app", "60", min = "70.00"))
+        assertEquals("30", ceiling("system-background", "30"))
+        assertNull(ceiling("system-background", "10"))
+        assertEquals("0", KernelValidation.target("/sys/block/sda/queue/wbt_lat_usec", "0") { "2000" })
+        assertNull(KernelValidation.target("/sys/block/sda/queue/wbt_lat_usec", "-1") { "2000" })
+        assertEquals("0", KernelValidation.target("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "0") { "1" })
+        assertNull(KernelValidation.target("/proc/sys/net/ipv4/tcp_slow_start_after_idle", "2") { "1" })
+    }
+
+    @Test
     fun `idle governor is changed only between the two standard ones`() {
         val dir = "/sys/devices/system/cpu/cpuidle"
         fun target(current: String, value: String, available: String = "menu teo qcom-cpu-lpm") =

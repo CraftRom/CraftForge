@@ -88,6 +88,9 @@ internal val kernelOptions = listOf(
         listOf(0L, 1L, 2L)),
     KernelOption("Io", "queue/rq_affinity", R.string.probe_rq_affinity, R.string.probe_rq_affinity_help,
         listOf(0L, 1L, 2L)),
+    // Від 4.10. Якщо обмеження запису немає в ядрі чи його не ввімкнено, вузол є, але не читається.
+    KernelOption("Io", "queue/wbt_lat_usec", R.string.probe_wbt, R.string.probe_wbt_help,
+        listOf(0L, 1000L, 2000L, 5000L, 10000L)),
     KernelOption("Io", "zram/mem_limit", R.string.probe_mem_limit, R.string.probe_mem_limit_help,
         listOf(0L, 536870912L, 1073741824L, 2147483648L, 4294967296L)),
     KernelOption("Io", "zram/mm_stat", R.string.probe_mm_stat, R.string.probe_mm_stat_help,
@@ -117,6 +120,10 @@ internal val kernelOptions = listOf(
         listOf(40L, 60L, 80L, 100L)),
     KernelOption("Tasks", "/dev/cpuctl/foreground/cpu.uclamp.max", R.string.probe_cpu_uclamp_max, R.string.probe_cpu_uclamp_max_help,
         listOf(60L, 75L, 90L, 100L)),
+    KernelOption("Tasks", "/dev/cpuctl/top-app/cpu.uclamp.max", R.string.probe_top_max, R.string.probe_top_max_help,
+        listOf(60L, 75L, 90L, 100L)),
+    KernelOption("Tasks", "/dev/cpuctl/system-background/cpu.uclamp.max", R.string.probe_sysbg_max, R.string.probe_sysbg_max_help,
+        listOf(30L, 50L, 75L, 100L)),
     // Ядра 4.9–4.19 замість uclamp мають schedtune: це надбавка до навантаження задачі, а не межа частоти.
     KernelOption("Tasks", "/dev/stune/top-app/schedtune.boost", R.string.probe_stune_top, R.string.probe_stune_top_help,
         listOf(0L, 5L, 10L, 20L, 30L, 50L)),
@@ -128,5 +135,7 @@ internal val kernelOptions = listOf(
     KernelOption("Net", "/proc/sys/net/core/rmem_max", R.string.probe_rmem_max, R.string.probe_rmem_max_help,
         listOf(212992L, 524288L, 1048576L, 2097152L, 4194304L)),
     KernelOption("Net", "/proc/sys/net/core/wmem_max", R.string.probe_wmem_max, R.string.probe_wmem_max_help,
-        listOf(212992L, 524288L, 1048576L, 2097152L, 4194304L))
+        listOf(212992L, 524288L, 1048576L, 2097152L, 4194304L)),
+    KernelOption("Net", "/proc/sys/net/ipv4/tcp_slow_start_after_idle", R.string.probe_slow_start, R.string.probe_slow_start_help,
+        listOf(0L, 1L))
 )

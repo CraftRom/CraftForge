@@ -29,9 +29,12 @@ class AutoEngine(
     private val noRootRetryMs: Long = NO_ROOT_RETRY_MS
 ) {
     suspend fun run() {
+        // Службу могли перезапустити, поки батарея ще не охолола.
+        val heat = HeatLatch(isHot = auto.active.value?.choice?.trigger == AutoTrigger.HOT)
         val choices = combine(states, auto.rules, profiles.changes) { state, rules, _ ->
+            val isHot = heat.update(state.temperatureC, rules.hotLevel.takeIf { rules.enabled && rules.hot != null })
             // Разом із вмістом профілю: змінений під час дії профіль треба застосувати знову.
-            rules.choose(state) { profiles.resolve(it) != null }.let { it to it?.let { choice -> profiles.resolve(choice.profile) } }
+            rules.choose(state, isHot) { profiles.resolve(it) != null }.let { it to it?.let { choice -> profiles.resolve(choice.profile) } }
         }
         combine(choices.distinctUntilChanged(), isTrialPending.distinctUntilChanged()) { (choice, _), busy -> choice to busy }
             .collectLatest { (choice, busy) ->

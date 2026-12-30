@@ -36,7 +36,7 @@ class SettingsBackupTest {
     private val game = TweakProfile("Гра", mapOf("saved_swappiness" to "10", "cluster_0_max_khz" to "2000000"))
     private val old = Phone("old", tweaks = mapOf("saved_swappiness" to "60")).apply {
         profiles.save(game)
-        auto.setRules(AutoRules(true, screenOff = TweakProfiles.ECONOMY, charging = TweakProfiles.refOf("Гра"), lowLevel = 30, apps = mapOf("x.game" to TweakProfiles.refOf("Гра"))))
+        auto.setRules(AutoRules(true, screenOff = TweakProfiles.ECONOMY, charging = TweakProfiles.refOf("Гра"), lowLevel = 30, apps = mapOf("x.game" to TweakProfiles.refOf("Гра")), hot = TweakProfiles.ECONOMY, hotLevel = 45))
         rates.setRules(RateRules(true, mapOf("x.reader" to 60)))
         modes.setRules(ModeRules(true, mapOf(SystemMode.POWER_SAVE to AutoTrigger.LOW_BATTERY), 30))
         look.set(Appearance(ThemeMode.DARK, wallpaperColors = true, blackBackground = true))

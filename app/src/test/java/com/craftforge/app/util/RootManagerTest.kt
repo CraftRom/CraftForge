@@ -74,6 +74,20 @@ class RootManagerTest {
     }
 
     @Test
+    fun `root that returns is given a session again`() {
+        val su = File(tmp.root, "changing-su")
+        File(fakeSu("[ \$# -eq 0 ] && exit 1")).copyTo(su).setExecutable(true)
+        RootManager.resetForTests(listOf(su.path))
+        assertFalse(RootManager.execRoot("echo hi").used == "shell")
+
+        su.delete()
+        assertFalse(RootManager.execRoot("echo hi").ok)
+        File(fakeSu()).copyTo(su).setExecutable(true)
+        assertTrue(RootManager.hasRoot(retryNow = true))
+        assertEquals("shell", RootManager.execRoot("echo hi").used)
+    }
+
+    @Test
     fun `missing root is not remembered as missing nodes`() {
         val path = "/proc/self/does-not-exist"
         RootManager.resetForTests(listOf("/nonexistent/su"))

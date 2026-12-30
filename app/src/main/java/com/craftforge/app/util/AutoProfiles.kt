@@ -13,11 +13,31 @@ private fun JSONObject.texts(name: String): Map<String, String> =
     optJSONObject(name)?.let { json -> json.keys().asSequence().associateWith(json::getString) }.orEmpty()
 
 /** За спаданням важливості: коли справджується кілька умов, діє перша. */
-enum class AutoTrigger { SCREEN_OFF, APP, LOW_BATTERY, CHARGING }
+enum class AutoTrigger { HOT, SCREEN_OFF, APP, LOW_BATTERY, CHARGING }
 
 data class AutoChoice(val trigger: AutoTrigger, val profile: String)
 
-data class DeviceState(val isScreenOn: Boolean, val isCharging: Boolean, val batteryPercent: Int?, val app: String? = null)
+data class DeviceState(
+    val isScreenOn: Boolean, val isCharging: Boolean, val batteryPercent: Int?, val app: String? = null, val temperatureC: Float? = null
+)
+
+/** Біля самої межі температура коливається, тож гарячою батарея лишається, доки не охолоне на [COOL_DOWN_C]. */
+internal class HeatLatch(private var isHot: Boolean = false) {
+    private var limit: Int? = null
+
+    /** @param hotLevel null — умову не задано. */
+    fun update(temperatureC: Float?, hotLevel: Int?): Boolean {
+        if (hotLevel == null || (limit != null && limit != hotLevel)) isHot = false
+        limit = hotLevel
+        // Пропуск даних нічого не каже про температуру.
+        if (hotLevel != null && temperatureC != null) isHot = temperatureC >= hotLevel || (isHot && temperatureC > hotLevel - COOL_DOWN_C)
+        return isHot
+    }
+
+    companion object {
+        const val COOL_DOWN_C = 4
+    }
+}
 
 /** Профілі задано посиланнями з [TweakProfiles]; відсутнє означає «не змінювати». */
 data class AutoRules(
@@ -26,13 +46,19 @@ data class AutoRules(
     val lowBattery: String? = null,
     val charging: String? = null,
     val lowLevel: Int = 20,
-    val apps: Map<String, String> = emptyMap()
+    val apps: Map<String, String> = emptyMap(),
+    val hot: String? = null,
+    val hotLevel: Int = 42
 ) {
-    /** @param exists профіль могли видалити; таку умову пропускаємо. */
-    fun choose(state: DeviceState, exists: (String) -> Boolean = { true }): AutoChoice? {
+    /**
+     * @param isHot за [HeatLatch]: сама лише поточна температура не каже, чи батарея вже охолола.
+     * @param exists профіль могли видалити; таку умову пропускаємо.
+     */
+    fun choose(state: DeviceState, isHot: Boolean = false, exists: (String) -> Boolean = { true }): AutoChoice? {
         if (!enabled) return null
         val isLow = !state.isCharging && state.batteryPercent != null && state.batteryPercent <= lowLevel
         return sequenceOf(
+            AutoTrigger.HOT to hot.takeIf { isHot },
             AutoTrigger.SCREEN_OFF to screenOff.takeIf { !state.isScreenOn },
             AutoTrigger.APP to apps[state.app].takeIf { state.isScreenOn },
             AutoTrigger.LOW_BATTERY to lowBattery.takeIf { isLow },
@@ -40,7 +66,7 @@ data class AutoRules(
         ).firstNotNullOfOrNull { (trigger, profile) -> profile?.takeIf(exists)?.let { AutoChoice(trigger, it) } }
     }
 
-    val isAny: Boolean get() = screenOff != null || lowBattery != null || charging != null || apps.isNotEmpty()
+    val isAny: Boolean get() = hot != null || screenOff != null || lowBattery != null || charging != null || apps.isNotEmpty()
 
     internal fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
@@ -49,11 +75,16 @@ data class AutoRules(
         .putOpt("charging", charging)
         .put("lowLevel", lowLevel)
         .put("apps", JSONObject(apps))
+        .putOpt("hot", hot)
+        .put("hotLevel", hotLevel)
 
     internal companion object {
         fun fromJson(json: JSONObject): AutoRules {
             fun text(name: String) = json.optString(name).ifEmpty { null }
-            return AutoRules(json.optBoolean("enabled"), text("screenOff"), text("lowBattery"), text("charging"), json.optInt("lowLevel", 20), json.texts("apps"))
+            return AutoRules(
+                json.optBoolean("enabled"), text("screenOff"), text("lowBattery"), text("charging"), json.optInt("lowLevel", 20), json.texts("apps"),
+                text("hot"), json.optInt("hotLevel", 42)
+            )
         }
     }
 }

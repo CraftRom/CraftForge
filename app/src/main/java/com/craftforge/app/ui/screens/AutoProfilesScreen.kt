@@ -69,6 +69,7 @@ import com.craftforge.app.util.AutoTrigger
 import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.ForegroundApp
+import com.craftforge.app.util.HeatLatch
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
 import kotlinx.coroutines.Dispatchers
@@ -76,10 +77,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val LOW_LEVELS = listOf(10, 15, 20, 30, 40, 50)
+private val HOT_LEVELS = listOf(38, 40, 42, 45, 48)
 
 @get:StringRes
 internal val AutoTrigger.label: Int
     get() = when (this) {
+        AutoTrigger.HOT -> R.string.auto_hot
         AutoTrigger.SCREEN_OFF -> R.string.auto_screen
         AutoTrigger.APP -> R.string.auto_app
         AutoTrigger.LOW_BATTERY -> R.string.auto_low
@@ -206,6 +209,23 @@ private fun AutoProfilesContent(styles: InfoCardStyles) {
                     isRooted = true,
                     styles = styles
                 ) { change(rules.copy(lowLevel = it.removeSuffix("%").toInt())) }
+            }
+            SettingsDivider(styles)
+            ProfileChoice(
+                stringResource(R.string.auto_hot),
+                stringResource(R.string.auto_hot_subtitle, rules.hotLevel, rules.hotLevel - HeatLatch.COOL_DOWN_C),
+                rules.hot, profiles, styles
+            ) { change(rules.copy(hot = it)) }
+            if (rules.hot != null) {
+                SettingsDivider(styles)
+                SettingsDropdownRow(
+                    title = stringResource(R.string.auto_hot_level),
+                    subtitle = stringResource(R.string.auto_hot_level_subtitle),
+                    currentValue = "${rules.hotLevel}°C",
+                    availableValues = HOT_LEVELS.map { "$it°C" },
+                    isRooted = true,
+                    styles = styles
+                ) { change(rules.copy(hotLevel = it.removeSuffix("°C").toInt())) }
             }
         }
 
