@@ -13,21 +13,39 @@ internal data class KernelOption(
     /** Той самий параметр на ядрах інших версій. */
     val otherPaths: List<String> = emptyList(),
     /** Деякі ядра показують вузол доступним для запису, але завжди відмовляють. */
-    val probeWrite: Boolean = false
+    val probeWrite: Boolean = false,
+    /** Для вузлів, які приймають слова, а не числа. */
+    val words: List<String> = emptyList(),
+    /** Для назв, з яких ключ вийшов би неоднозначним: `enable`, `enabled`. */
+    private val keyName: String? = null
 ) {
     val allPaths = listOf(path) + otherPaths
 
     val leaf = path.substringAfterLast('/')
-    val key = "saved_probe_" + (if (group == "Tasks") path.removePrefix("/dev/cpuctl/").removePrefix("/dev/stune/").replace('/', '_') else leaf).replace('.', '_')
-    val readOnly get() = choices.isEmpty()
+    val key = "saved_probe_" + (keyName ?: if (group == "Tasks") path.removePrefix("/dev/cpuctl/").removePrefix("/dev/stune/").replace('/', '_') else leaf).replace('.', '_')
+    val values = choices.map { it.toString() } + words
+    val readOnly get() = values.isEmpty()
 
     fun canWrite(path: String, forceRefresh: Boolean = false) =
         RootManager.nodeWritable(path, forceRefresh) && (!probeWrite || RootManager.nodeAcceptsWrites(path))
 
-    fun choicesFor(path: String) = choices.map { it.toString() }.filter { KernelValidation.target(path, it) != null }
+    /** Одне слово на вибір — це не вибір: наприклад, у ядрі є лише один governor простою. */
+    fun choicesFor(path: String) = values.filter { KernelValidation.target(path, it) != null }
+        .let { if (words.isNotEmpty() && it.size < 2) emptyList() else it }
+
+    /** Прочитане з вузла у вигляді одного з [values]. */
+    fun shown(raw: String): String = when {
+        words.isNotEmpty() -> NodeValues.selected(raw)
+        raw.trim() == "Y" -> "1"
+        raw.trim() == "N" -> "0"
+        else -> raw
+    }
 
     fun paths(root: String): List<String> = when {
         path.startsWith("queue/") -> DataDisk.detect(root)?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/$path" }
+        path == CORE_CTL -> RootManager.execRoot("ls -d ${RootManager.shellQuote("$root/sys/devices/system/cpu")}/cpu[0-9]*/$path").out
+            .lines().filter { it.endsWith("/$path") }
+        path == WRITE_BOOSTER -> listOfNotNull(DataDisk.detect(root)?.ufsHost(root)?.let { "$it/$path" })
         path.startsWith("zram/") -> listOfNotNull(ZramManager.sysPath(root)?.let { "$it/$leaf" })
         else -> allPaths.map { root + it }.let { all -> listOf(all.firstOrNull { RootManager.nodeExists(it) } ?: all.first()) }
     }
@@ -39,6 +57,11 @@ internal fun compressionSummary(raw: String): String? {
     val ratio = if (fields[1] == 0L) "—" else String.format(Locale.getDefault(), "%.2f×", fields[0].toDouble() / fields[1])
     return "$ratio · ${fields[2] / 1048576} MiB"
 }
+
+/** Лежить у першому ядрі кожного кластера, яким керує core_ctl. */
+internal const val CORE_CTL = "core_ctl/enable"
+internal const val WRITE_BOOSTER = "wb_on"
+internal const val IDLE_GOVERNOR = "/sys/devices/system/cpu/cpuidle/current_governor"
 
 internal val kernelOptions = listOf(
     KernelOption("Io", "/proc/sys/vm/min_free_kbytes", R.string.probe_min_free_kbytes, R.string.probe_min_free_kbytes_help,
@@ -53,6 +76,14 @@ internal val kernelOptions = listOf(
     // Від 5.9.
     KernelOption("Io", "/proc/sys/vm/compaction_proactiveness", R.string.probe_compaction, R.string.probe_compaction_help,
         listOf(0L, 10L, 20L, 40L)),
+    // DAMON_RECLAIM: у ядрах Android від 5.10. Сам вимикається, поки вільної пам'яті досить.
+    KernelOption("Io", "/sys/module/damon_reclaim/parameters/enabled", R.string.probe_damon, R.string.probe_damon_help,
+        listOf(0L, 1L), keyName = "damon_reclaim"),
+    KernelOption("Io", "/sys/kernel/mm/transparent_hugepage/enabled", R.string.probe_thp, R.string.probe_thp_help,
+        listOf(), words = listOf("never", "madvise", "always"), keyName = "transparent_hugepage"),
+    // У 5.10 вузла ще немає, у 5.15 вже є. Якщо буфером керує масштабування частоти UFS, ядро відхиляє запис.
+    KernelOption("Io", WRITE_BOOSTER, R.string.probe_wb, R.string.probe_wb_help,
+        listOf(0L, 1L), probeWrite = true),
     KernelOption("Io", "queue/nomerges", R.string.probe_nomerges, R.string.probe_nomerges_help,
         listOf(0L, 1L, 2L)),
     KernelOption("Io", "queue/rq_affinity", R.string.probe_rq_affinity, R.string.probe_rq_affinity_help,
@@ -70,6 +101,11 @@ internal val kernelOptions = listOf(
     // Android 5.10+ і деякі збірки 4.19: 1, 2 або 4 — це 32, 16 або 8 мс. Інші числа ядро відхиляє.
     KernelOption("Cpu", "/proc/sys/kernel/sched_pelt_multiplier", R.string.probe_pelt, R.string.probe_pelt_help,
         listOf(1L, 2L, 4L), probeWrite = true),
+    // У 5.4 перемикач потребує параметра завантаження, у 5.10 вже ні; TEO з'явився в 5.1.
+    KernelOption("Cpu", IDLE_GOVERNOR, R.string.probe_idle, R.string.probe_idle_help,
+        listOf(), words = listOf("menu", "teo"), keyName = "cpuidle_governor"),
+    KernelOption("Cpu", CORE_CTL, R.string.probe_core_ctl, R.string.probe_core_ctl_help,
+        listOf(0L, 1L), keyName = "core_ctl_enable"),
     // Snapdragon: до 4.14 параметр модуля, від 4.19 — окремий каталог, від 5.10 — WALT.
     KernelOption("Cpu", "/sys/module/cpu_boost/parameters/input_boost_ms", R.string.probe_input_boost, R.string.probe_input_boost_help,
         listOf(0L, 40L, 80L, 120L, 200L), otherPaths = listOf(
@@ -77,6 +113,8 @@ internal val kernelOptions = listOf(
         )),
     KernelOption("Tasks", "/dev/cpuctl/dex2oat/cpu.uclamp.min", R.string.probe_dex_min, R.string.probe_dex_min_help,
         listOf(0L, 5L, 10L, 15L)),
+    KernelOption("Tasks", "/dev/cpuctl/dex2oat/cpu.uclamp.max", R.string.probe_dex_max, R.string.probe_dex_max_help,
+        listOf(40L, 60L, 80L, 100L)),
     KernelOption("Tasks", "/dev/cpuctl/foreground/cpu.uclamp.max", R.string.probe_cpu_uclamp_max, R.string.probe_cpu_uclamp_max_help,
         listOf(60L, 75L, 90L, 100L)),
     // Ядра 4.9–4.19 замість uclamp мають schedtune: це надбавка до навантаження задачі, а не межа частоти.

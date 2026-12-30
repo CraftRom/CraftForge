@@ -89,6 +89,30 @@ class SavedNodeTweaksTest {
     }
 
     @Test
+    fun `core parking is set for every cluster that has it`() {
+        val clusters = listOf(4, 7).map { node("sys/devices/system/cpu/cpu$it/core_ctl/enable", "1") }
+        node("sys/devices/system/cpu/cpu0/online", "1")
+        prefs.edit { putString("saved_probe_core_ctl_enable", "0") }
+        assertTrue(apply().single().ok)
+        assertEquals(listOf("0", "0"), clusters.map { it.readText() })
+    }
+
+    @Test
+    fun `write booster is found through the disk behind data`() {
+        encryptedDataOnSdc()
+        node("sys/block/sdc/queue/nomerges", "0")
+        val disk = File(tmp.root, "sys/block/sdc")
+        val host = File(tmp.root, "sys/devices/platform/soc/1d84000.ufshc")
+        val real = File(host, "host0/target0:0:0/0:0:0:2/block/sdc").apply { parentFile!!.mkdirs() }
+        assertTrue(disk.renameTo(real))
+        Files.createSymbolicLink(disk.toPath(), real.toPath())
+        val booster = File(host, "wb_on").apply { writeText("1") }
+        prefs.edit { putString("saved_probe_wb_on", "0") }
+        assertTrue(apply().single().ok)
+        assertEquals("0", booster.readText())
+    }
+
+    @Test
     fun `values reach the disk behind data and every node`() {
         encryptedDataOnSdc()
         val sda = node("sys/block/sda/queue/read_ahead_kb", "128")

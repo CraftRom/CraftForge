@@ -42,7 +42,7 @@ internal object KernelValidation {
         val n = value.toIntOrNull()
         ranges[leaf]?.let { if (n == null || n !in it) return null }
         val option = kernelOptions.firstOrNull { it.allPaths.any(path::endsWith) || (it.path.startsWith("zram/") && leaf == it.leaf) }
-        if (option != null && value.toLongOrNull() !in option.choices) return null
+        if (option != null && value !in option.values) return null
         fun tokens(file: String) = NodeValues.options(read(file).orEmpty())
         when (leaf) {
             "scheduler" -> if (value !in tokens(path)) return null
@@ -52,7 +52,12 @@ internal object KernelValidation {
                 if (n == null || n !in 0..3) return null
                 return ((old and 3.inv()) or n).toString()
             }
-            "enabled" -> if (path.endsWith("/lru_gen/enabled") && value !in listOf("y", "n", "0", "1")) return null
+            "enabled" -> when {
+                path.endsWith("/lru_gen/enabled") -> if (value !in listOf("y", "n", "0", "1")) return null
+                path.endsWith("/transparent_hugepage/enabled") -> if (value !in tokens(path)) return null
+            }
+            // Governor виробника (`qcom-cpu-lpm`) знає про сон цілих кластерів, тож його не замінюємо.
+            "current_governor" -> if (read(path) !in option?.values.orEmpty() || value !in tokens("$dir/available_governors")) return null
             "dirty_ratio", "dirty_background_ratio" -> {
                 val bg = leaf == "dirty_background_ratio"
                 val other = if (bg) "dirty_ratio" else "dirty_background_ratio"

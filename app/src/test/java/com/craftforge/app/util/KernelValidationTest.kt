@@ -89,6 +89,28 @@ class KernelValidationTest {
     }
 
     @Test
+    fun `idle governor is changed only between the two standard ones`() {
+        val dir = "/sys/devices/system/cpu/cpuidle"
+        fun target(current: String, value: String, available: String = "menu teo qcom-cpu-lpm") =
+            KernelValidation.target("$dir/current_governor", value) { if (it.endsWith("available_governors")) available else current }
+        assertEquals("teo", target("menu", "teo"))
+        assertNull(target("qcom-cpu-lpm", "teo"))
+        assertNull(target("menu", "teo", available = "menu"))
+        assertNull(target("menu", "qcom-cpu-lpm"))
+    }
+
+    @Test
+    fun `huge pages take only the words of the kernel`() {
+        val path = "/sys/kernel/mm/transparent_hugepage/enabled"
+        fun target(value: String) = KernelValidation.target(path, value) { "always [madvise] never" }
+        assertEquals("never", target("never"))
+        assertNull(target("1"))
+        val option = kernelOptions.single { it.path == path }
+        assertEquals("madvise", option.shown("always [madvise] never"))
+        assertEquals("1", kernelOptions.single { "damon" in it.path }.shown("Y"))
+    }
+
+    @Test
     fun `kernels without uclamp offer schedtune under keys of its own`() {
         val boost = "/dev/stune/top-app/schedtune.boost"
         assertEquals("10", KernelValidation.target(boost, "10") { "0" })
