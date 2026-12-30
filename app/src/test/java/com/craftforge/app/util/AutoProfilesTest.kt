@@ -14,7 +14,10 @@ import android.os.Handler
 import android.os.PowerManager
 import android.os.Process
 import androidx.core.content.edit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -22,9 +25,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -315,6 +320,37 @@ class AutoProfilesTest {
         assertNull(TweakApplier.switchAuto(tweaks, auto, choice, mapOf("saved_test_a" to "9")))
         assertEquals(chosen, saved())
         assertNull(auto.active.value)
+    }
+
+    @Test
+    fun `stopping the service returns a profile that was still waiting in the queue`() = runBlocking {
+        val queue = CompletableDeferred<Unit>()
+        val own = saved()
+        val busy = launch { TweakQueue.run { queue.await() } }
+        yield()
+        val switching = launch(start = CoroutineStart.UNDISPATCHED) {
+            TweakApplier.switchAuto(tweaks, auto, AutoChoice(AutoTrigger.CHARGING, game), mapOf("saved_test_a" to "9"))
+        }
+        val release = launch(start = CoroutineStart.UNDISPATCHED) { auto.release(tweaks, trial) { false } }
+        queue.complete(Unit)
+        withTimeout(20_000) { joinAll(busy, switching, release) }
+        assertNull(auto.active.value)
+        assertEquals(own, saved())
+    }
+
+    @Test
+    fun `service started again keeps the automatic profile`() = runBlocking {
+        val choice = AutoChoice(AutoTrigger.CHARGING, game)
+        TweakApplier.switchAuto(tweaks, auto, choice, mapOf("saved_test_a" to "9"))
+        trial.value = true
+        val isWatched = AtomicBoolean()
+        val release = launch { auto.release(tweaks, trial, isWatched::get) }
+        delay(100)
+        isWatched.set(true)
+        trial.value = false
+        withTimeout(20_000) { release.join() }
+        assertEquals(choice, auto.active.value?.choice)
+        assertEquals("9", saved()["saved_test_a"])
     }
 
     @Test

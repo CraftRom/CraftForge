@@ -182,6 +182,7 @@ internal class ModeEngine(
     private val states: Flow<DeviceState>,
     private val access: Flow<Any>,
     private val settleMs: Long = 1_500,
+    private val retryMs: Long = SWITCH_RETRY_MS,
     private val onSwitched: (wanted: Set<SystemMode>, ok: Boolean) -> Unit = { _, _ -> }
 ) {
     suspend fun run() = combine(modes.rules, states, access) { rules, state, granted -> rules.wanted(state) to granted }
@@ -189,9 +190,25 @@ internal class ModeEngine(
         .collectLatest { (wanted, _) ->
             // Екран часто вмикають лише на мить.
             delay(settleMs)
-            withContext(NonCancellable) {
+            switchWithRetries(retryMs) {
                 val results = SystemMode.entries.map { if (it in wanted) modes.turnOn(it) else modes.restore(it) }
-                onSwitched(wanted, results.all { it })
+                results.all { it }.also { onSwitched(wanted, it) }
             }
         }
+}
+
+internal const val SWITCH_RETRY_MS = 30_000L
+
+/** Небагато: без прав кожна спроба може показати запит root-менеджера. */
+private const val SWITCH_ATTEMPTS = 5
+
+/**
+ * Після завантаження root-менеджер може піднятися пізніше за службу, і про це, на відміну від Shizuku, ніхто не
+ * повідомляє. З однією спробою зміна чекала б, доки умова справдиться знову.
+ */
+internal suspend fun switchWithRetries(retryMs: Long, switch: () -> Boolean) {
+    repeat(SWITCH_ATTEMPTS) { attempt ->
+        if (attempt > 0) delay(retryMs)
+        if (withContext(NonCancellable) { switch() }) return
+    }
 }

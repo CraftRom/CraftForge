@@ -6,8 +6,10 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,6 +105,30 @@ class SystemModesTest {
         hasAccess = true
         assertTrue(modes().restoreAll())
         assertEquals("auto", system["night"])
+    }
+
+    /** Root-менеджер після завантаження відповідає не одразу, а сигналу про це немає. */
+    @Test
+    fun `engine tries again without any signal but not forever`() {
+        val modes = modes().apply { setRules(ModeRules(true, mapOf(SystemMode.POWER_SAVE to AutoTrigger.SCREEN_OFF))) }
+        val results = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        hasAccess = false
+        fun run(onResult: () -> Unit) = runBlocking {
+            results.clear()
+            val engine = launch(Dispatchers.IO) {
+                ModeEngine(modes, MutableStateFlow(state(screen = false)), MutableStateFlow(0), settleMs = 10, retryMs = 20) { _, ok ->
+                    results += ok
+                    onResult()
+                }.run()
+            }
+            delay(1_000)
+            engine.cancel()
+        }
+        run { }
+        assertEquals(List(5) { false }, results)
+        run { hasAccess = true }
+        assertEquals(listOf(false, true), results)
+        assertEquals("1", system["global low_power"])
     }
 
     @Test

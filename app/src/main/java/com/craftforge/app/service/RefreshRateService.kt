@@ -25,7 +25,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -38,7 +37,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Змінює частоту екрана під застосунок, який зараз на ньому. Root не потрібен, досить Shizuku. */
 class RefreshRateService : Service() {
@@ -189,6 +187,7 @@ internal class RateEngine(
     private val apps: Flow<String?>,
     private val access: Flow<Any>,
     private val settleMs: Long = 300,
+    private val retryMs: Long = SWITCH_RETRY_MS,
     private val onSwitched: (rate: Int?, ok: Boolean) -> Unit = { _, _ -> }
 ) {
     suspend fun run() = combine(rates.rules, apps, access) { rules, app, state -> (if (rules.enabled) rules.apps[app] else null) to state }
@@ -196,6 +195,6 @@ internal class RateEngine(
         .collectLatest { (rate, _) ->
             // Під час переходу між застосунками на мить з'являється робочий стіл.
             delay(settleMs)
-            withContext(NonCancellable) { onSwitched(rate, if (rate == null) rates.restore() else rates.set(rate)) }
+            switchWithRetries(retryMs) { (if (rate == null) rates.restore() else rates.set(rate)).also { onSwitched(rate, it) } }
         }
 }
