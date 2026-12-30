@@ -235,7 +235,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "$CPU/cpufreq/policy*/*/hispeed*", "$CPU/cpufreq/boost"
             ),
             "Scheduler" to listOf(
-                "/proc/sys/kernel/sched_*", "/proc/sys/walt/*",
+                "/proc/sys/kernel/sched_*", "/proc/sys/walt/*", "/proc/sys/walt/input_boost/*",
                 "/sys/module/msm_performance/parameters/*", "/sys/module/cpu_boost/parameters/*", "$CPU/cpu_boost/*",
                 "/sys/module/cpu_input_boost/parameters/*", "/sys/module/msm_thermal/parameters/*"
             ),
@@ -280,7 +280,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "/sys/class/power_supply/*/cycle_count"
             ),
             "Charging control" to ChargeLimiter.PATHS,
-            "Task groups" to listOf("/dev/cpuctl/*/cpu.uclamp.m*", "/dev/cpuset/*/cpus", "/dev/stune/*/schedtune.*")
+            "Task groups" to listOf("/dev/cpuctl/*/cpu.uclamp.*", "/dev/cpuset/*/cpus", "/dev/stune/*/schedtune.*")
         )
 
         /** Створює звіт і повертає намір, яким користувач сам обирає, куди його надіслати. */

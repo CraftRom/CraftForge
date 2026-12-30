@@ -61,7 +61,10 @@ class SavedNodeTweaksTest {
     @Test
     fun `touch boost duration is found on kernels of any version`() {
         prefs.edit { putString("saved_probe_input_boost_ms", "80") }
-        listOf("sys/module/cpu_boost/parameters/input_boost_ms", "sys/devices/system/cpu/cpu_boost/input_boost_ms").forEach { path ->
+        listOf(
+            "sys/module/cpu_boost/parameters/input_boost_ms", "sys/devices/system/cpu/cpu_boost/input_boost_ms",
+            "proc/sys/walt/input_boost/input_boost_ms"
+        ).forEach { path ->
             val node = node(path, "40")
             RootManager.clearNodeCaches()
             assertTrue(path, apply().single().ok)
@@ -71,6 +74,18 @@ class SavedNodeTweaksTest {
         node("sys/devices/system/cpu/cpu_boost/input_boost_ms", "40")
         prefs.edit { putString("saved_probe_input_boost_ms", "9999") }
         assertTrue(!apply().single().ok)
+    }
+
+    @Test
+    fun `choices saved on an older kernel move to the nodes of 5_x`() {
+        prefs.edit {
+            putString("saved_probe_sched_migration_cost_ns", "250000")
+            putString("saved_probe_top-app_schedtune_prefer_idle", "1")
+        }
+        val cost = node("sys/kernel/debug/sched/migration_cost_ns", "500000")
+        val idle = node("dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "0")
+        assertTrue(apply().all { it.ok })
+        assertEquals(listOf("250000", "1"), listOf(cost.readText(), idle.readText()))
     }
 
     @Test

@@ -2,6 +2,9 @@ package com.craftforge.app.util
 
 import android.content.SharedPreferences
 
+/** Governor-и з окремими затримками: стандартний, Qualcomm 5.10+, Google Tensor і MediaTek 5.10+. */
+private val RATE_GOVERNORS = listOf("schedutil", "walt", "sched_pixel", "sugov_ext")
+
 /**
  * Єдиний опис твіків планувальника: де лежить вузол і під яким ключем збережено вибір. Екран, рушій та
  * служба беруть усе звідси.
@@ -32,11 +35,11 @@ enum class CpuTweak(
         prefKeys = listOf("saved_down_migrate", "saved_sched_downmigrate"),
         nodes = listOf("/proc/sys/kernel/sched_downmigrate", "/proc/sys/walt/sched_downmigrate", "/proc/sys/kernel/sched_downmigrate_pct")
     ),
+    /** `/proc/sys/walt/sched_init_task_load` сюди не належить: він приймає пару «PID значення» для однієї задачі. */
     INIT_TASK_UTIL(
         prefKeys = listOf("saved_init_task_util_raw", "saved_init_task_util"),
         nodes = listOf(
             "/proc/sys/kernel/sched_initial_task_util",
-            "/proc/sys/walt/sched_init_task_load",
             "/proc/sys/kernel/sched_init_task_load"
         )
     ),
@@ -51,7 +54,7 @@ enum class CpuTweak(
     UP_RATE_LIMIT(
         prefKeys = listOf("saved_schedutil_up_rate", "saved_sched_uprate"),
         nodes = listOf("/sys/devices/system/cpu/cpufreq/schedutil/up_rate_limit_us"),
-        policyNodes = listOf("schedutil/up_rate_limit_us", "walt/up_rate_limit_us")
+        policyNodes = RATE_GOVERNORS.map { "$it/up_rate_limit_us" }
     ),
     SHARED_RATE_LIMIT(
         prefKeys = listOf("saved_schedutil_shared_rate"),
@@ -61,7 +64,7 @@ enum class CpuTweak(
     DOWN_RATE_LIMIT(
         prefKeys = listOf("saved_schedutil_down_rate"),
         nodes = listOf("/sys/devices/system/cpu/cpufreq/schedutil/down_rate_limit_us"),
-        policyNodes = listOf("schedutil/down_rate_limit_us", "walt/down_rate_limit_us")
+        policyNodes = RATE_GOVERNORS.map { "$it/down_rate_limit_us" }
     ),
     INTERACTIVE_HISPEED(
         prefKeys = listOf("saved_interactive_hispeed_khz", "saved_interactive_hispeed"),

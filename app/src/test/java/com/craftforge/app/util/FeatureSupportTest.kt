@@ -4,6 +4,7 @@ import com.craftforge.app.R
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,6 +49,25 @@ class FeatureSupportTest {
         assertTrue(paths(CpuTweak.UP_RATE_LIMIT).isEmpty())
         gov.writeText("performance")
         assertTrue(paths(CpuTweak.SHARED_RATE_LIMIT).isEmpty())
+    }
+
+    @Test
+    fun `up and down delays are found for the governors of 5_x vendors`() {
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        listOf("schedutil", "walt", "sched_pixel", "sugov_ext").forEachIndexed { id, name ->
+            val policy = tmp.newFolder("policy$id")
+            val gov = File(policy, "scaling_governor").apply { writeText(name) }
+            val cluster = CpuCluster(id, policy.path, emptyList(), null, null, gov.path, null, null)
+            fun rate(kind: String) = File(policy, "$name/${kind}_rate_limit_us").apply { parentFile!!.mkdirs(); writeText("500") }.path
+            val nodes = listOf(rate("up"), rate("down"))
+            val found = listOf(CpuTweak.UP_RATE_LIMIT, CpuTweak.DOWN_RATE_LIMIT).flatMap { it.activePaths(listOf(cluster), tmp.root.path) }
+            assertEquals(name, nodes, found)
+        }
+    }
+
+    @Test
+    fun `the per-task node of walt is not mistaken for a global setting`() {
+        assertFalse(CpuTweak.INIT_TASK_UTIL.nodes.any { it.startsWith("/proc/sys/walt/") })
     }
 
     @After

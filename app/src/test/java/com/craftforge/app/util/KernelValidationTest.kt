@@ -76,6 +76,17 @@ class KernelValidationTest {
     }
 
     @Test
+    fun `memory and real-time options of 5_x stay inside the kernel limits`() {
+        fun target(path: String, value: String) = KernelValidation.target(path, value) { "0" }
+        assertEquals("0", target("/proc/sys/vm/compaction_proactiveness", "0"))
+        assertNull(target("/proc/sys/vm/compaction_proactiveness", "101"))
+        assertEquals("15000", target("/proc/sys/vm/watermark_boost_factor", "15000"))
+        assertEquals("256", target("/proc/sys/kernel/sched_util_clamp_min_rt_default", "256"))
+        assertNull(target("/proc/sys/kernel/sched_util_clamp_min_rt_default", "2048"))
+        assertEquals("1", target("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1"))
+    }
+
+    @Test
     fun `kernels without uclamp offer schedtune under keys of its own`() {
         val boost = "/dev/stune/top-app/schedtune.boost"
         assertEquals("10", KernelValidation.target(boost, "10") { "0" })
