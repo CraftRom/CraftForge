@@ -67,6 +67,25 @@ class ChargeLimiterTest {
     }
 
     @Test
+    fun `older kernels and other makers have their own nodes`() {
+        val nodes = mapOf(
+            "sys/devices/platform/soc/soc:google,charger/charge_stop_level" to listOf("100", "80"),
+            "sys/class/power_supply/battery/mmi_charging_enable" to listOf("1", "0"),
+            "sys/class/qcom-battery/input_suspend" to listOf("0", "1"),
+            "sys/class/power_supply/battery/batt_slate_mode" to listOf("0", "1")
+        )
+        nodes.forEach { (path, values) ->
+            val node = File(tmp.root, path).apply { parentFile!!.mkdirs(); writeText(values[0]) }
+            val limiter = limiter()
+            assertTrue(path, limiter.update(80, 80))
+            assertEquals(path, values[1], node.readText())
+            assertTrue(path, limiter.release())
+            assertEquals(path, values[0], node.readText())
+            node.delete()
+        }
+    }
+
+    @Test
     fun `charging returns without the app when the level drops`() {
         val node = node("input_suspend", "0")
         val capacity = node("capacity", "80")

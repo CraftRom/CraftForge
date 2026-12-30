@@ -65,4 +65,26 @@ class KernelValidationTest {
         assertEquals("512", KernelValidation.target("/foreground/cpu.uclamp.min", "50") { "1024" })
         assertNull(KernelValidation.target("/foreground/cpu.uclamp.min", "90") { "80.00" })
     }
+
+    @Test
+    fun `swappiness above 100 is not offered to kernels that reject it`() {
+        fun max(release: String?, current: Int? = 60) = KernelValidation.maxSwappiness(release, current)
+        listOf("4.9.337-perf", "4.14.190", "4.19.157-perf+", "5.4.210-qgki").forEach { assertEquals(it, 100, max(it)) }
+        listOf("5.10.66-android12-9", "6.1.75", "6.12.0", null, "weird").forEach { assertEquals(it, 200, max(it)) }
+        // Виробник підняв межу на старому ядрі.
+        assertEquals(200, max("4.19.157-perf+", 160))
+    }
+
+    @Test
+    fun `kernels without uclamp offer schedtune under keys of its own`() {
+        val boost = "/dev/stune/top-app/schedtune.boost"
+        assertEquals("10", KernelValidation.target(boost, "10") { "0" })
+        assertNull(KernelValidation.target(boost, "-10") { "0" })
+        assertNull(KernelValidation.target("/dev/stune/top-app/schedtune.prefer_idle", "2") { "0" })
+        val keys = kernelOptions.map { it.key }
+        assertEquals(keys.distinct(), keys)
+        assertTrue("saved_probe_top-app_schedtune_boost" in keys)
+        // Ключі вже збережених твіків змінювати не можна.
+        assertTrue("saved_probe_foreground_cpu_uclamp_max" in keys)
+    }
 }

@@ -1575,6 +1575,12 @@
     <string name="probe_wmem_max">Send buffer ceiling</string>
     <string name="probe_wmem_max_help">Bytes per socket. Larger buffers can increase latency.</string>
     <string name="probe_unverified">Cannot verify the current value or safe limits for %1$s.</string>
+    <string name="probe_stune_top">Boost for the visible app</string>
+    <string name="probe_stune_top_help">Percent. The scheduler treats the app as heavier and raises the frequency earlier. Higher is smoother but uses more battery.</string>
+    <string name="probe_stune_fg">Boost for foreground tasks</string>
+    <string name="probe_stune_fg_help">The same for tasks you notice indirectly, such as music.</string>
+    <string name="probe_stune_idle">Idle cores for the visible app</string>
+    <string name="probe_stune_idle_help">1 looks for an idle core first: faster response, slightly higher battery use. 0 packs tasks together.</string>
     <string name="probe_dex_min">App compiler CPU floor</string>
     <string name="probe_dex_min_help">Minimum CPU utilization in percent for dex2oat. Higher values can increase heat during installation.</string>
     <string name="probe_swap_recovery_failed">Could not confirm that swap is active. Save your work and restart the device.</string>
