@@ -88,6 +88,9 @@ class UpdaterTest {
         assertEquals(1_020_317, Release.versionCode("CraftForge-v1.2.3-build117.apk"))
         assertEquals(40008, Release.versionCode("CraftForge-v0.4.0-rc.1-build8.apk"))
         assertNull(Release.versionCode("CraftForge-v0.2.2.apk"))
+        // Один незвичний файл не повинен зламати читання всього списку випусків.
+        assertNull(Release.versionCode("CraftForge-v0.2.2-build99999999999.apk"))
+        assertNull(Release.versionCode("CraftForge-v99999999999.0.0-build1.apk"))
         assertTrue("10#\$MAJOR * 1000000 + 10#\$MINOR * 10000 + 10#\$PATCH * 100 + BUILD % 100" in java.io.File("../.github/workflows/release.yml").readText())
     }
 

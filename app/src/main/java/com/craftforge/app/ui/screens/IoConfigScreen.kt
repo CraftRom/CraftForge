@@ -387,7 +387,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                             styles = styles
                         ) { selected ->
                             currentIo = selected
-                            writer.write(resources.getString(R.string.io_scheduler_title), schedulerPaths, selected, "saved_scheduler") { currentIo = NodeValues.selected(it) }
+                            writer.write(resources.getString(R.string.io_scheduler_title), schedulerPaths, selected, "saved_scheduler") { currentIo = NodeValues.selected(it).ifBlank { unknownText } }
                         }
                     }
 
@@ -403,7 +403,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { selected ->
                             currentReadAhead = selected
                             val kb = selected.substringBefore(" ")
-                            writer.write(resources.getString(R.string.io_readahead_title), readAheadPaths, kb, "saved_readahead") { currentReadAhead = resources.getString(R.string.io_kb_format, it) }
+                            writer.write(resources.getString(R.string.io_readahead_title), readAheadPaths, kb, "saved_readahead") { currentReadAhead = if (it.isBlank()) unknownText else resources.getString(R.string.io_kb_format, it) }
                         }
                     }
 

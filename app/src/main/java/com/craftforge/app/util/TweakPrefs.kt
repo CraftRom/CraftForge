@@ -35,9 +35,12 @@ object TweakPrefs {
 
     fun savedCount(prefs: SharedPreferences): Int = tweakKeys(prefs).count(::isTweakKey)
 
-    /** Збережені твіки разом зі значеннями, без інших налаштувань застосунку. */
+    /**
+     * Збережені твіки разом зі значеннями, без інших налаштувань застосунку. Читаємо одним знімком: між двома
+     * читаннями набір може змінити інший потік, і видалений твік дістав би значення «null».
+     */
     fun saved(prefs: SharedPreferences): Map<String, String> =
-        tweakKeys(prefs).filter(::isTweakKey).associateWith { prefs.all[it].toString() }
+        prefs.all.filterKeys(::isTweakKey).mapValues { (_, value) -> value.toString() }
 
     /**
      * Прибирає твіки, яких ядро не прийняло, але пам'ятає їх: без цього застосований профіль уже не збігався б зі
