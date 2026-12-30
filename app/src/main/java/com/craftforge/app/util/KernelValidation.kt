@@ -41,10 +41,10 @@ internal object KernelValidation {
         val n = value.toIntOrNull()
         ranges[leaf]?.let { if (n == null || n !in it) return null }
         val option = kernelOptions.firstOrNull { it.allPaths.any(path::endsWith) || (it.path.startsWith("zram/") && leaf == it.leaf) }
-        if (option != null && value !in option.values) return null
         fun tokens(file: String) = NodeValues.options(read(file).orEmpty())
+        if (option != null && value !in (option.table?.let { tokens("$dir/$it") } ?: option.values)) return null
         when (leaf) {
-            "scheduler" -> if (value !in tokens(path)) return null
+            "scheduler", "power_policy" -> if (value !in tokens(path)) return null
             "tcp_congestion_control" -> if (value !in tokens("$dir/tcp_available_congestion_control")) return null
             "tcp_fastopen" -> {
                 val old = read(path)?.toIntOrNull()?.takeIf { it >= 0 } ?: return null

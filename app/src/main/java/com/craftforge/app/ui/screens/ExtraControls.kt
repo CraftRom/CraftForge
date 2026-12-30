@@ -10,12 +10,13 @@ import kotlinx.coroutines.withContext
 
 private data class Control(val option: KernelOption, val paths: List<String>, val current: String, val choices: List<String>)
 
+/** @param refresh інше значення означає, що набір вузлів міг змінитися й читати їх треба знову. */
 @Composable
-internal fun ExtraControls(group: String, styles: InfoCardStyles) {
+internal fun ExtraControls(group: String, styles: InfoCardStyles, refresh: Int = 0) {
     val writer = rememberTweakWriter()
     var generation by remember { mutableIntStateOf(0) }
     var rows by remember { mutableStateOf(emptyList<Control>()) }
-    LaunchedEffect(group, generation) {
+    LaunchedEffect(group, generation, refresh) {
         rows = withContext(Dispatchers.IO) {
             kernelOptions.filter { it.group == group }.mapNotNull { option ->
                 val paths = option.paths("")
@@ -41,8 +42,9 @@ internal fun ExtraControls(group: String, styles: InfoCardStyles) {
             if (row.option.readOnly) {
                 SettingsBadgeRow(title = title, subtitle = help, value = row.current, isRooted = true, styles = styles)
             } else {
-                SettingsDropdownRow(title = title, subtitle = help, currentValue = row.current,
-                    availableValues = row.choices, isRooted = true, styles = styles) { value ->
+                SettingsDropdownRow(title = title, subtitle = help, currentValue = row.option.label(row.current),
+                    availableValues = row.choices.map(row.option::label), isRooted = true, styles = styles) { label ->
+                    val value = row.choices.first { row.option.label(it) == label }
                     writer.write(title, row.paths, value, row.option.key) { generation++ }
                 }
             }

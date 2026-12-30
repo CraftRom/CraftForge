@@ -49,8 +49,9 @@ class SavedNodeTweaks internal constructor(private val root: String) {
         return queue + ordered + extra
     }
 
+    /** Планувальник перемикається раніше в цьому ж наборі, і разом із ним з'являються та зникають його вузли. */
     private fun writeToNodes(name: String, paths: List<String>, value: String): RootManager.CmdResult {
-        val found = paths.filter { RootManager.nodeExists(it) }
+        val found = paths.filter { RootManager.nodeExists(it, forceRefresh = name.startsWith(IO_SCHEDULER_NODES)) }
         val existing = if (name.startsWith("/dev/cpuset/")) {
             listOfNotNull(found.firstOrNull { RootManager.nodeWritable(it, true) } ?: found.firstOrNull())
         } else found

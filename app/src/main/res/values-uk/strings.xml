@@ -229,6 +229,8 @@
     <string name="gpu_idler_subtitle">Агресивно знижує частоту GPU під час простою, щоб економити батарею.</string>
     <string name="gpu_idle_timer">Таймер простою GPU</string>
     <string name="gpu_idle_timer_subtitle">Час до засинання GPU. Більше — плавніше, менше — економніше.</string>
+    <string name="gpu_power_policy">Вимкнення ядер GPU</string>
+    <string name="gpu_power_policy_subtitle">coarse_demand вимикає GPU, коли він не потрібен. always_on тримає його ввімкненим: менше затримок, але більше нагріву й витрати батареї.</string>
     <string name="gpu_boost_section">Додатково</string>
     <string name="gpu_boost_subtitle">Швидше підвищує частоту за важкого 3D-навантаження.</string>
     <string name="gpu_boost_0">0 (Вимкнено)</string>
@@ -1546,6 +1548,18 @@
     <string name="probe_watermark_boost_help">Скільки пам’яті ядро звільняє додатково, коли вона фрагментована. 0 вимикає це, тож під навантаженням менше затримок.</string>
     <string name="probe_compaction">Фонове ущільнення пам’яті</string>
     <string name="probe_compaction_help">Наскільки активно ядро завчасно дефрагментує пам’ять. 0 вимикає це й економить батарею. Вищі значення допомагають виділяти великі блоки.</string>
+    <string name="probe_read_expire">Граничне очікування читання (мс)</string>
+    <string name="probe_read_expire_help">Для планувальника mq-deadline. Менше — читання рідше чекає на великі записи, але загальна швидкість може впасти. Зміна планувальника скидає це значення.</string>
+    <string name="probe_low_latency">Перевага відкритого застосунку</string>
+    <string name="probe_low_latency_help">Для планувальника BFQ. 1 пропускає вперед запити програм, з якими ви працюєте, 0 дає більшу загальну швидкість. Зміна планувальника скидає це значення.</string>
+    <string name="probe_slice_idle">Пауза в очікуванні запиту (мс)</string>
+    <string name="probe_slice_idle_help">Для планувальника BFQ. Скільки сховище чекає на наступний запит тієї самої програми. На UFS 0 зазвичай швидше, але програми отримують доступ менш рівномірно. Зміна планувальника скидає це значення.</string>
+    <string name="probe_read_lat">Бажана затримка читання (нс)</string>
+    <string name="probe_read_lat_help">Для планувальника Kyber. Менше — він сильніше стримує інші запити, щоб читання відповідало швидше. 2000000 — це 2 мс. Зміна планувальника скидає це значення.</string>
+    <string name="probe_ddr">Найменша частота пам\'яті</string>
+    <string name="probe_ddr_help">Пам\'ять не сповільнюватиметься нижче цієї частоти. Більше — менше ривків в іграх, але помітно більша витрата батареї, навіть у спокої. Найменше значення повертає звичайну роботу.</string>
+    <string name="probe_llcc">Найменша частота системного кешу</string>
+    <string name="probe_llcc_help">Кеш, спільний для CPU, GPU та інших блоків, не сповільнюватиметься нижче цієї частоти. Більше — швидший доступ до даних, але більша витрата батареї.</string>
     <string name="probe_rt_min">Підсилення задач реального часу</string>
     <string name="probe_rt_min_help">Найменша потреба в CPU для задач реального часу, 0–1024. 1024 просить для кожної з них найвищу частоту. Менше — економніше, але замале значення може спричинити ривки чи збої звуку.</string>
     <string name="probe_pelt">Швидкість обліку навантаження CPU</string>

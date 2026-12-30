@@ -23,6 +23,8 @@ data class GpuDevice(
     val adrenoBoostPath: String? = null,
     val adrenoIdlerPath: String? = null,
     val idleTimerPath: String? = null,
+    /** Коли Mali вимикає свої ядра: спільний драйвер ARM є на Tensor, Exynos і MediaTek. */
+    val powerPolicyPath: String? = null,
     val loadPath: String? = null,
     val clockPath: String? = null
 )
@@ -37,14 +39,17 @@ data class GpuState(
     val maxFreq: Long,
     val adrenoBoost: String?,
     val adrenoIdler: Boolean?,
-    val idleTimerMs: String?
+    val idleTimerMs: String?,
+    val powerPolicy: String? = null,
+    val powerPolicies: List<String> = emptyList()
 )
 
 data class GpuLoad(val mhz: Int?, val percent: Int?)
 
 class GpuController internal constructor(private val root: String) {
 
-    fun detect(): GpuDevice? = kgsl() ?: pixel() ?: exynos() ?: mediatek() ?: devfreq()
+    fun detect(): GpuDevice? = kgsl() ?: (pixel() ?: exynos() ?: mediatek() ?: devfreq())
+        ?.copy(powerPolicyPath = "$root/sys/class/misc/mali0/device/power_policy")
 
     private fun kgsl(): GpuDevice? {
         val base = "$root/sys/class/kgsl/kgsl-3d0"
@@ -178,6 +183,7 @@ class GpuController internal constructor(private val root: String) {
         val governor = optional(device.governorPath)
         if (governor == null && table.isEmpty()) return@withContext null
         val limit = RootManager.readNode(device.maxPath)
+        val policy = optional(device.powerPolicyPath)?.takeIf { it.isNotBlank() }
 
         GpuState(
             device = device,
@@ -189,7 +195,9 @@ class GpuController internal constructor(private val root: String) {
             maxFreq = if (opp != null) limit?.toIntOrNull()?.let(opp::get) ?: 0L else limit?.toLongOrNull() ?: 0L,
             adrenoBoost = optional(device.adrenoBoostPath),
             adrenoIdler = NodeValues.toBooleanOrNull(optional(device.adrenoIdlerPath)),
-            idleTimerMs = optional(device.idleTimerPath)
+            idleTimerMs = optional(device.idleTimerPath),
+            powerPolicy = policy?.let(NodeValues::selected),
+            powerPolicies = NodeValues.options(policy.orEmpty())
         )
     }
 
@@ -260,7 +268,8 @@ class GpuController internal constructor(private val root: String) {
             nodes = listOf(
                 device.adrenoBoostPath to value(KEY_BOOST),
                 device.adrenoIdlerPath to value(KEY_IDLER),
-                device.idleTimerPath to value(KEY_IDLE_TIMER)
+                device.idleTimerPath to value(KEY_IDLE_TIMER),
+                device.powerPolicyPath to value(KEY_POWER_POLICY)
             ).mapNotNull { (path, saved) -> if (path != null && saved != null) path to saved else null }
         )
     }
@@ -288,11 +297,14 @@ class GpuController internal constructor(private val root: String) {
                 onRejected(KEY_MAX)
             }
             saved.nodes.forEach { (path, value) ->
-                val result = RootManager.writeNode(path, value)
+                // Невідому назву політики драйвер відхилив би й сам, але вже з записом у журнал ядра.
+                val isUnknown = path == state.device.powerPolicyPath && state.powerPolicy != null && value !in state.powerPolicies
+                val result = if (isUnknown) RootManager.CmdResult(-1, "", "EINVAL", used = path) else RootManager.writeNode(path, value)
                 add(result)
                 if (result.isRejected) onRejected(when (path) {
                     state.device.adrenoBoostPath -> KEY_BOOST
                     state.device.adrenoIdlerPath -> KEY_IDLER
+                    state.device.powerPolicyPath -> KEY_POWER_POLICY
                     else -> KEY_IDLE_TIMER
                 })
             }
@@ -329,7 +341,8 @@ class GpuController internal constructor(private val root: String) {
         const val KEY_BOOST = "saved_adrenoboost"
         const val KEY_IDLER = "saved_adreno_idler"
         const val KEY_IDLE_TIMER = "saved_gpu_idle_timer"
-        private val KEYS = listOf(KEY_GOVERNOR, KEY_MIN, KEY_MAX, KEY_BOOST, KEY_IDLER, KEY_IDLE_TIMER)
+        const val KEY_POWER_POLICY = "saved_gpu_power_policy"
+        private val KEYS = listOf(KEY_GOVERNOR, KEY_MIN, KEY_MAX, KEY_BOOST, KEY_IDLER, KEY_IDLE_TIMER, KEY_POWER_POLICY)
 
         private val NUMBER = Regex("\\d+")
         private val GPU_NAME = Regex("gpu|mali|kgsl|pvr", RegexOption.IGNORE_CASE)

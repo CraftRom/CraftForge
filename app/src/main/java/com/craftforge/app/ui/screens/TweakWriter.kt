@@ -78,17 +78,26 @@ class TweakWriter(
     private val scope: CoroutineScope,
     private val prefs: SharedPreferences
 ) {
-    /** [onActual] отримує те, що після запису насправді є в ядрі, — і в разі успіху, і в разі відмови. */
+    /**
+     * @param forget твіки, які ядро скидає разом із цим записом: збережене вже не відповідало б дійсності.
+     * @param onActual отримує те, що після запису насправді є в ядрі, — і в разі успіху, і в разі відмови.
+     */
     fun write(
         label: String,
         paths: List<String>,
         value: String,
         prefKey: String,
+        forget: Set<String> = emptySet(),
         onActual: (String) -> Unit
     ) {
         if (paths.isEmpty()) return onActual("")
         var actual = ""
-        run(label, prefKey, value, onFailure = { onActual(actual) }, onSuccess = { onActual(actual) }) {
+        run(label, prefKey, value, onFailure = { onActual(actual) }, onSuccess = { onActual(actual) }, save = {
+            prefs.edit {
+                forget.forEach(::remove)
+                putString(prefKey, value)
+            }
+        }) {
             RootManager.writeGroup(paths.map { it to value }).also {
                 actual = RootManager.readNode(paths.first(), forceRefresh = true).orEmpty()
             }

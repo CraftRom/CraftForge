@@ -143,6 +143,54 @@ class SavedNodeTweaksTest {
         assertEquals("0", booster.readText())
     }
 
+    /** Як у ядрі: разом із планувальником змінюється каталог його параметрів. */
+    private fun diskWithSchedulers(): File {
+        val queue = File(tmp.root, "sys/block/sdc/queue")
+        val swap = "schedule() { rm -rf ${queue.path}/iosched/*; [ \"$1\" = bfq ] && builtin printf 8 > ${queue.path}/iosched/slice_idle; " +
+            "[ \"$1\" = mq-deadline ] && builtin printf 500 > ${queue.path}/iosched/read_expire; builtin printf \"none mq-deadline bfq\" | sed \"s/$1/[$1]/\" > ${queue.path}/scheduler; }; " +
+            "printf() { case \"$2\" in bfq|mq-deadline) schedule \"$2\" > /dev/null; builtin printf \"$(cat ${queue.path}/scheduler)\";; *) builtin printf \"$@\";; esac; }; export -f printf schedule"
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root, swap)))
+        encryptedDataOnSdc()
+        node("sys/block/sdc/queue/scheduler", "none [mq-deadline] bfq")
+        node("sys/block/sdc/queue/iosched/read_expire", "500")
+        return queue
+    }
+
+    @Test
+    fun `scheduler settings are written after the scheduler itself`() {
+        val queue = diskWithSchedulers()
+        // Відсутність вузла вже запам'ятали: екран підтримки питає про всі.
+        assertTrue(!RootManager.nodeExists("${queue.path}/iosched/slice_idle"))
+        prefs.edit { putString("saved_scheduler", "bfq").putString("saved_probe_slice_idle", "0") }
+        val results = apply()
+        assertEquals(results.toString(), listOf(true, true), results.map { it.ok })
+        assertEquals("0", File(queue, "iosched/slice_idle").readText())
+    }
+
+    @Test
+    fun `settings of another scheduler are reported and not written`() {
+        val queue = diskWithSchedulers()
+        prefs.edit { putString("saved_probe_slice_idle", "0").putString("saved_probe_read_expire", "200") }
+        assertEquals(mapOf("queue/iosched/slice_idle" to "node_missing"), apply().filterNot { it.ok }.associate { it.used to it.err })
+        assertEquals("200", File(queue, "iosched/read_expire").readText())
+        prefs.edit { putString("saved_probe_read_expire", "150") }
+        assertTrue(apply().none { it.ok })
+    }
+
+    @Test
+    fun `memory frequency is one of those the phone supports`() {
+        val ddr = node("sys/devices/system/cpu/bus_dcvs/DDR/boost_freq", "547000")
+        node("sys/devices/system/cpu/bus_dcvs/DDR/available_frequencies", "547000 1555000 2092000 4224000\n")
+        prefs.edit { putString("saved_probe_ddr_boost_freq", "2092000") }
+        assertTrue(apply().single().ok)
+        assertEquals("2092000", ddr.readText())
+        prefs.edit { putString("saved_probe_ddr_boost_freq", "2000000") }
+        assertEquals("EINVAL", apply().single().err)
+        assertEquals("2092000", ddr.readText())
+        val option = kernelOptions.single { it.path.endsWith("DDR/boost_freq") }
+        assertEquals(listOf("547 MHz", "1555 MHz", "2092 MHz", "4224 MHz"), option.choicesFor(ddr.path).map(option::label))
+    }
+
     @Test
     fun `values reach the disk behind data and every node`() {
         encryptedDataOnSdc()
