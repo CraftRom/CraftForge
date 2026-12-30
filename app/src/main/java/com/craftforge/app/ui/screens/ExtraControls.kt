@@ -8,7 +8,7 @@ import com.craftforge.app.util.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class Control(val option: KernelOption, val path: String, val current: String, val choices: List<String>)
+private data class Control(val option: KernelOption, val paths: List<String>, val current: String, val choices: List<String>)
 
 @Composable
 internal fun ExtraControls(group: String, styles: InfoCardStyles) {
@@ -18,16 +18,17 @@ internal fun ExtraControls(group: String, styles: InfoCardStyles) {
     LaunchedEffect(group, generation) {
         rows = withContext(Dispatchers.IO) {
             kernelOptions.filter { it.group == group }.mapNotNull { option ->
-                val path = option.paths("").singleOrNull() ?: return@mapNotNull null
+                val paths = option.paths("")
+                val path = paths.firstOrNull() ?: return@mapNotNull null
                 val raw = RootManager.readNode(path, true) ?: return@mapNotNull null
-                if (option.readOnly) return@mapNotNull compressionSummary(raw)?.let { Control(option, path, it, emptyList()) }
-                if (!option.canWrite(path, true)) return@mapNotNull null
+                if (option.readOnly) return@mapNotNull compressionSummary(raw)?.let { Control(option, paths, it, emptyList()) }
+                if (!paths.all { option.canWrite(it, true) }) return@mapNotNull null
                 val choices = option.choicesFor(path)
                 val current = if (option.leaf.startsWith("cpu.uclamp.")) {
                     val scale = KernelValidation.scale(path)
                     KernelValidation.share(raw, scale)?.let { ((it * 100 / scale) + 0.5).toInt().toString() } ?: return@mapNotNull null
-                } else raw
-                if (choices.isEmpty()) null else Control(option, path, current, choices)
+                } else option.shown(raw)
+                if (choices.isEmpty()) null else Control(option, paths, current, choices)
             }
         }
     }
@@ -42,7 +43,7 @@ internal fun ExtraControls(group: String, styles: InfoCardStyles) {
             } else {
                 SettingsDropdownRow(title = title, subtitle = help, currentValue = row.current,
                     availableValues = row.choices, isRooted = true, styles = styles) { value ->
-                    writer.write(title, listOf(row.path), value, row.option.key) { generation++ }
+                    writer.write(title, row.paths, value, row.option.key) { generation++ }
                 }
             }
         }

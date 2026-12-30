@@ -252,6 +252,9 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 when {
                     it.path.startsWith("queue/") -> listOf("/sys/block/sd*/${it.path}", "/sys/block/mmcblk*/${it.path}")
                     it.path.startsWith("zram/") -> listOf("/sys/block/zram*/${it.leaf}")
+                    it.path == CORE_CTL -> listOf("$CPU/cpu[0-9]*/core_ctl/*")
+                    it.path == WRITE_BOOSTER -> listOf("/sys/class/scsi_host/host*/device/../wb_on")
+                    it.path == IDLE_GOVERNOR -> listOf("$CPU/cpuidle/*")
                     else -> it.allPaths
                 }
             } + listOf("$CPU/cpufreq/schedutil/*rate_limit_us", "/sys/block/zram*/max_comp_streams",

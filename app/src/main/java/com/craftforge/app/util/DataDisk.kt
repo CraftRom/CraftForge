@@ -22,7 +22,16 @@ data class DataDisk(val name: String, val layers: List<String>) {
      */
     fun devicesFor(leaf: String): List<String> = if (leaf == READ_AHEAD) listOf(name) + layers else listOf(name)
 
+    /** Каталог контролера UFS: `/sys/devices/.../1d84000.ufshc`; null, якщо диск не за шиною SCSI. */
+    fun ufsHost(root: String = ""): String? {
+        if (type != "UFS") return null
+        val path = RootManager.execRoot("readlink -f ${RootManager.shellQuote("$root/sys/block/$name")}").out.trim()
+        return HOST.find(path)?.let { path.substring(0, it.range.first) }
+    }
+
     companion object {
+        private val HOST = Regex("/host[0-9]+/")
+
         const val READ_AHEAD = "read_ahead_kb"
 
         fun detect(root: String = ""): DataDisk? {
