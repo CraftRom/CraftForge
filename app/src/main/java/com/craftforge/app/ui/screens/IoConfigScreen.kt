@@ -128,6 +128,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var currentNrRequests by remember { mutableStateOf(loadingText) }
 
     var zramCompPath by remember { mutableStateOf<String?>(null) }
+    var hasZramLevel by remember { mutableStateOf(false) }
     var currentZramComp by remember { mutableStateOf(loadingText) }
     var availableZramComps by remember { mutableStateOf(emptyList<String>()) }
     val zram by TweakApplier.zram.collectAsStateWithLifecycle()
@@ -224,6 +225,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                 val zramCompProbe = ZramManager.sysPath()?.takeIf(ZramManager::canRebuild)?.let { probeNode("$it/comp_algorithm") }
                 zramCompPath = zramCompProbe?.first
+                hasZramLevel = zramCompPath?.let { RootManager.nodeExists(it.replace("comp_algorithm", "algorithm_params")) } == true
                 if (zramCompProbe != null) {
                     val raw = zramCompProbe.second
                     currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
@@ -384,7 +386,8 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     if (zramCompPath != null || !isRooted) {
                         SettingsDropdownRow(
                             title = stringResource(R.string.io_zram_title),
-                            subtitle = stringResource(R.string.io_zram_subtitle),
+                            subtitle = stringResource(R.string.io_zram_subtitle) +
+                                if (hasZramLevel) " " + stringResource(R.string.io_zram_level_note) else "",
                             currentValue = currentZramComp,
                             availableValues = availableZramComps,
                             isRooted = isRooted,

@@ -373,16 +373,31 @@ object KernelControlEngine {
         result.also { Log.i(TAG, it.short()) }
     }
 
-    /**
-     * Ядро вимагає downmigrate <= upmigrate після кожного запису, тому порядок залежить від
-     * поточних значень.
-     */
     suspend fun setMigrateThresholds(up: String, down: String): List<WriteResult> = withContext(Dispatchers.IO) {
-        val currentDown = readTweak(CpuTweak.DOWN_MIGRATE).split(' ').mapNotNull { it.toIntOrNull() }.maxOrNull()
-        val upFirst = currentDown == null || (up.toIntOrNull() ?: 0) >= currentDown
-        val order = listOf(CpuTweak.UP_MIGRATE to up, CpuTweak.DOWN_MIGRATE to down).let { if (upFirst) it else it.reversed() }
-        val first = writeTweak(order[0].first, order[0].second)
-        undoIfFailed(if (first.ok) listOf(first, writeTweak(order[1].first, order[1].second)) else listOf(first))
+        val results = mutableListOf<WriteResult>()
+        for ((tweak, value) in thresholdPlan(readTweak(CpuTweak.UP_MIGRATE), readTweak(CpuTweak.DOWN_MIGRATE), up, down)) {
+            results += writeTweak(tweak, value)
+            if (!results.last().ok) break
+        }
+        undoIfFailed(results)
+    }
+
+    /**
+     * Після кожного запису ядро вимагає downmigrate <= upmigrate, причому окремо для кожного переходу між кластерами.
+     * На трьох кластерах (`71 95` та `65 85`) нові значення можуть не підходити в жодному порядку; тоді нижній поріг
+     * спершу опускаємо до найменшого верхнього.
+     */
+    internal fun thresholdPlan(currentUp: String, currentDown: String, up: String, down: String): List<Pair<CpuTweak, String>> {
+        fun columns(raw: String) = NodeValues.normalize(raw).split(' ').mapNotNull { it.toIntOrNull() }
+        val lowestUp = columns(currentUp).minOrNull()
+        val highestDown = columns(currentDown).maxOrNull()
+        val setUp = CpuTweak.UP_MIGRATE to up
+        val setDown = CpuTweak.DOWN_MIGRATE to down
+        return when {
+            highestDown == null || (columns(up).minOrNull() ?: 0) >= highestDown -> listOf(setUp, setDown)
+            lowestUp == null || (columns(down).maxOrNull() ?: 0) <= lowestUp -> listOf(setDown, setUp)
+            else -> listOf(CpuTweak.DOWN_MIGRATE to lowestUp.toString(), setUp, setDown)
+        }
     }
 
     /** Старі версії зберігали частоту, округлену до МГц; повертаємо точне значення з таблиці ядра. */

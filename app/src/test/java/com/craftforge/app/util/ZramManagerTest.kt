@@ -252,11 +252,49 @@ class ZramManagerTest {
     fun protectedCompressionStateIsNeverReset() = runBlocking {
         val fake = FakeKernel()
         val backend = object : ZramBackend by fake {
-            override fun canReset(sys: String) = false
+            override fun readRecompression(sys: String): String? = null
         }
         assertEquals("zram_config_protected", ZramManager(backend).rebuild("zstd").err)
         assertTrue(fake.commands.isEmpty())
         fake.assertIntact("lz4")
+    }
+
+    /** Ядра 6.2+: reset стирає й алгоритми повторного стиснення. */
+    private class Recompressing(private val kernel: FakeKernel, private val refuse: Boolean = false) : ZramBackend by kernel {
+        val secondary = sortedMapOf(1 to "zstd", 2 to "deflate")
+        override fun readRecompression(sys: String) = secondary.entries.joinToString("\n") { "#${it.key}: lzo lz4 [${it.value}] 842 " }
+        override fun write(path: String, value: String): RootManager.CmdResult {
+            if (path == ZramManager.RESET_PATH) secondary.clear()
+            if (!path.endsWith("/recomp_algorithm")) return kernel.write(path, value)
+            if (refuse) return RootManager.CmdResult(1, "", "invalid argument")
+            assertEquals("set before the size", 0L, kernel.diskSize)
+            val (algorithm, priority) = Regex("algo=(\\S+) priority=(\\d)").matchEntire(value)!!.destructured
+            secondary[priority.toInt()] = algorithm
+            return RootManager.CmdResult(0, "", "")
+        }
+    }
+
+    @Test
+    fun `secondary compressors survive a rebuild`() = runBlocking {
+        val kernel = FakeKernel()
+        val backend = Recompressing(kernel)
+        assertTrue(ZramManager(backend).rebuild("zstd").ok)
+        assertEquals(mapOf(1 to "zstd", 2 to "deflate"), backend.secondary.toMap())
+        kernel.assertIntact("zstd")
+    }
+
+    @Test
+    fun `swap comes back even if secondary compressors do not`() = runBlocking {
+        val kernel = FakeKernel()
+        assertFalse(ZramManager(Recompressing(kernel, refuse = true)).rebuild("zstd").ok)
+        kernel.assertIntact("lz4")
+    }
+
+    @Test
+    fun `recovery script returns secondary compressors before the size`() {
+        val lines = ZramManager.recovery("'/dev/block/zram0'", "lz4", 1024, null, null, secondary = mapOf(1 to "zstd")).lines()
+        val index = lines.indexOf("echo 'algo=zstd priority=1' > /sys/block/zram0/recomp_algorithm")
+        assertTrue(index > lines.indexOfFirst { "comp_algorithm" in it } && index < lines.indexOfFirst { "disksize" in it })
     }
 
     @Test

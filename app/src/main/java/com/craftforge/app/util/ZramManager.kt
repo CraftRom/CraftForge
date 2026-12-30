@@ -33,8 +33,9 @@ interface ZramBackend {
      */
     fun startGuard(recovery: String, name: String): Boolean = true
     fun pageSize(): Long = 4096L
-    fun canReset(sys: String): Boolean =
-        !exists("$sys/algorithm_params") && (!exists("$sys/recomp_algorithm") || read("$sys/recomp_algorithm")?.isBlank() == true)
+
+    /** Вміст `recomp_algorithm`; порожній, якщо вузла немає, і null, якщо прочитати не вдалося. */
+    fun readRecompression(sys: String): String? = "$sys/recomp_algorithm".let { if (exists(it)) read(it) else "" }
     fun stopGuard() = Unit
 }
 
@@ -63,11 +64,9 @@ private object RootZramBackend : ZramBackend {
     }
 
     // An empty recompression list is valid. A failed read is not evidence of an empty list.
-    override fun canReset(sys: String): Boolean {
-        val params = RootManager.shellQuote("$sys/algorithm_params")
-        val secondary = RootManager.shellQuote("$sys/recomp_algorithm")
-        val check = RootManager.execRoot("if [ -e $params ]; then echo protected; elif [ -e $secondary ]; then cat $secondary; fi")
-        return check.ok && check.out.isBlank()
+    override fun readRecompression(sys: String): String? {
+        val node = RootManager.shellQuote("$sys/recomp_algorithm")
+        return RootManager.execRoot("if [ -e $node ]; then cat $node; fi").takeIf { it.ok }?.out
     }
 
     override fun pageSize() = android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
@@ -140,7 +139,8 @@ class ZramManager internal constructor(
                 try { onProgress(stage, percent) } catch (_: Exception) { /* UI не перериває відновлення. */ }
             }
             progress(ZramApplyStage.PREPARING, 10)
-            if (!backend.canReset(sys)) return@withLock failure("zram_config_protected")
+            // Від 6.2 reset стирає й алгоритми повторного стиснення, тож їх теж треба повернути.
+            val secondary = parseRecompression(backend.readRecompression(sys)) ?: return@withLock failure("zram_config_protected")
             val backing = backend.read("$sys/backing_dev")?.trim()
             if (backing.isNullOrBlank() && backend.exists("$sys/backing_dev")) return@withLock failure("backing_dev_unreadable")
             val device = backing?.takeUnless { it.isBlank() || it == "none" }
@@ -159,7 +159,7 @@ class ZramManager internal constructor(
             val free = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
             if (swap.usedKb >= free - 65536L) return@withLock failure(REASON_LOW_MEMORY)
             if (bytes / 1024 <= swap.usedKb) return@withLock failure("invalid_disksize")
-            val rescue = recovery(quoted, before, size, device, swap.priority, sys, streamSetting, mem)
+            val rescue = recovery(quoted, before, size, device, swap.priority, sys, streamSetting, mem, secondary)
             if (!backend.startGuard(rescue, swap.name)) return@withLock failure("guard_unavailable")
             fun enabled(): Boolean? = parseSwaps(backend.read(SWAPS_PATH))?.any { it.name == swap.name }
             suspend fun configure(algo: String, disk: Long, rollback: Boolean): String? {
@@ -181,6 +181,11 @@ class ZramManager internal constructor(
                         current == streamSetting || current == NodeValues.parseCpuList(backend.read("/sys/devices/system/cpu/online").orEmpty()).size
                     }) return degraded
                 if (!restore("comp_algorithm", algo) { parseCurrentAlgorithm(backend.read("$sys/comp_algorithm").orEmpty()) == algo }) return degraded
+                for ((priority, name) in secondary) {
+                    if (!restore("recomp_algorithm", recompression(priority, name)) {
+                            parseRecompression(backend.readRecompression(sys))?.get(priority) == name
+                        }) return degraded
+                }
                 if (device != null && !restore("backing_dev", device) { backend.read("$sys/backing_dev")?.trim() == device }) return degraded
                 if (mem != null && mem > 0 && !restore("mem_limit", "$mem") { limit() == mem }) return degraded
                 if (!rollback) progress(ZramApplyStage.RESTORING_SIZE, 78)
@@ -277,6 +282,7 @@ class ZramManager internal constructor(
 
         private val ALGORITHM = Regex("[a-zA-Z0-9_-]+")
         private val UNSUPPORTED_OPTION = Regex("unknown option|invalid option|unrecognized option|unsupported option|bad option|usage:", RegexOption.IGNORE_CASE)
+        private val RECOMPRESSION = Regex("#(\\d):[^\\[]*\\[([a-zA-Z0-9_-]+)][^\\[#]*")
         private val DEVICE = Regex("/dev/(block/)?zram[0-9]+")
         internal fun parseSwaps(raw: String?): List<Swap>? {
             val lines = raw?.lineSequence()?.filter { it.isNotBlank() }?.toList() ?: return null
@@ -297,7 +303,22 @@ class ZramManager internal constructor(
 
         internal fun active(raw: String?) = parseSwaps(raw)?.singleOrNull()
 
-        internal fun canRebuild(sys: String) = RootZramBackend.canReset(sys)
+        /**
+         * `algorithm_params` від 6.12 є завжди й лише для запису, тож дізнатися, чи виробник щось туди записував, не можна.
+         * Перебудову це не забороняє: рівень стиснення стосується попереднього алгоритму, а після перезавантаження повернеться.
+         */
+        internal fun canRebuild(sys: String) = parseRecompression(RootZramBackend.readRecompression(sys)) != null
+
+        /** `#1: lzo [zstd]` -> `{1=zstd}`; null, якщо формат незнайомий: тоді повернути налаштування після reset не вийде. */
+        internal fun parseRecompression(raw: String?): Map<Int, String>? {
+            val lines = raw?.lines()?.filter { it.isNotBlank() } ?: return null
+            return lines.associate { line ->
+                val match = RECOMPRESSION.matchEntire(line.trim()) ?: return null
+                match.groupValues[1].toInt() to match.groupValues[2]
+            }
+        }
+
+        private fun recompression(priority: Int, algorithm: String) = "algo=$algorithm priority=$priority"
 
         internal fun sysPath(root: String = ""): String? =
             active(RootManager.readNode("$root/proc/swaps", true))?.let { "$root/sys/block/${it.name}" }
@@ -325,12 +346,14 @@ class ZramManager internal constructor(
 
         internal fun recovery(
             quotedDevice: String, algorithm: String, diskSize: Long, backingDevice: String?, priority: Int?,
-            sys: String = "/sys/block/zram0", streams: Int? = null, limit: Long? = null
+            sys: String = "/sys/block/zram0", streams: Int? = null, limit: Long? = null,
+            secondary: Map<Int, String> = emptyMap()
         ): String = listOfNotNull(
             "echo 1 > $sys/reset || exit 1",
             backingDevice?.let { "echo ${RootManager.shellQuote(it)} > $sys/backing_dev" },
             streams?.let { "echo $it > $sys/max_comp_streams" },
             "echo ${RootManager.shellQuote(algorithm)} > $sys/comp_algorithm",
+            *secondary.map { (order, name) -> "echo ${RootManager.shellQuote(recompression(order, name))} > $sys/recomp_algorithm" }.toTypedArray(),
             limit?.takeIf { it > 0 }?.let { "echo $it > $sys/mem_limit" },
             "echo $diskSize > $sys/disksize || exit 1",
             "timeout 20 mkswap $quotedDevice || exit 1",

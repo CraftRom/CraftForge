@@ -31,10 +31,27 @@ class FeatureSupportTest {
         secondary.writeText("")
         assertTrue(ZramManager.canRebuild(sys.path))
         secondary.writeText("#1: lzo [zstd]")
+        assertTrue(ZramManager.canRebuild(sys.path))
+        secondary.writeText("unknown format")
         assertTrue(!ZramManager.canRebuild(sys.path))
+        // Від 6.12 цей вузол є на кожному ядрі, тож сам по собі нічого не означає.
         secondary.writeText("")
         File(sys, "algorithm_params").writeText("")
-        assertTrue(!ZramManager.canRebuild(sys.path))
+        assertTrue(ZramManager.canRebuild(sys.path))
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root, "cat() { return 1; }; export -f cat")))
+        assertTrue("a failed read is not an empty list", !ZramManager.canRebuild(sys.path))
+    }
+
+    @Test
+    fun `energy aware scheduling is not promised while the kernel hides it`() {
+        val root = tmp.newFolder("fs")
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        val node = File(root, "proc/sys/kernel/sched_energy_aware").apply { parentFile!!.mkdirs(); writeText("") }
+        fun support() = runBlocking { FeatureSupport(root.path).check() }.flatMap { it.features }.single { it.title == R.string.cpu_eas }.support
+        assertEquals(Support.UNVERIFIED, support())
+        node.writeText("1")
+        RootManager.clearNodeCaches()
+        assertEquals(Support.AVAILABLE, support())
     }
 
     @Test

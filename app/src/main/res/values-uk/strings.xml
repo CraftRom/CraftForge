@@ -45,6 +45,7 @@
     <string name="io_iostats_subtitle">Вимкніть, щоб зменшити накладні витрати й зберегти заряд.</string>
     <string name="io_zram_title">Алгоритм ZRAM</string>
     <string name="io_zram_subtitle">Змінює алгоритм стиснення з безпечним скиданням і відновленням.</string>
+    <string name="io_zram_level_note">Якщо виробник задав власний рівень стиснення, до перезавантаження діятиме типовий.</string>
     <string name="io_zram_swappiness_title">Swappiness</string>
     <string name="io_zram_swappiness_subtitle">Наскільки активно сторінки пам\'яті витісняються в ZRAM.</string>
     <string name="io_page_cluster_title">Page Cluster</string>
@@ -167,6 +168,7 @@
     <string name="cpu_scheduler_section">Планувальник задач</string>
     <string name="cpu_eas">Енергоощадне планування (EAS)</string>
     <string name="cpu_eas_subtitle">Розподіляє навантаження по ядрах з урахуванням енергоспоживання. Зазвичай добре для батареї.</string>
+    <string name="cpu_eas_needs_schedutil">Ядро дозволяє EAS, лише поки всі кластери працюють на governor-і schedutil.</string>
     <string name="cpu_sched_boost">Прискорення планувальника</string>
     <string name="cpu_sched_boost_subtitle">Пришвидшує реакцію системи. Рівень 1 найсильніший і найбільше витрачає батарею; сам він не вимикається.</string>
     <string name="cpu_migrate">Пороги міграції (Up/Down)</string>

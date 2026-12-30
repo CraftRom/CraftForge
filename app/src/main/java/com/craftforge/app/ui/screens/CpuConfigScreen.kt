@@ -469,7 +469,16 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
             )
 
             val schedulerRows = buildList<@Composable () -> Unit> {
-                if (CpuTweak.EAS in tweaks) add { SwitchTweak(CpuTweak.EAS, R.string.cpu_eas, R.string.cpu_eas_subtitle, tweaks, styles, ::setTweak) }
+                if (CpuTweak.EAS in tweaks) add {
+                    // Від 6.7 вузол порожній, поки якийсь кластер працює не на schedutil: перемикач тоді нічого не дав би.
+                    if (tweaks[CpuTweak.EAS].isNullOrBlank()) SettingsBadgeRow(
+                        title = stringResource(R.string.cpu_eas),
+                        subtitle = stringResource(R.string.cpu_eas_needs_schedutil),
+                        value = "—",
+                        isRooted = true,
+                        styles = styles
+                    ) else SwitchTweak(CpuTweak.EAS, R.string.cpu_eas, R.string.cpu_eas_subtitle, tweaks, styles, ::setTweak)
+                }
                 if (CpuTweak.SCHED_BOOST in tweaks) add {
                     LevelTweak(CpuTweak.SCHED_BOOST, R.string.cpu_sched_boost, R.string.cpu_sched_boost_subtitle, schedBoostLevels, tweaks, ::labelFor, styles, ::setTweak)
                 }
