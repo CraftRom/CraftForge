@@ -99,6 +99,53 @@ class RecommendationsTest {
     }
 
     @Test
+    fun `memory limits are corrected only when they hurt`() {
+        val gib = 1L shl 30
+        val total = 8L * 1024 * 1024
+        assertEquals("32768", Recommendations.betterReserve(total / 32 + 1, total))
+        assertNull(Recommendations.betterReserve(total / 32, total))
+        assertNull(Recommendations.betterReserve(11_000, total))
+        assertEquals("65536", Recommendations.betterReserve(1_000_000, 2 * total))
+        fun limit(limit: Long, used: Long) = Recommendations.betterZramLimit(limit, used, size = 4 * gib)
+        assertNull(limit(0, 3 * gib))
+        assertNull(limit(gib, gib / 2))
+        assertEquals("0", limit(gib / 2, 0))
+        assertEquals("0", limit(2 * gib, 2 * gib - 1))
+    }
+
+    @Test
+    fun `new advice reads the kernel and is saved under the same key as its own screen`() {
+        node("proc/meminfo", "MemTotal:        8388608 kB\nMemFree: 1 kB")
+        val reserve = node("proc/sys/vm/min_free_kbytes", "524288")
+        // Тут повна частка — 1024, а не 100.
+        val top = node("dev/cpuctl/top-app/cpu.uclamp.min", "1024")
+        node("dev/cpuctl/top-app/cpu.uclamp.max", "1024")
+        node("dev/cpuctl/foreground/cpu.uclamp.min", "50.00")
+        node("dev/cpuctl/foreground/cpu.uclamp.max", "max")
+        node("proc/swaps", "Filename Type Size Used Priority\n/dev/block/zram0 partition 4194300 0 -2")
+        node("sys/block/zram0/disksize", "4294967296")
+        val limit = node("sys/block/zram0/mem_limit", "268435456")
+        val found = find()
+        assertEquals(
+            listOf(
+                Recommendation(Advice.MIN_FREE, "524288", "32768"), Recommendation(Advice.TOP_MIN, "100", "20")
+            ),
+            found
+        )
+        // Без mm_stat не знаємо, скільки зайнято, тож межі не чіпаємо; з ним ядро показує її там само.
+        node("sys/block/zram0/mm_stat", "0 0 0 268435456 0 0 0")
+        val zram = find().single { it.advice == Advice.ZRAM_LIMIT }
+        assertEquals("0", zram.value)
+
+        runBlocking { found.forEach { assertTrue(it.toString(), advisor.apply(prefs, it).ok) } }
+        assertEquals("32768", reserve.readText().trim())
+        assertEquals("205", top.readText().trim())
+        assertEquals("20", prefs.getString("saved_uclamp_top_min", null))
+        assertEquals(setOf("saved_probe_min_free_kbytes", "saved_probe_mem_limit"), kernelOptions.map { it.key }.filter { key -> key == Advice.MIN_FREE.key || key == Advice.ZRAM_LIMIT.key }.toSet())
+        assertEquals("268435456", limit.readText())
+    }
+
+    @Test
     fun `advice needs its reason on this very phone`() {
         assertNull(Recommendations.better(Advice.PAGE_CLUSTER, "3", cores, hasZram = false))
         assertEquals("0", Recommendations.better(Advice.PAGE_CLUSTER, "3", cores, hasZram = true))

@@ -676,6 +676,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
                 }
             }
+            if (isRooted) StorageCareCard(styles)
         }
     }
 }

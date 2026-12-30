@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.screens
 
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -132,7 +133,7 @@ internal fun RecommendationCards(items: List<Recommendation>, isBusy: Boolean, s
             if (index > 0) SettingsDivider(styles)
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text(stringResource(item.advice.title), style = MaterialTheme.typography.titleMedium, color = styles.titleTextColor)
-                Text(stringResource(R.string.advice_change, item.current, recommended(item)), style = MaterialTheme.typography.bodyMedium, color = styles.accentColor, modifier = Modifier.padding(top = 2.dp))
+                Text(stringResource(R.string.advice_change, shown(item, item.current), recommended(item)), style = MaterialTheme.typography.bodyMedium, color = styles.accentColor, modifier = Modifier.padding(top = 2.dp))
                 Text(stringResource(item.advice.reason), style = MaterialTheme.typography.bodyMedium, color = styles.mutedTextColor, modifier = Modifier.padding(top = 4.dp))
                 OutlinedButton(onClick = { onApply(listOf(item)) }, shapes = ButtonDefaults.shapes(), enabled = !isBusy, modifier = Modifier.padding(top = 8.dp)) {
                     Text(stringResource(R.string.advice_apply))
@@ -144,4 +145,16 @@ internal fun RecommendationCards(items: List<Recommendation>, isBusy: Boolean, s
 
 @Composable
 private fun recommended(item: Recommendation): String =
-    if (item.advice == Advice.SCHED_BOOST) stringResource(R.string.advice_by_system) else item.value
+    if (item.advice == Advice.SCHED_BOOST) stringResource(R.string.advice_by_system) else shown(item, item.value)
+
+/** Самі числа ядра без одиниць тут нічого б не сказали. */
+@Composable
+private fun shown(item: Recommendation, value: String): String {
+    val number = value.toLongOrNull() ?: return value
+    return when (item.advice) {
+        Advice.MIN_FREE -> Formatter.formatShortFileSize(LocalContext.current, number * 1024)
+        Advice.ZRAM_LIMIT -> if (number == 0L) stringResource(R.string.advice_no_limit) else Formatter.formatShortFileSize(LocalContext.current, number)
+        Advice.TOP_MIN, Advice.FOREGROUND_MIN -> "$value%"
+        else -> value
+    }
+}

@@ -1,5 +1,7 @@
 package com.craftforge.app.ui.screens
 
+import android.content.ComponentName
+import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,12 +39,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.service.ChosenProfileTileService
 import com.craftforge.app.service.LongTasks
+import com.craftforge.app.service.ProfileShortcuts
 import com.craftforge.app.ui.components.launchOrTell
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.RootRequiredCard
 import com.craftforge.app.ui.theme.SettingsDivider
+import com.craftforge.app.ui.theme.SettingsDropdownRow
 import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
@@ -78,12 +84,17 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
     var toDelete by remember { mutableStateOf<TweakProfile?>(null) }
     var toExport by rememberSaveable { mutableStateOf<String?>(null) }
     var showSaveDialog by rememberSaveable { mutableStateOf(false) }
+    var showPinDialog by rememberSaveable { mutableStateOf(false) }
+    var tileProfile by remember { mutableStateOf(ChosenProfileTileService.chosen(context)) }
 
     fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
 
     LaunchedEffect(isRooted) {
         if (isRooted && economy == null) economy = withContext(Dispatchers.IO) { store.createEconomy() }
     }
+
+    // Меню іконки застосунку показує ті самі профілі.
+    LaunchedEffect(isRooted, profiles) { withContext(Dispatchers.IO) { ProfileShortcuts.refresh(app, isRooted) } }
 
     fun apply(profile: TweakProfile) {
         isApplying = true
@@ -163,6 +174,16 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
         }
     }
 
+    val refs = remember(profiles) { ProfileShortcuts.refs(context) }
+    // Однойменний із готовим профіль у списку було б не відрізнити.
+    val titles = refs.associateWith { ref -> app.profileTitle(ref).let { if (TweakProfiles.nameOf(ref) != null && builtIn.any { own -> own.name == it }) "$it *" else it } }
+    if (showPinDialog) {
+        ChoiceDialog(R.string.shortcut_add, titles, onDismiss = { showPinDialog = false }) { ref ->
+            showPinDialog = false
+            if (!ProfileShortcuts.pin(app, ref)) toast(resources.getString(R.string.shortcut_failed))
+        }
+    }
+
     ConfigScreenLayout(title = stringResource(R.string.profiles_title), styles = styles, onBack = onBack) {
         if (!isRooted) {
             RootRequiredCard(styles)
@@ -194,6 +215,26 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+
+            StyledBlockCard(title = stringResource(R.string.profiles_quick), styles = styles) {
+                val none = stringResource(R.string.tile_not_chosen)
+                SettingsDropdownRow(
+                    title = stringResource(R.string.tile_chosen_label),
+                    subtitle = stringResource(R.string.tile_chosen_help),
+                    currentValue = titles[tileProfile] ?: none,
+                    availableValues = listOf(none) + titles.values,
+                    isRooted = true,
+                    styles = styles
+                ) { title ->
+                    tileProfile = titles.entries.firstOrNull { it.value == title }?.key
+                    ChosenProfileTileService.choose(context, tileProfile)
+                    TileService.requestListeningState(app, ComponentName(app, ChosenProfileTileService::class.java))
+                }
+                if (remember { ProfileShortcuts.canPin(context) }) {
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(stringResource(R.string.shortcut_add), stringResource(R.string.shortcut_help), styles, AppIcons.Add) { showPinDialog = true }
                 }
             }
 
@@ -243,6 +284,23 @@ private fun ProfileRow(
             actions()
         }
     }
+}
+
+@Composable
+private fun ChoiceDialog(@StringRes title: Int, choices: Map<String, String>, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                choices.forEach { (key, text) ->
+                    Text(text, Modifier.fillMaxWidth().clickable(role = Role.Button) { onChoose(key) }.padding(vertical = 14.dp))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
+    )
 }
 
 @Composable

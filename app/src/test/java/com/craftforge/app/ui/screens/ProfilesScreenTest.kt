@@ -82,6 +82,6 @@ class ProfilesScreenTest {
         val found = compose.activity.packageManager.queryIntentServices(
             Intent(TileService.ACTION_QS_TILE).setPackage(compose.activity.packageName), 0
         )
-        assertEquals(listOf("android.permission.BIND_QUICK_SETTINGS_TILE"), found.map { it.serviceInfo.permission })
+        assertEquals(List(2) { "android.permission.BIND_QUICK_SETTINGS_TILE" }, found.map { it.serviceInfo.permission })
     }
 }
