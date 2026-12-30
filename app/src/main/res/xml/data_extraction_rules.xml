@@ -4,6 +4,7 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="TweaksPrefs.xml" />
         <exclude domain="sharedpref" path="TweakProfiles.xml" />
+        <exclude domain="sharedpref" path="ProfileTile.xml" />
         <exclude domain="sharedpref" path="StockValues.xml" />
         <exclude domain="sharedpref" path="TweakTrial.xml" />
         <exclude domain="sharedpref" path="AutoProfiles.xml" />
@@ -25,6 +26,7 @@
     <device-transfer>
         <exclude domain="sharedpref" path="TweaksPrefs.xml" />
         <exclude domain="sharedpref" path="TweakProfiles.xml" />
+        <exclude domain="sharedpref" path="ProfileTile.xml" />
         <exclude domain="sharedpref" path="StockValues.xml" />
         <exclude domain="sharedpref" path="TweakTrial.xml" />
         <exclude domain="sharedpref" path="AutoProfiles.xml" />

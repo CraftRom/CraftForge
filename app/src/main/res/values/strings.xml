@@ -139,6 +139,25 @@
     <string name="zram_time_now">Now</string>
     <string name="zram_toast_size_in_use">ZRAM now holds more data than the new size can. Choose the size again and tap “After a restart”.</string>
     <string name="zram_toast_low_memory">Not enough free RAM to move swapped pages back. Close some apps and try again.</string>
+    <string name="care_title">Storage care</string>
+    <string name="care_file_system">File system</string>
+    <string name="care_file_system_help">The partition with your data.</string>
+    <string name="care_free">Free segments</string>
+    <string name="care_free_help">New data is written here without any cleanup first.</string>
+    <string name="care_dirty">Partly filled segments</string>
+    <string name="care_dirty_help">The system tidies them up little by little while the phone is idle.</string>
+    <string name="care_written">Written in total</string>
+    <string name="care_written_help">Since the data partition was last created, for example by a factory reset.</string>
+    <string name="care_maintained">System maintenance</string>
+    <string name="care_maintained_help">When Android last started it on its own.</string>
+    <string name="care_trim">Clean up free blocks (TRIM)</string>
+    <string name="care_trim_help">Tells the storage which blocks are no longer needed. Deletes no files. Android usually does this itself while charging, so there is no point in repeating it often.</string>
+    <string name="care_trimming">Cleaning up free blocks…</string>
+    <string name="care_done">Done. Handed over to the storage: %1$s</string>
+    <string name="care_done_nothing">Done. The system handed over no extra blocks: usually this means it cleans them up as it goes.</string>
+    <string name="care_done_unknown">Maintenance has finished, but the system said nothing about the data partition. The storage may not support this.</string>
+    <string name="care_slow">The system did not answer in time. The cleanup may still be running or was postponed after an update.</string>
+    <string name="care_failed">Could not start the cleanup.</string>
     <string name="action_failed">The action stopped because of an error. The diagnostics report has the details.</string>
     <string name="tweak_apply_failed">%1$s was rejected by the kernel: %2$s</string>
     <string name="boot_guard_notification_title">Apply on Boot was turned off</string>
@@ -557,6 +576,15 @@
     <string name="profile_imported_foreign">Profile added: %1$s. It comes from another device, so its frequencies were skipped.</string>
     <string name="profile_import_failed">This file has no suitable CraftForge profile</string>
     <string name="tile_label">CraftForge profile</string>
+    <string name="tile_chosen_label">Chosen profile</string>
+    <string name="tile_chosen_help">A separate Quick Settings tile: turns this profile on, and a second tap brings the previous one back. Add it in the tile editor.</string>
+    <string name="tile_not_chosen">Not chosen</string>
+    <string name="tile_choose_first">First choose a profile for the tile: CraftForge → Tweaks → Profiles.</string>
+    <string name="profiles_quick">Quick access</string>
+    <string name="profile_missing">This profile no longer exists</string>
+    <string name="shortcut_add">Home screen shortcut</string>
+    <string name="shortcut_help">Turns the chosen profile on with one tap. The same profiles are in the menu of the CraftForge icon.</string>
+    <string name="shortcut_failed">The launcher did not add the shortcut</string>
     <string name="tweaks_reset_restored">Saved tweaks were reset and the original kernel values restored.</string>
     <string name="detail_now">Right Now</string>
     <string name="detail_storage">Storage</string>
@@ -1517,6 +1545,11 @@
     <string name="advice_page_cluster">Compressed memory (ZRAM) reads single pages quickly. Reading extra ones only wastes CPU time.</string>
     <string name="advice_sched_boost">A constant boost keeps tasks on the fast cores: more heat and battery drain. The system turns it on by itself when needed.</string>
     <string name="advice_background">Background tasks use the fast cores too. On the efficient ones they drain less and do not disturb the open app.</string>
+    <string name="advice_min_free">The reserve is so large that it takes memory away from apps, and the system closes them more often.</string>
+    <string name="advice_zram_limit">The limit is too low: once it is used up, no more memory can be compressed and apps get closed.</string>
+    <string name="advice_top_min">The open app holds a high frequency all the time, even when it does nothing: more heat and drain.</string>
+    <string name="advice_foreground_min">Visible background services demand a high frequency all the time. The system raises it on its own when needed.</string>
+    <string name="advice_no_limit">no limit</string>
     <string name="io_dirty_expire_title" translatable="false">Dirty Expire</string>
     <string name="io_dirty_expire_subtitle">How long changed data may stay in memory before it is written. Usually 30 s.</string>
     <string name="io_dirty_writeback_title" translatable="false">Dirty Writeback</string>

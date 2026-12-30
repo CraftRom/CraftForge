@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.craftforge.app.receiver.BootReceiver
 import com.craftforge.app.service.BatteryHistoryService
+import com.craftforge.app.service.ProfileShortcuts
 import com.craftforge.app.service.RefreshRateService
 import com.craftforge.app.service.SystemModesService
 import com.craftforge.app.service.TweaksService
@@ -97,7 +98,7 @@ class MainActivity : ComponentActivity() {
 
     /** Питаємо при кожному запуску: після відмови менеджер міг уже дозволити доступ. */
     private fun checkRoot() {
-        lifecycleScope.launch(Dispatchers.IO) { RootManager.hasRoot() }
+        lifecycleScope.launch(Dispatchers.IO) { ProfileShortcuts.refresh(applicationContext, RootManager.hasRoot()) }
     }
 
     override fun onNewIntent(intent: Intent) {

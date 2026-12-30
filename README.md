@@ -102,6 +102,8 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 - **Automatic Profiles** can respond to charging, battery level, screen state or the foreground app. Automatic switches skip ZRAM rebuilds.
 - **Tweak Keeper** checks for changed settings once a minute while the screen is on and stops retrying after three attempts.
 - **Risky Change Timer** rolls back selected changes unless you confirm within 15 seconds. **Bootloop Guard** disables automatic boot application after repeated early restarts.
+- **Quick access** covers a second Quick Settings tile that toggles one chosen profile, the app icon menu and home screen shortcuts.
+- **Storage care** shows the F2FS state of the data partition and asks Android to TRIM free blocks on demand.
 
 CraftForge probes live controls and checks readable values after writes. If a paired frequency change fails, it attempts to restore the previous limits. See the [kernel audit and device checks](docs/KERNEL_AUDIT.md) for driver differences and recovery limits.
 

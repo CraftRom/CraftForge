@@ -98,6 +98,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.IO_CONFIG, R.string.io_queue_depth_title, R.string.io_queue_depth_subtitle),
     SettingEntry(TweaksRoute.IO_CONFIG, R.string.io_add_random_title, R.string.io_add_random_subtitle),
     SettingEntry(TweaksRoute.IO_CONFIG, R.string.io_iostats_title, R.string.io_iostats_subtitle),
+    SettingEntry(TweaksRoute.IO_CONFIG, R.string.care_trim, R.string.care_trim_help),
     SettingEntry(TweaksRoute.IO_CONFIG, R.string.io_zram_title, R.string.io_zram_subtitle),
     SettingEntry(TweaksRoute.IO_CONFIG, R.string.io_zram_size_title, R.string.io_zram_size_subtitle),
     SettingEntry(TweaksRoute.IO_CONFIG, R.string.io_zram_swappiness_title, R.string.io_zram_swappiness_subtitle),
