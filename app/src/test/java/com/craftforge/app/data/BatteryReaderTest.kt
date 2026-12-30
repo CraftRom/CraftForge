@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,14 @@ class BatteryReaderTest {
         assertTrue(summary.isCharging && details.isCharging)
         assertEquals(-1L, details.chargeTimeRemainingMs)
         assertNull(reader.summary(null).percent)
+    }
+
+    @Test
+    fun `full battery without a cable is not charging`() {
+        intent.putExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_FULL).putExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        assertFalse(BatteryReader(context, false).snapshot().isCharging)
+        intent.putExtra(BatteryManager.EXTRA_PLUGGED, BatteryManager.BATTERY_PLUGGED_AC)
+        assertTrue(BatteryReader(context, false).snapshot().isCharging)
     }
 
     @Test

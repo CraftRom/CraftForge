@@ -68,9 +68,10 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         return fresh
     }
 
-    internal data class Summary(val percent: Int?, val temperatureC: Float?, val status: Int) {
+    internal data class Summary(val percent: Int?, val temperatureC: Float?, val status: Int, val isPlugged: Boolean) {
+        /** «Заряджено» дехто з драйверів повідомляє ще довго після того, як кабель від'єднали. */
         val isCharging: Boolean
-            get() = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            get() = status == BatteryManager.BATTERY_STATUS_CHARGING || (status == BatteryManager.BATTERY_STATUS_FULL && isPlugged)
     }
 
     /** Головному екрану не потрібні лічильники, струм і прогноз часу заряджання. */
@@ -79,7 +80,10 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
             .getOrNull()?.takeIf { it in 0..100 } ?: intent?.levelPercent()
         val temperature = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
             ?.takeIf { it != Int.MIN_VALUE }?.let { it / 10f }
-        return Summary(percent, temperature, intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1)
+        return Summary(
+            percent, temperature, intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1,
+            isPlugged = (intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        )
     }
 
     fun snapshot(maxAgeMs: Long = 1_500L): BatteryRealtimeSnapshot {
@@ -145,7 +149,7 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
             cycleCount = getBatteryCycleCount(batteryIntent) ?: -1,
             healthPercent = healthPercent(),
             fullMah = fullCapacityMah(summary.percent, charge),
-            remainingMah = charge?.div(1000),
+            remainingMah = charge?.let { DeviceFacts.remainingMah(it, summary.percent) },
             remainingMwh = energy?.div(1_000_000),
             chargeTimeRemainingMs = runCatching { manager?.computeChargeTimeRemaining() }.getOrNull() ?: -1L
         ).also {
@@ -187,9 +191,11 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
     }
 
     private fun getBatteryCycleCount(batteryIntent: Intent?): Int? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            batteryIntent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }?.let { return it }
-        }
+        val reported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            batteryIntent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 }
+        } else null
+        // Нуль означає або нову батарею, або те, що виробник лічильника системі не віддає: тоді дивимося й деінде.
+        if (reported != null && reported > 0) return reported
 
         vendorCycleProperty?.let { id ->
             runCatching { manager?.getIntProperty(id) }.getOrNull()?.takeIf { it > 0 }?.let { return it }
@@ -208,7 +214,7 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         if (fromSysfs != null) return fromSysfs
 
         sysfsBatteryCyclesDenied = true
-        return null
+        return reported
     }
 
     private fun readCachedNode(cacheKey: String, candidates: List<String>, isDenied: Boolean): String? {

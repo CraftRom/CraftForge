@@ -40,7 +40,8 @@ data class Release(
                     tag = json.optString("tag_name"),
                     versionCode = code,
                     publishedAt = json.optString("published_at").substringBefore('T'),
-                    notes = json.optString("body"),
+                    // Випуск без опису має тут null, а optString зробив би з нього слово «null».
+                    notes = if (json.isNull("body")) "" else json.optString("body"),
                     page = json.optString("html_url"),
                     apkUrl = url,
                     size = asset.optLong("size"),

@@ -28,12 +28,10 @@ class PrivateDns internal constructor(private val exec: (String) -> RootManager.
 
     /** @return null, якщо налаштування прочитати не вдалося. */
     fun read(): DnsChoice? {
-        val result = exec("settings get global $MODE; settings get global $HOST")
-        val lines = result.out.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (!result.ok || lines.size != 2) return null
+        val (key, host) = readSettings(listOf("global $MODE", "global $HOST"), exec) ?: return null
         // Поки користувач нічого не вибирав, ключа немає, і Android діє автоматично.
-        val mode = DnsChoice.Mode.entries.firstOrNull { it.key == lines[0] } ?: DnsChoice.Mode.AUTO
-        return DnsChoice(mode, lines[1].takeIf { mode == DnsChoice.Mode.HOST && it != "null" })
+        val mode = DnsChoice.Mode.entries.firstOrNull { it.key == key } ?: DnsChoice.Mode.AUTO
+        return DnsChoice(mode, host.takeIf { mode == DnsChoice.Mode.HOST })
     }
 
     fun set(choice: DnsChoice): DnsResult {
@@ -44,8 +42,8 @@ class PrivateDns internal constructor(private val exec: (String) -> RootManager.
             if (!answers(host)) return DnsResult.NO_ANSWER
         }
         // Спершу адреса: режим без неї теж лишив би телефон без інтернету.
-        val address = if (host != null) "settings put global $HOST ${RootManager.shellQuote(host)}; " else ""
-        exec("${address}settings put global $MODE ${choice.mode.key}")
+        if (host != null && !exec("settings put global $HOST ${RootManager.shellQuote(host)}").ok) return DnsResult.REFUSED
+        exec("settings put global $MODE ${choice.mode.key}")
         return if (read() == choice) DnsResult.DONE else DnsResult.REFUSED
     }
 

@@ -11,6 +11,7 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertNotNull
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -158,6 +159,12 @@ class UpdaterTest {
         assertEquals(UpdateProblem.WRONG_APP, Updater.checkArchive(info("other", 30007, "aa"), current, release))
         assertEquals(UpdateProblem.WRONG_APP, Updater.checkArchive(info("app", 30008, "aa"), current, release))
         assertEquals(UpdateProblem.WRONG_APP, Updater.checkArchive(info("app", 30007, "aa"), info("app", 30007, "aa"), release))
+    }
+
+    @Test
+    fun `release without a description has no notes`() {
+        val json = JSONObject(entry("v0.3.0", 7)).put("body", JSONObject.NULL)
+        assertEquals("", Release.parse("[$json]", base).single().notes)
     }
 
     @Test
