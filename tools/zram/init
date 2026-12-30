@@ -1,0 +1,19 @@
+#!/bin/sh
+/bin/busybox --install -s /bin
+trap 'poweroff -f' EXIT
+set -e
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+for m in /*.ko; do
+    if [ -e "$m" ]; then insmod "$m"; fi
+done
+echo 256M >/sys/block/zram0/disksize
+if grep -q 'bench_mode=legacy' /proc/cmdline; then
+    mount -t cgroup -o memory none /cg
+    mkdir /cg/bench
+    echo $$ >/cg/bench/tasks
+fi
+mkswap /dev/zram0
+swapon /dev/zram0
+/bench
