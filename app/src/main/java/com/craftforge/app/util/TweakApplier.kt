@@ -25,6 +25,8 @@ object TweakApplier {
 
     /** Є, лише доки триває перемикання: "<завантаження> <manual|auto>". */
     private const val KEY_UNFINISHED = "switch_unfinished"
+    /** Номер завантаження, на якому підкачку звільнити не вдалося: до наступного ZRAM не чіпаємо. */
+    private const val KEY_ZRAM_DEFERRED = "zram_deferred_boot"
     private const val MANUAL = "manual"
     private const val AUTO = "auto"
 
@@ -153,7 +155,7 @@ object TweakApplier {
         if (!isLast) rejected.clear()
 
         // Останнім: swapoff може тривати хвилини, і решта твіків не повинна його чекати.
-        val compression = if (withZram) prefs.getString(ZRAM_KEY, null)?.trim().orEmpty() else ""
+        val compression = if (withZram && !isZramDeferred(prefs)) prefs.getString(ZRAM_KEY, null)?.trim().orEmpty() else ""
         var isZramRebuilt = false
         if (compression.isNotEmpty()) {
             onStep(Step.ZRAM)
@@ -183,8 +185,18 @@ object TweakApplier {
     ): RootManager.CmdResult = TweakQueue.run {
         // Відповідь на дотик має бути одразу; без нього про роботу каже вже перший крок самої перебудови.
         _zram.value = ZramProgress(ZramApplyStage.PREPARING, 0)
-        rebuildZram(algorithm, onZram, change).also { if (it.ok) prefs.edit { putString(ZRAM_KEY, algorithm) } }
+        rebuildZram(algorithm, onZram, change).also { result ->
+            val boot = bootCount()
+            val isDeferred = !result.ok && ZramManager.isSwapTooFull(result.err) && boot > 0 && prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)
+            if (result.ok || isDeferred) prefs.edit(commit = true) {
+                putString(ZRAM_KEY, algorithm)
+                if (isDeferred) putInt(KEY_ZRAM_DEFERRED, boot) else remove(KEY_ZRAM_DEFERRED)
+            }
+        }
     }
+
+    /** Вибраний алгоритм збережено, але застосується він після перезавантаження. */
+    fun isZramDeferred(prefs: SharedPreferences): Boolean = prefs.getInt(KEY_ZRAM_DEFERRED, 0).let { it > 0 && it == bootCount() }
 
     /** Користувач вибрав набір. Те, чого в ньому немає, повертається до початкового. */
     suspend fun switchTo(prefs: SharedPreferences, tweaks: Map<String, String>, auto: AutoProfiles? = null): Summary = TweakQueue.run {
@@ -195,7 +207,10 @@ object TweakApplier {
             if (auto.active.value != null) TweakPrefs.replaceSaved(prefs, auto.base(prefs), begin(MANUAL))
             auto.holdManual()
         }
-        TweakPrefs.replaceSaved(prefs, tweaks, begin(MANUAL))
+        TweakPrefs.replaceSaved(prefs, tweaks) {
+            begin(MANUAL)()
+            remove(KEY_ZRAM_DEFERRED)
+        }
         val restored = restoreStock(skipZram = ZRAM_KEY in tweaks)
         if (tweaks.isEmpty()) {
             // Твіки могла застосувати старіша версія, яка початкових значень не запам'ятовувала.

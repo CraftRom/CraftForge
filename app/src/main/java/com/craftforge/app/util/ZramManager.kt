@@ -410,6 +410,13 @@ class ZramManager internal constructor(
             // Так swapoff каже, що вивантажувати підкачку нікуди.
             "cannot allocate memory" in reason.lowercase()
 
+        /**
+         * Підкачку зараз не звільнити, але одразу після завантаження вона майже порожня. Ядра до 5.1 для кожної її
+         * сторінки перебирають пам'ять процесів, тож на них це може тривати довше за будь-яку розумну межу.
+         */
+        internal fun isSwapTooFull(reason: String) = reason == REASON_LOW_MEMORY || reason == "swapoff_timeout" ||
+            "cannot allocate memory" in reason.lowercase()
+
         /** Відмовлено ще до того, як щось змінено: модуль стиснення міг просто не встигнути завантажитися. */
         internal fun isUntouched(reason: String) = reason == "algorithm_not_supported" || reason == "zram_config_protected"
 
