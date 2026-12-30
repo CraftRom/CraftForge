@@ -110,10 +110,7 @@ class SystemModes internal constructor(private val prefs: SharedPreferences, pri
             val value = NIGHT_STATE.find(exec("cmd uimode night").out)?.groupValues?.get(1) ?: return null
             return mapOf(NIGHT to value)
         }
-        val result = exec(mode.values.keys.joinToString("; ") { "settings get $it" })
-        val lines = result.out.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (!result.ok || lines.size != mode.values.size) return null
-        return mode.values.keys.zip(lines.map { line -> line.takeIf { it != "null" } }).toMap()
+        return mode.values.keys.zip(readSettings(mode.values.keys.toList(), exec) ?: return null).toMap()
     }
 
     private fun write(key: String, value: String?) = when {

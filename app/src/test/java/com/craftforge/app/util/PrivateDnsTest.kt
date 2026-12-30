@@ -54,6 +54,32 @@ class PrivateDnsTest {
     }
 
     @Test
+    fun `empty server left by the system does not hide the mode`() {
+        system["private_dns_mode"] = "off"
+        system["private_dns_specifier"] = ""
+        assertEquals(DnsChoice(DnsChoice.Mode.OFF), dns.read())
+        assertEquals(DnsResult.DONE, dns.set(DnsChoice(DnsChoice.Mode.AUTO)))
+    }
+
+    @Test
+    fun `mode is left alone when the server was not saved`() {
+        val commands = mutableListOf<String>()
+        val refusing = PrivateDns({ commands += it; RootManager.CmdResult(255, "", "denied") }) { true }
+        assertEquals(DnsResult.REFUSED, refusing.set(host("dns.google")))
+        assertTrue(commands.none { "private_dns_mode" in it })
+    }
+
+    @Test
+    fun `empty values are matched to their keys`() {
+        val values = mapOf("system a" to "", "system b" to "60", "system c" to "null")
+        val exec = { command: String ->
+            RootManager.CmdResult(0, command.split("; ").joinToString("\n") { values.getValue(it.removePrefix("settings get ")) }.trim(), "")
+        }
+        assertEquals(listOf(null, "60", null), readSettings(values.keys.toList(), exec))
+        assertNull(readSettings(listOf("system a")) { RootManager.CmdResult(-1, "", "no_shizuku") })
+    }
+
+    @Test
     fun `only server names are accepted`() {
         assertEquals("abc123.dns.nextdns.io", PrivateDns.clean(" TLS://abc123.dns.NextDNS.io "))
         DnsServer.entries.forEach { assertEquals(it.host, PrivateDns.clean(it.host)) }

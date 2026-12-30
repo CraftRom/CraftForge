@@ -132,10 +132,7 @@ class RefreshRates internal constructor(
 
     /** null — команда не виконалася; відсутній ключ теж має значення null. */
     private fun read(): Map<Key, String?>? {
-        val result = exec(candidates.joinToString("; ") { "settings get $it" })
-        val lines = result.out.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (!result.ok || lines.size != candidates.size) return null
-        return candidates.zip(lines.map { line -> line.takeIf { it != "null" } }).toMap()
+        return candidates.zip(readSettings(candidates.map { it.toString() }, exec) ?: return null).toMap()
     }
 
     private fun toJson(values: Map<Key, String?>) =

@@ -245,10 +245,13 @@ object DeviceFacts {
         return if (value >= 10_000L || isFull) (value / 1000L).toInt() else value.toInt()
     }
 
+    /** Від цього числа ємність записано в мкА·год: батарей на 100 А·год у телефонах немає. */
+    private const val MICRO_AMP_HOURS = 100_000L
+
     /** Драйвери віддають ємність у мкА·год, рідше — у мА·год. */
     fun capacityMah(raw: String?): Int? {
         val value = raw?.trim()?.toLongOrNull() ?: return null
-        val mah = if (value >= 100_000L) value / 1_000L else value
+        val mah = if (value >= MICRO_AMP_HOURS) value / 1_000L else value
         return mah.toInt().takeIf { it in 500..50_000 }
     }
 
@@ -256,6 +259,16 @@ object DeviceFacts {
     fun estimatedCapacityMah(chargeCounter: Int, percent: Int?): Int? {
         if (percent == null || percent !in 20..100 || chargeCounter <= 0) return null
         return capacityMah((chargeCounter.toLong() * 100 / percent).toString())
+    }
+
+    /** Залишок заряду. Одиниці лічильника видно з повної ємності, яка з нього виходить; неможливу не показуємо. */
+    fun remainingMah(chargeCounter: Int, percent: Int?): Int? {
+        if (chargeCounter <= 0) return null
+        // Без рівня певні лише щодо чисел, завеликих для мА·год.
+        if (percent == null || percent !in 1..100) return (chargeCounter / 1000).takeIf { chargeCounter >= MICRO_AMP_HOURS }
+        val full = chargeCounter.toLong() * 100 / percent
+        if (capacityMah(full.toString()) == null) return null
+        return if (full >= MICRO_AMP_HOURS) chargeCounter / 1000 else chargeCounter
     }
 
     /** Найближчий більший стандартний обсяг: система бачить 7,4 ГБ із 8. */

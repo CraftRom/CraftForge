@@ -76,3 +76,25 @@ class SettingsShell internal constructor(
         }
     }
 }
+
+/**
+ * Значення кількох ключів вигляду `secure name`, кожне — окремим рядком відповіді. Відсутній і порожній ключ — null.
+ *
+ * @return null, якщо команда не виконалася.
+ */
+internal fun readSettings(keys: List<String>, exec: (String) -> RootManager.CmdResult): List<String?>? {
+    fun lines(command: String): List<String>? {
+        val result = exec(command)
+        return if (result.ok) result.out.lines().map { it.trim() }.filter { it.isNotEmpty() } else null
+    }
+    fun known(value: String) = value.takeIf { it != "null" }
+
+    val all = lines(keys.joinToString("; ") { "settings get $it" }) ?: return null
+    if (all.size == keys.size) return all.map(::known)
+    // Порожнє значення друкується порожнім рядком, і вже не видно, котрому ключу він належав. Тоді питаємо по одному.
+    return keys.map { key ->
+        val own = lines("settings get $key") ?: return null
+        if (own.size > 1) return null
+        own.firstOrNull()?.let(::known)
+    }
+}

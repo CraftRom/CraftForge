@@ -161,6 +161,13 @@ class DeviceFactsTest {
         assertEquals(4800, DeviceFacts.estimatedCapacityMah(2_400_000, 50))
         assertNull(DeviceFacts.estimatedCapacityMah(240_000, 5))
         assertNull(DeviceFacts.estimatedCapacityMah(Int.MIN_VALUE, 50))
+        assertEquals(2400, DeviceFacts.remainingMah(2_400_000, 50))
+        assertEquals("counter in mAh", 2400, DeviceFacts.remainingMah(2_400, 50))
+        assertEquals(50, DeviceFacts.remainingMah(50_000, 1))
+        assertNull("impossible capacity", DeviceFacts.remainingMah(24, 50))
+        assertNull(DeviceFacts.remainingMah(Int.MIN_VALUE, 50))
+        assertEquals("only the unit is known", 2400, DeviceFacts.remainingMah(2_400_000, null))
+        assertNull(DeviceFacts.remainingMah(2_400, null))
     }
 
     @Test
