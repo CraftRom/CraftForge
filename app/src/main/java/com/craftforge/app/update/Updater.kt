@@ -111,7 +111,9 @@ class Updater internal constructor(
 
     /** Не частіше, ніж раз на добу, і лише коли застосунок відкрито. */
     fun checkIfDue(now: Long = System.currentTimeMillis()) {
-        if (isAutomatic && now - prefs.getLong(KEY_CHECKED, 0L) !in 0 until CHECK_INTERVAL_MS) check(isQuiet = true)
+        // Кеш могла очистити система: без списку випусків свіжий час перевірки означав би «оновлень немає».
+        val isDue = now - prefs.getLong(KEY_CHECKED, 0L) !in 0 until CHECK_INTERVAL_MS || !saved.exists()
+        if (isAutomatic && isDue) check(isQuiet = true)
     }
 
     /** @param isQuiet без повідомлення про помилку: користувач про перевірку не просив. */
