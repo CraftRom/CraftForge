@@ -701,7 +701,7 @@
     <string name="battery_night_profile">Profile</string>
     <string name="battery_night_profiles">changed during the night</string>
     <string name="battery_nights_how">How to compare nights</string>
-    <string name="battery_nights_text">Each night shows its longest stretch of at least 4 hours on battery with the screen off. For a fair comparison keep the network, the power mode, Always-on Display and the starting charge the same.</string>
+    <string name="battery_nights_text">Each night shows its longest stretch of at least 4 hours between 21:00 and 10:00 on battery with the screen off. An evening or morning when the screen was turned on more than once an hour is left out. For a fair comparison keep the network, the power mode, Always-on Display and the starting charge the same.</string>
     <string name="nights_open">All nights and analytics</string>
     <string name="nights_open_text">A 30-day list, a chart, changes and a comparison of profiles.</string>
     <string name="nights_newest">Newest</string>

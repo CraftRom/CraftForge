@@ -9,6 +9,7 @@ import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.math.sqrt
 
 /**
@@ -54,7 +55,7 @@ data class ProfileDifference(val profile: String, val screenOn: DrainDifference?
 data class Comparison(val base: String, val others: List<ProfileDifference>)
 
 /**
- * Найдовший нічний відрізок без заряджання й з вимкненим екраном.
+ * Найдовший відрізок між 21:00 і 10:00 без заряджання й з вимкненим екраном.
  *
  * @param error на скільки [perHour] може відрізнятися від справжнього лише через округлення заряду.
  * @param sleepMs скільки з цього часу процесор спав; null — невідомо.
@@ -228,7 +229,14 @@ class BatteryHistory internal constructor(private val file: File, private val cl
 
         internal const val MIN_NIGHT_MS = 4 * 3_600_000L
         private const val MIN_NIGHT_OVERLAP_MS = 2 * 3_600_000L
-        private const val NIGHT_END_HOUR = 6L
+        private const val DEEP_NIGHT_END_HOUR = 6
+
+        /** Телефон, що просто лежить удень, про ніч нічого не каже, тож беремо лише ці години. */
+        private const val NIGHT_START_HOUR = 21
+        private const val NIGHT_END_HOUR = 10
+
+        /** Хто заглядає в телефон частіше, той ще не спить або вже прокинувся. */
+        private const val MIN_QUIET_MS = 3_600_000L
         private const val MAX_GLANCE_MS = 5 * 60_000L
         internal const val PRUNE_MS = 3_600_000L
 
@@ -298,22 +306,60 @@ class BatteryHistory internal constructor(private val file: File, private val cl
             close(known.lastIndex)
 
             val fullMah = fullMah(known)
-            return runs.filter { it.first().timeMs >= since && it.last().timeMs - it.first().timeMs >= MIN_NIGHT_MS }
-                .mapNotNull { run -> nightOf(run.first().timeMs, run.last().timeMs, zone)?.let { it to run } }
+            return runs.flatMap { run -> nightsOf(run, zone) }
+                .filter { (_, run) -> run.first().timeMs >= since }
                 .groupBy({ it.first }, { it.second }).toSortedMap(reverseOrder()).values
                 .map { sameNight -> night(sameNight.maxBy { it.last().timeMs - it.first().timeMs }, fullMah) }
         }
 
-        /** День, на який припадає ніч; null — проміжок денний. */
-        private fun nightOf(from: Long, to: Long, zone: ZoneId): LocalDate? {
-            var day = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
-            val last = Instant.ofEpochMilli(to).atZone(zone).toLocalDate()
-            while (day <= last) {
-                val midnight = day.atStartOfDay(zone)
-                if (minOf(to, midnight.plusHours(NIGHT_END_HOUR).toInstant().toEpochMilli()) - maxOf(from, midnight.toInstant().toEpochMilli()) >= MIN_NIGHT_OVERLAP_MS) return day
-                day = day.plusDays(1)
+        /** Частини відрізка, які припадають на ніч кожного дня: телефон може лежати й кілька діб. */
+        private fun nightsOf(run: List<BatterySample>, zone: ZoneId): List<Pair<LocalDate, List<BatterySample>>> {
+            fun day(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+            fun LocalDate.at(hour: Int) = atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+            return generateSequence(day(run.first().timeMs)) { it.plusDays(1) }.takeWhile { it <= day(run.last().timeMs) }.mapNotNull { day ->
+                val part = quiet(cut(run, day.minusDays(1).at(NIGHT_START_HOUR), day.at(NIGHT_END_HOUR)))
+                if (part.size < 2) return@mapNotNull null
+                val (from, to) = part.first().timeMs to part.last().timeMs
+                val deep = minOf(to, day.at(DEEP_NIGHT_END_HOUR)) - maxOf(from, day.at(0))
+                if (to - from >= MIN_NIGHT_MS && deep >= MIN_NIGHT_OVERLAP_MS) day to part else null
+            }.toList()
+        }
+
+        /** Відрізок лише між [from] і [to]; значення на межах рахуємо за сусідніми записами. */
+        private fun cut(run: List<BatterySample>, from: Long, to: Long): List<BatterySample> {
+            fun at(time: Long): BatterySample? {
+                val index = run.indexOfLast { it.timeMs <= time }
+                val left = run.getOrNull(index) ?: return null
+                val right = run.getOrNull(index + 1) ?: return null
+                if (left.timeMs == time) return left
+                val share = (time - left.timeMs).toDouble() / (right.timeMs - left.timeMs)
+                fun between(a: Long, b: Long) = a + ((b - a) * share).roundToLong()
+                return left.copy(
+                    timeMs = time, percent = between(left.percent.toLong(), right.percent.toLong()).toInt(),
+                    chargeMah = if (left.chargeMah != null && right.chargeMah != null) between(left.chargeMah.toLong(), right.chargeMah.toLong()).toInt() else null,
+                    sleepMs = if (left.sleepMs != null && right.sleepMs != null) between(left.sleepMs, right.sleepMs) else null
+                )
             }
-            return null
+            val inside = run.filter { it.timeMs in from..to }
+            return listOfNotNull(at(from)?.takeIf { it.timeMs != inside.firstOrNull()?.timeMs }) + inside +
+                listOfNotNull(at(to)?.takeIf { it.timeMs != inside.lastOrNull()?.timeMs })
+        }
+
+        /** Без вечора й ранку, коли екран вмикали раз у раз. Погляд посеред ночі лишається. */
+        private fun quiet(part: List<BatterySample>): List<BatterySample> {
+            var run = part
+            while (run.size > 1) {
+                val lit = run.dropLast(1).indexOfFirst { it.isScreenOn }
+                if (lit < 0 || run[lit].timeMs - run.first().timeMs >= MIN_QUIET_MS) break
+                run = run.drop(lit).dropWhile { it.isScreenOn }
+            }
+            while (run.size > 1) {
+                val lit = run.dropLast(1).indexOfLast { it.isScreenOn }
+                if (lit < 0 || run.last().timeMs - run[lit + 1].timeMs >= MIN_QUIET_MS) break
+                // Кінець — мить, коли екран увімкнули, тобто перший запис цього погляду.
+                run = run.take(run.take(lit).indexOfLast { !it.isScreenOn } + 2)
+            }
+            return run
         }
 
         private fun night(run: List<BatterySample>, fullMah: Double?): Night {

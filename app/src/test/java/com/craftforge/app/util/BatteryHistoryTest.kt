@@ -415,4 +415,32 @@ class BatteryHistoryTest {
         assertEquals(listOf(null, "stock"), result.map { it.profile })
         assertNull(result.first().sleepMs)
     }
+
+    @Test
+    fun `glances in the evening and in the morning are not a part of the night`() {
+        fun glance(at: Double, percent: Int) = arrayOf(sample(at, percent), sample(at + 0.05, percent, screen = false))
+        val night = nights(
+            sample(19.0, 95, screen = false), *glance(20.5, 93), *glance(21.4, 92), *glance(22.2, 91), *glance(23.0, 90),
+            // Серед ночі екран увімкнуло сповіщення.
+            *glance(27.0, 88),
+            *glance(31.0, 86), *glance(31.4, 85), *glance(32.2, 84), sample(33.1, 83)
+        ).single()
+        assertEquals((23.05 * hour).toLong() to 31 * hour, night.from to night.to)
+        assertEquals(90 to 86, night.startPercent to night.endPercent)
+        assertEquals((0.05 * hour).toLong(), night.screenOnMs)
+    }
+
+    @Test
+    fun `an idle phone has a night for each day, without the daytime`() {
+        val result = nights(sample(12.0, 90, screen = false).copy(sleepMs = 0), sample(72.0, 30).copy(sleepMs = 60 * hour))
+        assertEquals(listOf(45 * hour to 58 * hour, 21 * hour to 34 * hour), result.map { it.from to it.to })
+        assertEquals(listOf(57 to 44, 81 to 68), result.map { it.startPercent to it.endPercent })
+        result.forEach {
+            assertEquals(1.0, it.perHour, 1e-9)
+            assertEquals(13 * hour, it.sleepMs)
+        }
+        // Пізній сон закінчується о 10:00, а денний нічого не дає.
+        assertEquals(27 * hour to 34 * hour, nights(sample(27.0, 90, screen = false), sample(36.0, 81)).single().let { it.from to it.to })
+        assertTrue(nights(sample(29.0, 90, screen = false), sample(40.0, 79)).isEmpty())
+    }
 }
