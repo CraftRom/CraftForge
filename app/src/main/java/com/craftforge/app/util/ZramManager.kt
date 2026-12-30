@@ -179,7 +179,11 @@ class ZramManager internal constructor(
             if (target == before && size == bytes) {
                 return@withLock RootManager.CmdResult(0, before, "noop_same_value", used = "$sys/comp_algorithm")
             }
-            if (bytes != size && !isReasonable(bytes, readMemoryKb("MemTotal"))) return@withLock failure("invalid_disksize")
+            if (bytes != size) {
+                val total = readMemoryKb("MemTotal")?.takeIf { it > 0 } ?: return@withLock failure("memory_unavailable")
+                if (!isReasonable(bytes, total)) return@withLock failure("invalid_disksize")
+            }
+            if (backend.setupRunning()) return@withLock failure("mmd_setup_running")
             suspend fun progress(stage: ZramApplyStage, percent: Int) {
                 try { onProgress(stage, percent) } catch (_: Exception) { /* UI не перериває відновлення. */ }
             }
@@ -303,11 +307,15 @@ class ZramManager internal constructor(
                 progress(ZramApplyStage.SWAPOFF, SWAPOFF_FROM)
                 obstacle()?.let { return@withLock failure(it) }
                 val started = System.nanoTime()
-                val initial = usedKb(swap.name) ?: 0
+                val snapshot = backend.read(SWAPS_PATH)
+                val initial = active(snapshot)?.takeIf { it.path == swap.path && it.priority == swap.priority }?.usedKb
+                    ?: return@withLock failure("zram_device_changed")
+                // VmSwap охоплює всі пристрої. Для інших сховищ ми не резервували RAM.
+                val onlySwap = snapshot.orEmpty().lineSequence().count { it.isNotBlank() } == 2
                 var rest = initial
                 var readAt = started
                 val off = tracking(swap.name, initial, { progress(ZramApplyStage.SWAPOFF, it) }) {
-                    if (initial >= READ_BACK_KB) {
+                    if (onlySwap && initial >= READ_BACK_KB) {
                         backend.readBack(READ_BACK_TIMEOUT_SEC)
                         rest = usedKb(swap.name) ?: 0
                     }
@@ -377,7 +385,7 @@ class ZramManager internal constructor(
      * частина блоків спорожніє аж наприкінці.
      */
     private fun hasRoom(usedKb: Long, sys: String, freeKb: Long): Boolean =
-        usedKb - poolKb(sys) / 2 < freeKb - RESERVE_KB
+        freeKb > RESERVE_KB && usedKb - minOf(usedKb, poolKb(sys)) / 2 < freeKb - RESERVE_KB
 
     private fun poolKb(sys: String): Long =
         backend.read("$sys/mm_stat")?.let(NodeValues::options)?.getOrNull(2)?.toLongOrNull()?.takeIf { it > 0 }?.div(1024) ?: 0L
@@ -462,10 +470,13 @@ class ZramManager internal constructor(
         /** `#1: lzo [zstd]` -> `{1=zstd}`; null, якщо формат незнайомий: тоді повернути налаштування після reset не вийде. */
         internal fun parseRecompression(raw: String?): Map<Int, String>? {
             val lines = raw?.lines()?.filter { it.isNotBlank() } ?: return null
-            return lines.associate { line ->
+            val compressors = mutableMapOf<Int, String>()
+            for (line in lines) {
                 val match = RECOMPRESSION.matchEntire(line.trim()) ?: return null
-                match.groupValues[1].toInt() to match.groupValues[2]
+                val priority = match.groupValues[1].toInt()
+                if (priority == 0 || compressors.put(priority, match.groupValues[2]) != null) return null
             }
+            return compressors
         }
 
         private fun recompression(priority: Int, algorithm: String) = "algo=$algorithm priority=$priority"
@@ -483,8 +494,8 @@ class ZramManager internal constructor(
         private const val GIB = 1L shl 30
 
         /** Профіль міг прийти з іншого телефона. Самі виробники ставлять до двох обсягів пам'яті. */
-        internal fun isReasonable(bytes: Long, totalKb: Long?): Boolean =
-            bytes >= 64 * MIB && (totalKb == null || bytes / 1024 / 3 <= totalKb)
+        private fun isReasonable(bytes: Long, totalKb: Long): Boolean =
+            bytes >= 64 * MIB && bytes / 1024 / 3 <= totalKb
 
         /** Більше за півтора обсягу пам'яті сенсу не має: стиснені дані теж займають її. */
         internal fun sizeOptions(totalKb: Long, vararg known: Long?): List<Long> =
@@ -538,7 +549,7 @@ class ZramManager internal constructor(
          * повернути swap, а друга спроба swapoff однаково завершилася б помилкою.
          */
         internal fun guardPrepare(token: String, id: String): String {
-            val tools = listOf("timeout", "swapoff", "mkswap", "swapon", "grep", "setsid")
+            val tools = listOf("timeout", "swapoff", "mkswap", "swapon", "grep", "setsid", "pidof", "cat", "sleep", "rm")
             return tools.joinToString(" && ") { "command -v $it >/dev/null" } +
                 " && ! pidof swapoff >/dev/null 2>&1 && rm -f $token.armed $token.reset && echo $id > $token"
         }

@@ -1,7 +1,5 @@
 package com.craftforge.app.util
 
-import android.os.Build
-
 /**
  * Системна служба керування пам'яттю (Android 16+). Якщо її ввімкнув виробник, ZRAM вона створює сама, вже після
  * завантаження. Увімкненого ZRAM не чіпає, але якби застала його вимкненим посеред нашої перебудови, взялася б за
@@ -19,14 +17,15 @@ internal object Mmd {
     @Volatile
     var isSettingUp: () -> Boolean = ::readIsSettingUp
 
-    fun readIsSettingUp(): Boolean = Build.VERSION.SDK_INT >= 36 && isSettingUp(::prop)
+    fun readIsSettingUp(): Boolean = isSettingUp(::prop)
 
     /** На частині прошивок налаштування виконує окрема служба, зокрема й у бекпортах. */
     fun setupRunning() = prop(SETUP) == "running"
 
     /** Саму службу init запускає лише після налаштування ZRAM. */
     fun isSettingUp(prop: (String) -> String): Boolean =
-        prop(SETUP) == "running" || (prop(ENABLED) == "true" && prop(FLAG) != "false" && prop(SERVICE) != "running")
+        prop(SETUP) == "running" ||
+            (prop(ENABLED) in setOf("true", "1") && prop(FLAG) !in setOf("false", "0") && prop(SERVICE) != "running")
 
     /** SELinux може не показувати цих властивостей застосункам. */
     private fun prop(name: String): String =

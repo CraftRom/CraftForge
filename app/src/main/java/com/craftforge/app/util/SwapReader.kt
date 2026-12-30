@@ -28,10 +28,7 @@ internal object SwapReader {
     var apk: String? = null
 
     /** Від 5.1 swapoff і сам проходить пам'ять процесів лише раз, тож помічник тільки забирав би час. */
-    fun isWorthIt(release: String?): Boolean {
-        val (major, minor) = Regex("^(\\d+)\\.(\\d+)").find(release.orEmpty())?.destructured ?: return false
-        return major.toInt() < 5 || (major == "5" && minor == "0")
-    }
+    fun isWorthIt(release: String?): Boolean = NodeValues.kernelBefore(release, 5, 1) == true
 
     /** На час читання зменшуємо схильність до витіснення. Без збереженого значення нічого не змінюємо. */
     fun command(apk: String, pageSize: Long, timeoutSec: Long, swappiness: String = "/proc/sys/vm/swappiness"): String =
@@ -43,7 +40,8 @@ internal object SwapReader {
     /** @param args розмір сторінки пам'яті. */
     @JvmStatic
     fun main(args: Array<String>) {
-        readAll(File("/proc"), args[0].toInt())
+        val pageSize = args.singleOrNull()?.toIntOrNull() ?: return
+        if (pageSize in listOf(4096, 16384, 65536)) readAll(File("/proc"), pageSize)
     }
 
     fun readAll(proc: File, pageSize: Int, threads: Int = Runtime.getRuntime().availableProcessors()) {
@@ -76,10 +74,20 @@ internal object SwapReader {
         for (line in smaps) {
             if (line.startsWith("Swap:")) {
                 region?.takeIf { kilobytes(line) > 0 }?.let(regions::add)
-            } else if (line.firstOrNull()?.let { it in '0'..'9' || it in 'a'..'f' } == true) {
-                val (start, end) = line.substringBefore(' ').split('-')
-                // Адреси ядра (vsyscall) у Long не вміщаються, та й витіснити їх не можна.
-                region = start.toLongOrNull(16)?.let { from -> end.toLongOrNull(16)?.let { from until it } }
+                region = null
+            } else if (line.firstOrNull()?.digitToIntOrNull(16) != null) {
+                // Виробники додають поля з малих літер. Лише діапазон адрес починає нову ділянку.
+                val dash = line.indexOf('-')
+                if (dash < 1) continue
+                region = null
+                val space = line.indexOfAny(charArrayOf(' ', '\t'), dash + 1)
+                if (space <= dash + 1) continue
+                var mode = space
+                while (mode < line.length && line[mode].isWhitespace()) mode++
+                if (line.getOrNull(mode) != 'r') continue
+                val start = line.substring(0, dash).toLongOrNull(16) ?: continue
+                val end = line.substring(dash + 1, space).toLongOrNull(16) ?: continue
+                if (start < end) region = start until end
             }
         }
         return regions

@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 
 /** Redmi 8 (olive), ядро 4.19: значення зі справжнього звіту. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [31, 35, 37])
 class OliveZramTest {
     @get:Rule
     val tmp = TemporaryFolder()

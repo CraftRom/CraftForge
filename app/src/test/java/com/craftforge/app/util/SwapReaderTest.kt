@@ -67,4 +67,19 @@ class SwapReaderTest {
         ProcessBuilder("sh", "-c", command).start().waitFor()
         assertFalse(missing.exists())
     }
+
+    @Test
+    fun vendorFieldsAndTruncatedHeadersNeverBreakTheWorker() {
+        val smaps = sequenceOf(
+            "4000-8000 rw-p 00000000 00:00 0", "anon_pages: 16 kB", "Swap: 16 kB",
+            "a000-b000", "Swap: 4 kB", "c000-10000\trw-p 00000000 00:00 0", "Swap: 16 kB",
+            "10000-14000 ---p 00000000 00:00 0", "Swap: 16 kB"
+        )
+        assertEquals(listOf(0x4000L until 0x8000L, 0xc000L until 0x10000L), SwapReader.swappedRegions(smaps))
+    }
+
+    @Test
+    fun malformedReleaseDisablesOptionalHelper() {
+        assertFalse(SwapReader.isWorthIt("999999999999.4"))
+    }
 }

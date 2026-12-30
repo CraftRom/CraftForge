@@ -137,6 +137,8 @@ internal fun Context.kernelFailure(reason: String): String {
         error == "cpu_protected" -> R.string.cpu_offline_protected
         error == "thermal_protected" -> R.string.cpu_thermal_subtitle
         error == "storage_changed" -> R.string.storage_changed
+        error == "mmd_setup_running" -> R.string.zram_setup_running
+        error == "memory_unavailable" -> R.string.zram_memory_unavailable
         error == "guard_unavailable" -> R.string.probe_guard_unavailable
         error == "timeout" || error == "swapoff_timeout" -> R.string.probe_timeout
         error == "algorithm_not_supported" -> R.string.probe_invalid_node
