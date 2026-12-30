@@ -1,4 +1,5 @@
 #!/bin/sh
+[ "$$" = 1 ] || exit 1
 /bin/busybox --install -s /bin
 trap 'poweroff -f' EXIT
 set -e
@@ -8,6 +9,43 @@ mount -t devtmpfs dev /dev
 for m in /*.ko; do
     if [ -e "$m" ]; then insmod "$m"; fi
 done
+# Лише у гостьовому initramfs. Перевіряємо обидві конфігурації на тому самому пристрої.
+if grep -q 'bench_mode=rebuild' /proc/cmdline; then
+    cd /sys/block/zram0
+    uname -r
+    cat comp_algorithm
+    before=lzo
+    after=lz4
+    if grep -Fq '[lz4]' comp_algorithm; then
+        before=lz4
+        after=zstd
+    elif grep -Fq '[lzo-rle]' comp_algorithm; then
+        before=lzo-rle
+    fi
+    grep -Fq "[$before]" comp_algorithm
+    grep -qw "$after" comp_algorithm
+    configure() {
+        if [ -e max_comp_streams ]; then printf %s 2 >max_comp_streams; fi
+        printf %s "$1" >comp_algorithm
+        printf %s 33554432 >mem_limit
+        printf %s "$2" >disksize
+        timeout 20 mkswap /dev/zram0
+        timeout 20 swapon /dev/zram0
+        grep -q '^/dev/zram0[[:space:]]' /proc/swaps
+        grep -Fq "[$1]" comp_algorithm
+        test "$(cat disksize)" = "$2"
+        test "$(awk '{print $4}' mm_stat)" = 33554432
+        if [ -e max_comp_streams ]; then test "$(cat max_comp_streams)" = 2; fi
+        cat /proc/swaps mm_stat comp_algorithm
+    }
+    configure "$before" 67108864
+    timeout 20 swapoff /dev/zram0
+    echo 1 >reset
+    if [ -e max_comp_streams ]; then echo "max_comp_streams after reset: $(cat max_comp_streams)"; fi
+    configure "$after" 134217728
+    echo "PASS rebuild $before -> $after"
+    exit 0
+fi
 echo 256M >/sys/block/zram0/disksize
 if grep -q 'bench_mode=legacy' /proc/cmdline; then
     mount -t cgroup -o memory none /cg
