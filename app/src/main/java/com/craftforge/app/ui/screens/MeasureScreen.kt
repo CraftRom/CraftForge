@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +55,7 @@ import com.craftforge.app.util.Difference
 import com.craftforge.app.util.Measurement
 import com.craftforge.app.util.Measurements
 import com.craftforge.app.util.Metric
+import com.craftforge.app.util.ProfileComparison
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
 import com.craftforge.app.util.Verdict
@@ -93,7 +95,7 @@ private fun Metric.format(value: Double): String {
 }
 
 @Composable
-fun MeasureScreen(onBack: () -> Unit) {
+fun MeasureScreen(isRooted: Boolean, onBack: () -> Unit) {
     val styles = infoCardStyles()
     val app = LocalContext.current.applicationContext as Application
     val model = viewModel { MeasureModel(app) }
@@ -119,7 +121,7 @@ fun MeasureScreen(onBack: () -> Unit) {
             StyledBlockCard(title = "", styles = styles) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
-                        stringResource(if (isRunning) R.string.measure_running else R.string.measure_how),
+                        stringResource(if (model.isComparing) R.string.compare_running else if (isRunning) R.string.measure_running else R.string.measure_how),
                         color = styles.mutedTextColor,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -133,6 +135,7 @@ fun MeasureScreen(onBack: () -> Unit) {
                     }
                 }
             }
+            if (isRooted) ProfileComparisonCard(isRunning, styles, model::compareProfiles)
             when {
                 all.size == 1 -> LastResult(all.single(), styles)
                 all.size > 1 -> ComparisonCards(all, styles)
@@ -155,7 +158,9 @@ fun MeasureScreen(onBack: () -> Unit) {
 internal class MeasureModel(
     private val app: Application,
     private val store: Measurements = Measurements.open(app),
-    private val measure: suspend (Context, (Float) -> Unit) -> Measurement? = ::measure
+    private val measure: suspend (Context, (Float) -> Unit) -> Measurement? = ::measure,
+    private val comparison: ProfileComparison =
+        ProfileComparison(TweakPrefs.open(app), AutoProfiles.get(app), TweakProfiles.open(app), { onProgress -> measure(app, onProgress) })
 ) : ViewModel() {
     var all by mutableStateOf<List<Measurement>>(emptyList())
         private set
@@ -168,13 +173,33 @@ internal class MeasureModel(
         viewModelScope.launch { all = withContext(Dispatchers.IO) { store.list() } }
     }
 
-    fun start() {
+    var isComparing by mutableStateOf(false)
+        private set
+
+    fun start() = launch {
+        val done = measure(app) { progress = it }
+        if (done == null) toast(app, R.string.measure_changed) else all = withContext(Dispatchers.IO) { store.add(done) }
+    }
+
+    /** Другий профіль стає найновішим вимірюванням, тож картка порівняння одразу показує саме цю пару. */
+    fun compareProfiles(first: String, second: String) = launch(comparing = true) {
+        val result = withContext(Dispatchers.IO) { comparison.run(first, second) { progress = it } }
+        if (result == null) return@launch toast(app, R.string.compare_failed)
+        if (result.failed > 0) toast(app, R.string.compare_partly)
+        all = withContext(Dispatchers.IO) {
+            store.add(result.first)
+            // Порядок і вибір у списку тримаються на часі.
+            store.add(result.second.copy(timeMs = maxOf(result.second.timeMs, result.first.timeMs + 1_000)))
+        }
+    }
+
+    private fun launch(comparing: Boolean = false, work: suspend () -> Unit) {
         if (isRunning) return
         progress = 0f
+        isComparing = comparing
         val measurement = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val done = measure(app) { progress = it }
-                if (done == null) toast(app, R.string.measure_changed) else all = withContext(Dispatchers.IO) { store.add(done) }
+                work()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -182,6 +207,7 @@ internal class MeasureModel(
             } catch (_: OutOfMemoryError) {
                 toast(app, R.string.measure_failed)
             } finally {
+                isComparing = false
                 job = null
             }
         }
@@ -194,6 +220,39 @@ internal class MeasureModel(
     fun clear() {
         all = emptyList()
         tweakScope.launch(Dispatchers.IO) { store.clear() }
+    }
+}
+
+/** Для порівняння треба щонайменше два профілі, тож без збережених лишаються вбудовані. */
+@Composable
+private fun ProfileComparisonCard(isRunning: Boolean, styles: InfoCardStyles, onStart: (String, String) -> Unit) {
+    val app = LocalContext.current.applicationContext
+    val choices by produceState<List<String>>(emptyList()) {
+        value = withContext(Dispatchers.IO) {
+            val store = TweakProfiles.open(app)
+            val current = store.activeRef(TweakPrefs.open(app), AutoProfiles.get(app))
+            // Теперішній — першим: зазвичай порівнюють саме з ним.
+            (listOf(current, TweakProfiles.STOCK, TweakProfiles.ECONOMY) + store.list().map { TweakProfiles.refOf(it.name) }).distinct()
+        }
+    }
+    if (choices.size < 2) return
+    var chosenFirst by rememberSaveable { mutableStateOf<String?>(null) }
+    var chosenSecond by rememberSaveable { mutableStateOf<String?>(null) }
+    val first = chosenFirst?.takeIf(choices::contains) ?: choices[0]
+    val second = chosenSecond?.takeIf(choices::contains) ?: choices[1]
+    val builtIn = listOf(TweakProfiles.STOCK, TweakProfiles.ECONOMY, TweakProfiles.CUSTOM).map(app::profileTitle)
+    // Однойменний із вбудованим профіль у списку було б не відрізнити.
+    fun title(ref: String) = app.profileTitle(ref).let { if (TweakProfiles.nameOf(ref) != null && it in builtIn) "$it *" else it }
+    val titles = choices.associateBy(::title)
+    StyledBlockCard(title = stringResource(R.string.compare_title), styles = styles) {
+        SettingsRow(stringResource(R.string.compare_how), "", styles = styles)
+        SettingsDropdownRow(stringResource(R.string.compare_first), "", title(first), titles.keys.toList(), isRooted = true, styles = styles, isBusy = isRunning) { chosenFirst = titles[it] }
+        SettingsDivider(styles)
+        SettingsDropdownRow(stringResource(R.string.compare_second), "", title(second), titles.keys.toList(), isRooted = true, styles = styles, isBusy = isRunning) { chosenSecond = titles[it] }
+        Button(
+            onClick = { onStart(first, second) }, enabled = !isRunning && first != second, shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().padding(16.dp)
+        ) { Text(stringResource(R.string.compare_start)) }
     }
 }
 
@@ -252,11 +311,30 @@ internal fun ComparisonCards(all: List<Measurement>, styles: InfoCardStyles = in
     StyledBlockCard(title = "", styles = styles) {
         if (heat >= HEAT_NOTE_C) Caution(stringResource(R.string.measure_temperature, heat), styles)
         if (before.isCharging != after.isCharging) Caution(stringResource(R.string.measure_charging), styles)
-        compare(before, after).forEachIndexed { index, difference ->
+        val differences = compare(before, after)
+        if (before.profile != after.profile && differences.isNotEmpty()) {
+            Winner(before.profile, after.profile, differences, styles)
+            SettingsDivider(styles)
+        }
+        differences.forEachIndexed { index, difference ->
             if (index > 0) SettingsDivider(styles)
             DifferenceRow(difference, styles)
         }
     }
+}
+
+/** Лише про швидкість: економний профіль тут програє, хоч батарею береже саме він. */
+@Composable
+private fun Winner(before: String, after: String, differences: List<Difference>, styles: InfoCardStyles) {
+    val better = differences.count { it.verdict == Verdict.BETTER }
+    val worse = differences.count { it.verdict == Verdict.WORSE }
+    val name = LocalContext.current.profileTitle(if (better > worse) after else before)
+    SettingsRow(
+        title = if (better == worse) stringResource(R.string.compare_draw) else stringResource(R.string.compare_winner, name),
+        subtitle = if (better == worse) stringResource(R.string.compare_no_battery)
+            else stringResource(R.string.compare_score, maxOf(better, worse), minOf(better, worse), differences.size) + " " + stringResource(R.string.compare_no_battery),
+        styles = styles
+    )
 }
 
 @Composable

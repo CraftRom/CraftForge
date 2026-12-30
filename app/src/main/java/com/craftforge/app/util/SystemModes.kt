@@ -33,7 +33,7 @@ data class ModeRules(val enabled: Boolean = false, val modes: Map<SystemMode, Au
             AutoTrigger.SCREEN_OFF -> !state.isScreenOn
             AutoTrigger.CHARGING -> state.isCharging
             AutoTrigger.LOW_BATTERY -> !state.isCharging && state.batteryPercent != null && state.batteryPercent <= lowLevel
-            AutoTrigger.APP, AutoTrigger.HOT -> false
+            AutoTrigger.APP, AutoTrigger.HOT, AutoTrigger.TIME, AutoTrigger.COMPARISON -> false
         }
     }.keys
 

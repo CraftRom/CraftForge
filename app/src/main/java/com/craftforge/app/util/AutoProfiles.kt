@@ -13,12 +13,19 @@ private fun JSONObject.texts(name: String): Map<String, String> =
     optJSONObject(name)?.let { json -> json.keys().asSequence().associateWith(json::getString) }.orEmpty()
 
 /** За спаданням важливості: коли справджується кілька умов, діє перша. */
-enum class AutoTrigger { HOT, SCREEN_OFF, APP, LOW_BATTERY, CHARGING }
+enum class AutoTrigger {
+    HOT, SCREEN_OFF, APP, LOW_BATTERY, TIME, CHARGING,
+
+    /** Не умова: профіль тимчасово ввімкнув [ProfileComparison]. */
+    COMPARISON
+}
 
 data class AutoChoice(val trigger: AutoTrigger, val profile: String)
 
 data class DeviceState(
-    val isScreenOn: Boolean, val isCharging: Boolean, val batteryPercent: Int?, val app: String? = null, val temperatureC: Float? = null
+    val isScreenOn: Boolean, val isCharging: Boolean, val batteryPercent: Int?, val app: String? = null, val temperatureC: Float? = null,
+    /** Хвилина доби; null, якщо жодне правило від неї не залежить. */
+    val minute: Int? = null
 )
 
 /** Біля самої межі температура коливається, тож гарячою батарея лишається, доки не охолоне на [COOL_DOWN_C]. */
@@ -48,8 +55,14 @@ data class AutoRules(
     val lowLevel: Int = 20,
     val apps: Map<String, String> = emptyMap(),
     val hot: String? = null,
-    val hotLevel: Int = 42
+    val hotLevel: Int = 42,
+    val time: String? = null,
+    /** Хвилини доби. Проміжок може переходити через північ; однакові межі означають цілу добу. */
+    val timeFrom: Int = 23 * 60,
+    val timeTo: Int = 7 * 60
 ) {
+    private fun isInTime(minute: Int) = if (timeFrom < timeTo) minute in timeFrom until timeTo else minute >= timeFrom || minute < timeTo
+
     /**
      * @param isHot за [HeatLatch]: сама лише поточна температура не каже, чи батарея вже охолола.
      * @param exists профіль могли видалити; таку умову пропускаємо.
@@ -62,11 +75,12 @@ data class AutoRules(
             AutoTrigger.SCREEN_OFF to screenOff.takeIf { !state.isScreenOn },
             AutoTrigger.APP to apps[state.app].takeIf { state.isScreenOn },
             AutoTrigger.LOW_BATTERY to lowBattery.takeIf { isLow },
+            AutoTrigger.TIME to time.takeIf { state.minute != null && isInTime(state.minute) },
             AutoTrigger.CHARGING to charging.takeIf { state.isCharging }
         ).firstNotNullOfOrNull { (trigger, profile) -> profile?.takeIf(exists)?.let { AutoChoice(trigger, it) } }
     }
 
-    val isAny: Boolean get() = hot != null || screenOff != null || lowBattery != null || charging != null || apps.isNotEmpty()
+    val isAny: Boolean get() = hot != null || time != null || screenOff != null || lowBattery != null || charging != null || apps.isNotEmpty()
 
     internal fun toJson(): JSONObject = JSONObject()
         .put("enabled", enabled)
@@ -77,13 +91,19 @@ data class AutoRules(
         .put("apps", JSONObject(apps))
         .putOpt("hot", hot)
         .put("hotLevel", hotLevel)
+        .putOpt("time", time)
+        .put("timeFrom", timeFrom)
+        .put("timeTo", timeTo)
 
     internal companion object {
+        private const val LAST_MINUTE = 24 * 60 - 1
+
         fun fromJson(json: JSONObject): AutoRules {
             fun text(name: String) = json.optString(name).ifEmpty { null }
             return AutoRules(
                 json.optBoolean("enabled"), text("screenOff"), text("lowBattery"), text("charging"), json.optInt("lowLevel", 20), json.texts("apps"),
-                text("hot"), json.optInt("hotLevel", 42)
+                text("hot"), json.optInt("hotLevel", 42), text("time"),
+                json.optInt("timeFrom", 23 * 60).coerceIn(0, LAST_MINUTE), json.optInt("timeTo", 7 * 60).coerceIn(0, LAST_MINUTE)
             )
         }
     }
@@ -103,6 +123,9 @@ class AutoProfiles internal constructor(private val store: SharedPreferences, pr
 
     private val _active = MutableStateFlow(loadActive())
     val active: StateFlow<Active?> = _active.asStateFlow()
+
+    /** Триває порівняння профілів: до його кінця умови нічого не перемикають. */
+    internal val isComparing = MutableStateFlow(false)
 
     /** Чого зараз вимагають умови. Ручний вибір діє, доки це не зміниться. */
     @Volatile

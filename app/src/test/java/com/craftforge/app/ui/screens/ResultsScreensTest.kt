@@ -60,6 +60,16 @@ class ResultsScreensTest {
         compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { ComparisonCards(listOf(item(2_000, 120.0, 40f), item(1_000, 100.0, 30f))) } } }
         compose.onNodeWithText("Краще (+20%)", substring = true).assertExists()
         compose.onNodeWithText("на 10°C", substring = true).assertExists()
+        compose.onNodeWithText("Швидший", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the faster profile is named together with its limits`() {
+        fun item(time: Long, value: Double, profile: String) = Measurement(time, profile, 3, 30f, false, mapOf(Metric.CPU_ALL to Reading(value, 0.0)))
+        compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { ComparisonCards(listOf(item(2_000, 80.0, TweakProfiles.refOf("Ніч")), item(1_000, 100.0, TweakProfiles.refOf("Гра")))) } } }
+        compose.onNodeWithText("Швидший: Гра").assertExists()
+        compose.onNodeWithText("Краще: 1, гірше: 0. Усього показників: 1", substring = true).assertExists()
+        compose.onNodeWithText("Витрату батареї", substring = true).assertExists()
     }
 
     @Test

@@ -37,6 +37,17 @@ fun compare(before: Measurement, after: Measurement): List<Difference> = Metric.
     )
 }
 
+/** Два вимірювання того самого профілю; різниця між ними — теж розкид. */
+internal fun Measurement.with(other: Measurement): Measurement = copy(
+    timeMs = maxOf(timeMs, other.timeMs),
+    temperatureC = if (temperatureC != null && other.temperatureC != null) (temperatureC + other.temperatureC) / 2 else temperatureC ?: other.temperatureC,
+    readings = readings.mapNotNull { (metric, first) ->
+        val second = other.readings[metric] ?: return@mapNotNull null
+        val middle = (first.value + second.value) / 2
+        metric to Reading(middle, maxOf(first.spread, second.spread, if (middle > 0) abs(first.value - second.value) / 2 / middle else 0.0))
+    }.toMap()
+)
+
 private const val MIN_NOISE = 0.03
 
 /** Останні вимірювання, найновіші спершу. Читає й пише диск. */
