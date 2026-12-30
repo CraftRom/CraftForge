@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.service.LongTasks
 import com.craftforge.app.ui.components.SmoothProgress
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -56,6 +57,7 @@ private val StandbyBucket.title: Int
 @Composable
 internal fun OptimizeRow(packages: List<String>, styles: InfoCardStyles, optimizer: AppOptimizer = AppOptimizer.default) {
     val state by optimizer.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current.applicationContext
     var isAsking by rememberSaveable { mutableStateOf(false) }
     SettingsNavigationRow(
         title = stringResource(if (state.isRunning) R.string.optimize_stop else R.string.optimize_title),
@@ -70,7 +72,7 @@ internal fun OptimizeRow(packages: List<String>, styles: InfoCardStyles, optimiz
     ) { if (state.isRunning) optimizer.stop() else isAsking = true }
     if (isAsking) ConfirmDialog(R.string.optimize_title, stringResource(R.string.optimize_about, packages.size), R.string.optimize_start, { isAsking = false }) {
         isAsking = false
-        optimizer.start(tweakScope + Dispatchers.IO, packages)
+        optimizer.start(tweakScope + Dispatchers.IO, packages) { work -> LongTasks.run(context, R.string.optimize_running, work) }
     }
     if (state.isRunning) SmoothProgress(state.done.toFloat() / state.total, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
 }

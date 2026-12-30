@@ -465,6 +465,9 @@
     <string name="profile_active">Активний</string>
     <string name="profile_custom">Власні твіки</string>
     <string name="profile_applying">Застосування…</string>
+    <string name="long_task_running">Триває робота. Застосунок можна згорнути.</string>
+    <string name="optimize_running">Оптимізація застосунків…</string>
+    <string name="update_running">Оновлення CraftForge…</string>
     <string name="profile_applied">Профіль застосовано: %1$s</string>
     <string name="profile_applied_partly">%1$s: ядро не прийняло значень: %2$d</string>
     <string name="profile_no_root">Немає root-доступу</string>

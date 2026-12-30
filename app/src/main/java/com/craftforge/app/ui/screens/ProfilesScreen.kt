@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.service.LongTasks
 import com.craftforge.app.ui.components.launchOrTell
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.InfoCardStyles
@@ -88,7 +89,7 @@ fun ProfilesScreen(isRooted: Boolean, onBack: () -> Unit) {
         isApplying = true
         tweakScope.launch {
             val summary = try {
-                withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, profile.tweaks, auto) }
+                LongTasks.run(app, R.string.profile_applying) { withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, profile.tweaks, auto) } }
             } finally {
                 saved = auto.base(prefs)
                 isApplying = false

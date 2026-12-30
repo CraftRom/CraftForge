@@ -43,6 +43,9 @@ object RootManager {
     private var shell: RootShell? = null
     private var persistentShellUnsupported = false
 
+    /** Сесія вже раз не відповіла вчасно. */
+    private var hasShellStalled = false
+
     private val existsCache = ConcurrentHashMap<String, Boolean>()
     private val writableCache = ConcurrentHashMap<String, Boolean>()
     private val acceptsCache = ConcurrentHashMap<String, Boolean>()
@@ -123,6 +126,7 @@ object RootManager {
             shell?.close()
             shell = null
             persistentShellUnsupported = false
+            hasShellStalled = false
         }
         cachedSu = null
         lastSuFailureNanos = null
@@ -241,7 +245,10 @@ object RootManager {
         val single = testSu(su)
         if (single.ok) {
             Log.w(TAG, "obtainShell: persistent shell unavailable (${probe.err}), using one-shot su")
-            persistentShellUnsupported = true
+            // Одразу після завантаження могла просто забаритися система. Без сесії кожне читання — новий процес su,
+            // тож відмовлятися від неї до кінця роботи варто лише тоді, коли це повторилося.
+            persistentShellUnsupported = probe.err != ERR_TIMEOUT || hasShellStalled
+            hasShellStalled = true
         } else {
             loseRoot("$su: ${describe(single)}")
         }

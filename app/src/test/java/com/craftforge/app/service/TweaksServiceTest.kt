@@ -7,6 +7,13 @@ import android.content.Intent
 import android.provider.Settings
 import com.craftforge.app.R
 import com.craftforge.app.receiver.BootReceiver
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -55,16 +62,31 @@ class TweaksServiceTest {
     }
 
     @Test
-    fun `tile only keeps the process alive`() {
+    fun `a long task keeps the process alive until it ends`() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
-        assertTrue(TweaksService.holdForTile(app))
-        val service = Robolectric.buildService(TweaksService::class.java, shadowOf(app).nextStartedService).create().startCommand(0, 1)
+        val gate = CompletableDeferred<Unit>()
+        val tasks = List(2) { launch(Dispatchers.Default) { LongTasks.run(app) { if (it == 0) gate.await() } } }
+        tasks[1].join()
+        val command = generateSequence { shadowOf(app).nextStartedService }.last()
+        val service = Robolectric.buildService(TweaksService::class.java, command).create().startCommand(0, 1)
         assertNotNull(shadowOf(service.get()).lastForegroundNotification)
         assertFalse(TweaksService.isRunning)
+        Thread.sleep(200)
+        assertFalse("one task is still running", shadowOf(service.get()).isStoppedBySelf)
+        gate.complete(Unit)
         val deadline = System.nanoTime() + 10_000_000_000
         while (!shadowOf(service.get()).isStoppedBySelf && System.nanoTime() < deadline) Thread.sleep(20)
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
         service.destroy()
+        Unit
+    }
+
+    @Test
+    fun `a failed or cancelled task does not hold the process forever`() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        assertTrue(runCatching { LongTasks.run(app) { error("boom") } }.isFailure)
+        launch(Dispatchers.Default) { LongTasks.run(app) { awaitCancellation() } }.apply { Thread.sleep(50) }.cancelAndJoin()
+        withTimeout(5_000) { LongTasks.awaitAll() }
     }
 
     @Test
