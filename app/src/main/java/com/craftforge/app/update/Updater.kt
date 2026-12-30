@@ -12,7 +12,9 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import com.craftforge.app.BuildConfig
+import com.craftforge.app.R
 import com.craftforge.app.data.HiddenSettingsResolver
+import com.craftforge.app.service.LongTasks
 import com.craftforge.app.util.CrashLog
 import java.io.File
 import java.io.IOException
@@ -167,9 +169,11 @@ class Updater internal constructor(
             // Скасована спроба ще може писати в той самий файл. Дочекатися треба навіть скасованим: на нас чекає наступна.
             withContext(NonCancellable) { previous?.join() }
             try {
-                val apk = download(release)
-                verify(apk, release)
-                startInstall(apk)
+                LongTasks.run(app, R.string.update_running) {
+                    val apk = download(release)
+                    verify(apk, release)
+                    startInstall(apk)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

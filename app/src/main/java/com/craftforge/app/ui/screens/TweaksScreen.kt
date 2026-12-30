@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.service.LongTasks
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
@@ -168,7 +169,9 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                 showResetDialog = false
                 val app = context.applicationContext
                 tweakScope.launch {
-                    val summary = withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, emptyMap(), AutoProfiles.get(app)) }
+                    val summary = LongTasks.run(app, R.string.profile_applying) {
+                        withContext(Dispatchers.IO) { TweakApplier.switchTo(prefs, emptyMap(), AutoProfiles.get(app)) }
+                    }
                     Toast.makeText(app, if (summary.rebootNeeded) R.string.tweaks_reset_done else R.string.tweaks_reset_restored, Toast.LENGTH_LONG).show()
                 }
             }

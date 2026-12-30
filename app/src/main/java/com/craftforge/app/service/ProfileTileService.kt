@@ -42,7 +42,7 @@ class ProfileTileService : TileService() {
         switching = tweakScope.launch {
             try {
                 show(getString(R.string.profile_applying))
-                val message = withContext(Dispatchers.IO) {
+                val message = LongTasks.run(app, R.string.profile_applying) { withContext(Dispatchers.IO) {
                     if (!RootManager.hasRoot()) return@withContext app.getString(R.string.profile_no_root)
                     val profiles = TweakProfiles.open(app)
                     if (profiles.economy() == null) profiles.createEconomy()
@@ -55,14 +55,13 @@ class ProfileTileService : TileService() {
                         summary.failed > 0 -> app.getString(R.string.profile_applied_partly, next.name, summary.failed)
                         else -> null
                     }
-                }
+                } }
                 message?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
             } finally {
                 switching = null
                 show()
             }
         }
-        TweaksService.holdForTile(app)
     }
 
     private fun show(status: String? = null) {
@@ -83,9 +82,5 @@ class ProfileTileService : TileService() {
         /** Спільне для екземплярів: система створює службу заново щоразу, як відкривають панель. */
         @Volatile
         private var switching: Job? = null
-
-        internal suspend fun awaitSwitch() {
-            switching?.join()
-        }
     }
 }
