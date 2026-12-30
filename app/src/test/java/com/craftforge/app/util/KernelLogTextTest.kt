@@ -49,6 +49,22 @@ class KernelLogTextTest {
     }
 
     @Test
+    fun `a cut first line does not name the whole group`() {
+        val cut = flood.drop(6)
+        val text = KernelLogText.compact((listOf(cut) + (1..50).map { at(it, flood) }).joinToString("\n"), isDamaged = true)
+        assertTrue(text, "51 times: $flood" in text)
+    }
+
+    @Test
+    fun `a sudden end is told from a normal restart`() {
+        fun end(last: String) = KernelLogText.compact(at(0, "usb 1-1: new device") + "\n" + at(1, last), isDamaged = true, isWhole = true)
+        assertTrue("breaks off suddenly" in end("NVT-ts spi3.1: SPI transfer failed: -5"))
+        assertFalse("breaks off suddenly" in end("reboot: Restarting system with command 'userrequested'"))
+        assertFalse("breaks off suddenly" in end("Kernel panic - not syncing"))
+        assertFalse("the log may end earlier", "breaks off" in KernelLogText.compact(at(0, "usb"), isDamaged = true))
+    }
+
+    @Test
     fun `distance is limited`() {
         assertTrue(KernelLogText.isClose("abcdef", "abXdef", 1))
         assertTrue(KernelLogText.isClose("abcdef", "abdef", 1))
