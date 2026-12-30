@@ -278,18 +278,18 @@ class GpuController internal constructor(private val root: String) {
                 val result = if (it in state.governors) RootManager.writeNode(path, it)
                     else RootManager.CmdResult(-1, "", "governor_unavailable", used = path)
                 add(result)
-                if (!result.ok) onRejected(KEY_GOVERNOR)
+                if (result.isRejected) onRejected(KEY_GOVERNOR)
             }
             val plan = setFrequencies(state.device, newMin = saved.min, newMax = saved.max)
             addAll(plan)
-            if (plan.any { !it.ok }) {
+            if (plan.any { it.isRejected }) {
                 onRejected(KEY_MIN)
                 onRejected(KEY_MAX)
             }
             saved.nodes.forEach { (path, value) ->
                 val result = RootManager.writeNode(path, value)
                 add(result)
-                if (!result.ok) onRejected(when (path) {
+                if (result.isRejected) onRejected(when (path) {
                     state.device.adrenoBoostPath -> KEY_BOOST
                     state.device.adrenoIdlerPath -> KEY_IDLER
                     else -> KEY_IDLE_TIMER

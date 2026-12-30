@@ -133,7 +133,8 @@ object TweakApplier {
         withTimeoutOrNull(GROUP_TIMEOUT_MS) { GpuController.default.applySaved(prefs, ::reject) }
             ?.forEach { count(it.ok) } ?: count(false)
 
-        if (rejected.isNotEmpty()) prefs.edit { rejected.forEach { remove(it) } }
+        // Без root не прочитати й переліків, з якими звіряємо вибір, тож тоді такі відмови нічого не означають.
+        if (rejected.isNotEmpty() && RootManager.hasRoot()) prefs.edit { rejected.forEach { remove(it) } }
         onStep(Step.DONE)
         return Summary(applied, failed)
     }

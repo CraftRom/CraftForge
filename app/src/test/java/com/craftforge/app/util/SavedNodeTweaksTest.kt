@@ -46,6 +46,37 @@ class SavedNodeTweaksTest {
         assertEquals("100", pressure.readText())
     }
 
+    @Test
+    fun `losing root while applying does not reject the choice`() {
+        val gone = File(tmp.root, "root-gone")
+        // Перший же запис завершує сесію, а нову менеджер уже не дає.
+        val prelude = "[ -e ${gone.path} ] && exit 1\n" +
+            "printf() { [ \"\$2\" = 30 ] && { touch ${gone.path}; kill -9 \$\$; }; builtin printf \"\$@\"; }; export -f printf"
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root, prelude)))
+        node("proc/sys/vm/swappiness", "60")
+        node("proc/sys/vm/vfs_cache_pressure", "100")
+        prefs.edit { putString("saved_swappiness", "30").putString("saved_vfs", "50") }
+
+        val rejected = mutableListOf<String>()
+        val results = SavedNodeTweaks(tmp.root.path).apply(prefs) { rejected += it }
+        assertEquals(listOf("rollback_failed: shell_dead", "no_su"), results.map { it.err })
+        assertEquals(emptyList<String>(), rejected)
+    }
+
+    @Test
+    fun `a busy zram does not reject its memory limit`() {
+        node("proc/swaps", "Filename Type Size Used Priority\n/dev/block/zram0 partition 4194300 1000 -2\n")
+        node("sys/block/zram0/disksize", "4294967296")
+        node("sys/block/zram0/mem_limit", "0")
+        node("sys/block/zram0/mm_stat", "4000000000 2147483600 2147483600 0 2147483600 0 0 0")
+        val option = kernelOptions.single { it.path == "zram/mem_limit" }
+        prefs.edit { putString(option.key, "2147483648") }
+        val rejected = mutableListOf<String>()
+        val results = SavedNodeTweaks(tmp.root.path).apply(prefs) { rejected += it }
+        assertEquals(listOf("EINVAL"), results.map { it.err })
+        assertEquals(emptyList<String>(), rejected)
+    }
+
     private fun apply() = SavedNodeTweaks(tmp.root.path).apply(prefs)
 
     /** Шифрований /data на другому LUN: dm-0 -> sdc14 -> sdc. */

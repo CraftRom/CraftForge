@@ -9,7 +9,8 @@ class SavedNodeTweaks internal constructor(private val root: String) {
     fun apply(prefs: SharedPreferences, onRejected: (String) -> Unit = {}): List<RootManager.CmdResult> {
         return entries(prefs).map {
             val result = writeToNodes(it.name, it.paths, it.value)
-            if (!result.ok && result.err != "node_missing") onRejected(it.key)
+            // Чи дозволить ядро цю межу, залежить від того, скільки ZRAM зайнято саме зараз.
+            if (result.isRejected && !it.name.endsWith("/mem_limit")) onRejected(it.key)
             result
         }
     }

@@ -190,7 +190,10 @@ class InterruptedSwitchTest {
         assertEquals("no swap", chosen, choiceAfter(mapOf(ZramManager.SWAPS_PATH to header)))
         assertEquals("busy", chosen, choiceAfter(busy))
         assertEquals("unreadable", chosen, choiceAfter(swap))
-        assertEquals("unknown algorithm", emptyMap<String, String>(), choiceAfter(known + (ZramManager.COMP_PATH to "[lz4] lzo")))
+        val unknown = known + (ZramManager.COMP_PATH to "[lz4] lzo")
+        assertEquals("unknown algorithm", emptyMap<String, String>(), choiceAfter(unknown))
+        RootManager.resetForTests(emptyList())
+        assertEquals("no root", chosen, choiceAfter(unknown))
     }
 
     /** Обидва вузли змінено, а процес зник, повернувши лише другий. */
