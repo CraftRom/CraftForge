@@ -90,11 +90,11 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 | Area | Supported controls |
 | --- | --- |
 | CPU and task groups | Governors, frequency limits, scheduler timing, cpusets and utilization clamps. Manual core changes protect CPU 0 and leave at least two cores online. Thermal flags are read-only. |
-| GPU | Driver-specific limits for Adreno KGSL, Tensor, Exynos and devfreq devices. MediaTek GED supports the upper limit only. Mali drivers also offer their power policy. |
+| GPU | Driver-specific limits for Adreno KGSL, Tensor, Exynos and devfreq devices. MediaTek GED supports the upper limit only. |
 | Memory | Swappiness, page clustering, cache pressure, reclaim reserves, MGLRU and dirty ratios. ZRAM shows compression and memory use. Rebuilds require one active ZRAM device and restorable settings. |
-| Storage | Scheduler and its settings, read-ahead, queue depth and supported queue flags after verifying the backing disk for user data. |
+| Storage | Scheduler, read-ahead, queue depth and supported queue flags after verifying the backing disk for user data. |
 | Network | Available TCP congestion algorithms, Fast Open, ECN, socket buffer ceilings and IPv6 settings. |
-| Memory frequency | Lower limits for memory and the system cache on Snapdragon kernels 5.10 and newer. |
+| Fine tuning | Settings of the mq-deadline, BFQ and Kyber schedulers, the Mali power policy, and lower limits for the memory and system cache frequency on Snapdragon kernels 5.10 and newer. |
 | Charging | Hardware charge thresholds where available. For supported charging switches, a separate watchdog can resume charging if the app closes. |
 
 ### Profiles and recovery
