@@ -3,10 +3,21 @@ package com.craftforge.app.util
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** Redmi 8 (olive), ядро 4.19: значення зі справжнього звіту. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class OliveZramTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     private val sys = "/sys/block/zram0"
     private inner class Olive(var used: Long = 602216, val available: Long = 845296) : ZramBackend {
         var algorithm = "lz4"; var size = 1610612736L; var on = true; var priority = 32758
@@ -56,5 +67,78 @@ class OliveZramTest {
         assertEquals(ZramManager.REASON_LOW_MEMORY, change(kernel, reasons).err)
         assertTrue(kernel.log.isEmpty())
         assertEquals(listOf("zstd refused: not_enough_free_memory (swap used 602216 kB, pool 188692 kB, available 560000 kB)"), reasons)
+    }
+
+    private val gib = 1L shl 30
+
+    @Test
+    fun `size changes and keeps the algorithm`() {
+        val changed = mutableListOf<Pair<String, String>>()
+        val kernel = Olive()
+        assertTrue(runBlocking { ZramManager(kernel) { path, before -> changed += path to before }.apply(ZramChoice(sizeBytes = 2 * gib)) }.ok)
+        assertEquals("lz4", kernel.algorithm)
+        assertEquals(2 * gib, kernel.size)
+        assertEquals(listOf("$sys/disksize" to "1610612736"), changed)
+    }
+
+    @Test
+    fun `a size that cannot work touches nothing`() {
+        fun refuse(bytes: Long): String {
+            val kernel = Olive()
+            val result = runBlocking { ZramManager(kernel).apply(ZramChoice(sizeBytes = bytes)) }
+            assertTrue(kernel.log.isEmpty())
+            return result.err
+        }
+        assertEquals("smaller than what it holds", ZramManager.REASON_SIZE_IN_USE, refuse(gib / 2))
+        assertTrue(ZramManager.isSwapTooFull(ZramManager.REASON_SIZE_IN_USE))
+        assertEquals("from a phone with more memory", "invalid_disksize", refuse(16 * gib))
+        assertEquals("invalid_disksize", refuse(0))
+        assertEquals("invalid_disksize", refuse(4096))
+    }
+
+    @Test
+    fun `offered sizes fit the phone and include the present one`() {
+        fun offered(totalKb: Long, vararg known: Long?) = ZramManager.sizeOptions(totalKb, *known).map { it.toDouble() / gib }
+        assertEquals(listOf(0.5, 1.0, 1.5, 2.0, 3.0, 4.0), offered(2896112, 1610612736, null))
+        assertEquals(listOf(0.5, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0), offered(7628936, 5 * gib / 4))
+    }
+
+    /** Окремі swapoff для алгоритму й розміру тривали б удвічі довше. */
+    @Test
+    fun `saved pair is applied and undone in one rebuild each`() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = TweakPrefs.open(app)
+        val kernel = Olive()
+        val rebuilds = { kernel.log.count { it.startsWith("swapoff") } }
+        val manager = ZramManager.default
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        try {
+            lateinit var stock: StockValues
+            ZramManager.default = ZramManager(kernel) { path, before -> stock.remember(path, before) }
+            stock = StockValues(app.getSharedPreferences("olive", 0), { "boot" })
+            StockValues.default = stock
+            val pair = mapOf("saved_zram_comp" to "zstd", "saved_zram_size" to "${2 * gib}")
+            assertEquals(TweakApplier.Summary(applied = 2, failed = 0, isZramRebuilt = true), TweakApplier.switchTo(prefs, pair))
+            assertEquals("zstd" to 2 * gib, kernel.algorithm to kernel.size)
+            assertEquals(1, rebuilds())
+
+            // У новому наборі розміру немає, тож повертається заводський.
+            TweakApplier.switchTo(prefs, mapOf("saved_zram_comp" to "lzo"))
+            assertEquals("lzo" to 1610612736L, kernel.algorithm to kernel.size)
+            assertEquals(2, rebuilds())
+
+            // Невідомий ядру алгоритм не скасовує розміру.
+            assertEquals(TweakApplier.Summary(applied = 1, failed = 1, isZramRebuilt = true), TweakApplier.switchTo(prefs, pair + ("saved_zram_comp" to "lz4hc")))
+            assertEquals("lz4" to 2 * gib, kernel.algorithm to kernel.size)
+            assertEquals(mapOf("saved_zram_size" to "${2 * gib}"), TweakPrefs.saved(prefs))
+
+            TweakApplier.switchTo(prefs, emptyMap())
+            assertEquals("lz4" to 1610612736L, kernel.algorithm to kernel.size)
+            assertEquals(4, rebuilds())
+        } finally {
+            StockValues.default = null
+            ZramManager.default = manager
+            RootManager.resetForTests(emptyList())
+        }
     }
 }

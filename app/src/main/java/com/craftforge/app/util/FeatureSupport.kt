@@ -98,12 +98,12 @@ class FeatureSupport internal constructor(private val root: String) {
                 queue(R.string.io_queue_depth_title, "nr_requests"),
                 queue(R.string.io_add_random_title, "add_random"),
                 queue(R.string.io_iostats_title, "iostats"),
-                ZramManager.sysPath(root).let { sys ->
-                    if (sys != null && !ZramManager.canRebuild(sys)) {
-                        Feature(R.string.io_zram_title, Support.PROTECTED, shown(sys))
-                    } else feature(R.string.io_zram_title, sys?.let { "$it/comp_algorithm" })
+            ) + ZramManager.sysPath(root).let { sys ->
+                val isProtected = sys != null && !ZramManager.canRebuild(sys)
+                listOf(R.string.io_zram_title to "comp_algorithm", R.string.io_zram_size_title to "disksize").map { (title, leaf) ->
+                    if (isProtected) Feature(title, Support.PROTECTED, shown(sys)) else feature(title, sys?.let { "$it/$leaf" })
                 }
-            ) + STORAGE_TITLES.map { (key, title) -> saved(key, title) } + extra("Io")
+            } + STORAGE_TITLES.map { (key, title) -> saved(key, title) } + extra("Io")
         )
     }
 

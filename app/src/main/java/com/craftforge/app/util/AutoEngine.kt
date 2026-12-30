@@ -49,7 +49,7 @@ class AutoEngine(
     private fun isOutdated(choice: AutoChoice): Boolean {
         val now = auto.active.value?.takeIf { it.choice == choice } ?: return false
         val fresh = profiles.resolve(choice.profile) ?: return false
-        return fresh - TweakApplier.ZRAM_KEY != now.tweaks - TweakApplier.ZRAM_KEY
+        return fresh - TweakApplier.ZRAM_KEYS != now.tweaks - TweakApplier.ZRAM_KEYS
     }
 
     private fun isApplied(choice: AutoChoice?) = choice == auto.active.value?.choice && (choice == null || !isOutdated(choice))

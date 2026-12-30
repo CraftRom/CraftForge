@@ -98,11 +98,11 @@ class TweakApplierTest {
         val before = TweakApplier.bootCount
         try {
             TweakApplier.bootCount = { 0 }
-            assertFalse("the restart could not be noticed", TweakApplier.scheduleZram(prefs, "zstd"))
+            assertFalse("the restart could not be noticed", TweakApplier.scheduleZram(prefs, ZramChoice("zstd")))
             assertTrue(TweakPrefs.saved(prefs).isEmpty())
             TweakApplier.bootCount = { 7 }
-            assertTrue(TweakApplier.scheduleZram(prefs, "zstd"))
-            assertEquals("zstd", TweakApplier.scheduledZram(prefs))
+            assertTrue(TweakApplier.scheduleZram(prefs, ZramChoice("zstd")))
+            assertEquals(ZramChoice("zstd"), TweakApplier.scheduledZram(prefs))
             assertEquals(mapOf("saved_zram_comp" to "zstd"), TweakPrefs.saved(prefs))
             assertTrue(prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false))
             // Теперішнє завантаження вже оброблено, наступне ще ні.
@@ -151,5 +151,23 @@ class TweakApplierTest {
         assertTrue(check("mmd.zram.enabled" to "true"))
         assertFalse(check("mmd.zram.enabled" to "true", "mmd.enabled_aconfig" to "false"))
         assertFalse(check("mmd.zram.enabled" to "true", "mmd.enabled_aconfig" to "true", "init.svc.mmd" to "running"))
+    }
+
+    @Test
+    fun `algorithm and size waiting for a restart are applied together`() = runBlocking {
+        val before = TweakApplier.bootCount
+        try {
+            TweakApplier.bootCount = { 7 }
+            TweakApplier.scheduleZram(prefs, ZramChoice(sizeBytes = 2L shl 30))
+            TweakApplier.scheduleZram(prefs, ZramChoice("zstd"))
+            assertEquals(ZramChoice("zstd", 2L shl 30), TweakApplier.scheduledZram(prefs))
+            var asked: ZramChoice? = null
+            TweakApplier.setZram(prefs, "lz4", change = { choice, _ -> asked = choice; done })
+            assertEquals(ZramChoice("lz4", 2L shl 30), asked)
+            assertEquals(null, TweakApplier.scheduledZram(prefs))
+            assertEquals(mapOf("saved_zram_comp" to "lz4", "saved_zram_size" to "${2L shl 30}"), TweakPrefs.saved(prefs))
+        } finally {
+            TweakApplier.bootCount = before
+        }
     }
 }

@@ -89,6 +89,13 @@ private object RootZramBackend : ZramBackend {
     private const val GUARD_TOKEN = "/dev/.craftforge-zram"
 }
 
+/** Що змінити в ZRAM; null — лишити, як є. */
+data class ZramChoice(val algorithm: String? = null, val sizeBytes: Long? = null) {
+    val isEmpty get() = algorithm == null && sizeBytes == null
+
+    override fun toString() = listOfNotNull(algorithm, sizeBytes?.let { "$it bytes" }).joinToString()
+}
+
 class ZramManager internal constructor(
     private val backend: ZramBackend,
     private val swapOffPollMs: Long = 1_000L,
@@ -104,19 +111,23 @@ class ZramManager internal constructor(
         onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = rebuild(algorithm, null, null, onProgress)
 
+    suspend fun apply(choice: ZramChoice, onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }): RootManager.CmdResult =
+        rebuild(choice.algorithm, choice.sizeBytes, null, onProgress)
+
+    /** @param algorithm null — лишити теперішній. */
     internal suspend fun rebuild(
-        algorithm: String, requestedBytes: Long? = null, expectedPath: String? = null,
+        algorithm: String?, requestedBytes: Long? = null, expectedPath: String? = null,
         onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = withContext(Dispatchers.IO + NonCancellable) {
         try {
             rebuildLocked(algorithm, requestedBytes, expectedPath, onProgress)
         } catch (e: Exception) {
             failure(e.message ?: "zram_exception")
-        }.also { if (!it.ok) runCatching { onRefused(describe(algorithm, it.err)) } }
+        }.also { if (!it.ok) runCatching { onRefused(describe(ZramChoice(algorithm, requestedBytes), it.err)) } }
     }
 
     private suspend fun rebuildLocked(
-        algorithm: String, requestedBytes: Long?, expectedPath: String?,
+        algorithm: String?, requestedBytes: Long?, expectedPath: String?,
         onProgress: suspend (ZramApplyStage, Int) -> Unit
     ): RootManager.CmdResult =
         operationLock.withLock {
@@ -127,7 +138,7 @@ class ZramManager internal constructor(
             if (!backend.exists(swap.path)) return@withLock failure("zram_device_missing")
             val raw = backend.read("$sys/comp_algorithm") ?: return@withLock failure("comp_algorithm_unavailable")
             val before = parseCurrentAlgorithm(raw)
-            val target = algorithm.trim()
+            val target = algorithm?.trim() ?: before
             if (!ALGORITHM.matches(before) || !ALGORITHM.matches(target) || target !in NodeValues.options(raw))
                 return@withLock failure("algorithm_not_supported")
             val size = backend.read("$sys/disksize")?.trim()?.toLongOrNull()?.takeIf { it > 0 }
@@ -137,6 +148,7 @@ class ZramManager internal constructor(
             if (target == before && size == bytes) {
                 return@withLock RootManager.CmdResult(0, before, "noop_same_value", used = "$sys/comp_algorithm")
             }
+            if (bytes != size && !isReasonable(bytes, readMemoryKb("MemTotal"))) return@withLock failure("invalid_disksize")
             suspend fun progress(stage: ZramApplyStage, percent: Int) {
                 try { onProgress(stage, percent) } catch (_: Exception) { /* UI не перериває відновлення. */ }
             }
@@ -160,7 +172,7 @@ class ZramManager internal constructor(
             } else null
             val free = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
             if (!hasRoom(swap.usedKb, sys, free)) return@withLock failure(REASON_LOW_MEMORY)
-            if (bytes / 1024 <= swap.usedKb) return@withLock failure("invalid_disksize")
+            if (bytes / 1024 <= swap.usedKb) return@withLock failure(REASON_SIZE_IN_USE)
             val rescue = recovery(quoted, before, size, device, swap.priority, sys, streamSetting, mem, secondary)
             if (!backend.startGuard(rescue, swap.name)) return@withLock failure("guard_unavailable")
             fun enabled(): Boolean? = parseSwaps(backend.read(SWAPS_PATH))?.any { it.name == swap.name }
@@ -226,7 +238,7 @@ class ZramManager internal constructor(
                 if (latest?.path != swap.path || latest.priority != swap.priority) return@withLock failure("zram_device_changed")
                 val available = readMemAvailableKb() ?: return@withLock failure("memory_unavailable")
                 if (!hasRoom(latest.usedKb, sys, available)) return@withLock failure(REASON_LOW_MEMORY)
-                if (bytes / 1024 <= latest.usedKb) return@withLock failure("invalid_disksize")
+                if (bytes / 1024 <= latest.usedKb) return@withLock failure(REASON_SIZE_IN_USE)
                 swapOffIssued = true
                 val off = backend.swapOff(swap.path, SWAPOFF_TIMEOUT_SEC)
                 if (off.err == RootManager.ERR_TIMEOUT || off.code == TIMEOUT_EXIT_CODE) {
@@ -240,7 +252,8 @@ class ZramManager internal constructor(
                     swapOffIssued = false
                     return@withLock failure(off.err.ifBlank { "swapoff_failed" })
                 }
-                onChanged("$sys/comp_algorithm", before)
+                if (target != before) onChanged("$sys/comp_algorithm", before)
+                if (bytes != size) onChanged("$sys/disksize", "$size")
                 val error = configure(target, bytes, false)
                 if (error != null) return@withLock recover(error)
                 progress(ZramApplyStage.VERIFYING, 98)
@@ -264,15 +277,17 @@ class ZramManager internal constructor(
     private fun poolKb(sys: String): Long =
         backend.read("$sys/mm_stat")?.let(NodeValues::options)?.getOrNull(2)?.toLongOrNull()?.takeIf { it > 0 }?.div(1024) ?: 0L
 
-    private fun describe(algorithm: String, reason: String): String {
+    private fun describe(choice: ZramChoice, reason: String): String {
         val swap = active(backend.read(SWAPS_PATH))
-        return "$algorithm refused: $reason (swap used ${swap?.usedKb ?: "-"} kB, pool ${swap?.let { poolKb("/sys/block/${it.name}") } ?: "-"} kB, " +
+        return "$choice refused: $reason (swap used ${swap?.usedKb ?: "-"} kB, pool ${swap?.let { poolKb("/sys/block/${it.name}") } ?: "-"} kB, " +
             "available ${readMemAvailableKb() ?: "-"} kB)"
     }
 
-    private fun readMemAvailableKb(): Long? = backend.read(MEMINFO_PATH).orEmpty()
+    private fun readMemAvailableKb(): Long? = readMemoryKb("MemAvailable")
+
+    private fun readMemoryKb(name: String): Long? = backend.read(MEMINFO_PATH).orEmpty()
         .lineSequence()
-        .firstOrNull { it.startsWith("MemAvailable:") }
+        .firstOrNull { it.startsWith("$name:") }
         ?.split(WHITESPACE)
         ?.getOrNull(1)
         ?.toLongOrNull()
@@ -281,6 +296,9 @@ class ZramManager internal constructor(
 
     companion object {
         const val REASON_LOW_MEMORY = "not_enough_free_memory"
+
+        /** Зараз у ZRAM більше даних, ніж умістить новий розмір. */
+        internal const val REASON_SIZE_IN_USE = "disksize_below_used"
 
         internal const val COMP_PATH = "/sys/block/zram0/comp_algorithm"
         internal const val RESET_PATH = "/sys/block/zram0/reset"
@@ -348,6 +366,19 @@ class ZramManager internal constructor(
         }
 
 
+        private const val MIB = 1L shl 20
+        private const val GIB = 1L shl 30
+
+        /** Профіль міг прийти з іншого телефона. Самі виробники ставлять до двох обсягів пам'яті. */
+        internal fun isReasonable(bytes: Long, totalKb: Long?): Boolean =
+            bytes >= 64 * MIB && (totalKb == null || bytes / 1024 / 3 <= totalKb)
+
+        /** Більше за півтора обсягу пам'яті сенсу не має: стиснені дані теж займають її. */
+        internal fun sizeOptions(totalKb: Long, vararg known: Long?): List<Long> =
+            (SIZES.filter { it / 1024 * 2 <= totalKb * 3 } + known.filterNotNull()).distinct().sorted()
+
+        private val SIZES = listOf(512 * MIB, GIB, 3 * GIB / 2, 2 * GIB, 3 * GIB, 4 * GIB, 6 * GIB, 8 * GIB, 12 * GIB, 16 * GIB)
+
         private val WHITESPACE = Regex("\\s+")
 
         /** Спільний для всіх екземплярів: сервіс і екран не мають перебудовувати zram0 одночасно. */
@@ -397,7 +428,7 @@ class ZramManager internal constructor(
 
         /** Причина може минути сама, а про алгоритм нічого не каже: вузол зник, не прочитався або пам'яті зараз замало. */
         private val TEMPORARY = setOf(
-            REASON_LOW_MEMORY, "no_unique_active_zram", "guard_unavailable", "memory_unavailable",
+            REASON_LOW_MEMORY, REASON_SIZE_IN_USE, "no_unique_active_zram", "guard_unavailable", "memory_unavailable",
             "zram_device_missing", "zram_device_changed", "comp_algorithm_unavailable", "disksize_unavailable",
             "backing_dev_unreadable", "streams_unreadable", "mem_limit_unreadable"
         )
@@ -414,11 +445,11 @@ class ZramManager internal constructor(
          * Підкачку зараз не звільнити, але одразу після завантаження вона майже порожня. Ядра до 5.1 для кожної її
          * сторінки перебирають пам'ять процесів, тож на них це може тривати довше за будь-яку розумну межу.
          */
-        internal fun isSwapTooFull(reason: String) = reason == REASON_LOW_MEMORY || reason == "swapoff_timeout" ||
+        internal fun isSwapTooFull(reason: String) = reason == REASON_LOW_MEMORY || reason == REASON_SIZE_IN_USE || reason == "swapoff_timeout" ||
             "cannot allocate memory" in reason.lowercase()
 
         /** Відмовлено ще до того, як щось змінено: модуль стиснення міг просто не встигнути завантажитися. */
-        internal fun isUntouched(reason: String) = reason == "algorithm_not_supported" || reason == "zram_config_protected"
+        internal fun isUntouched(reason: String) = reason in setOf("algorithm_not_supported", "invalid_disksize", "zram_config_protected")
 
         /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
         internal fun guardScript(
