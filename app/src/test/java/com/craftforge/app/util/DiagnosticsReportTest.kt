@@ -3,6 +3,8 @@ package com.craftforge.app.util
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.provider.Settings
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +20,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.file.Files
@@ -133,6 +136,11 @@ class DiagnosticsReportTest {
 
     @Test
     fun `apps without internet are counted but not named`() {
+        // Заборону для невстановленого застосунку прибрав би запуск самого CraftForge, який триває у фоні.
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+            packageName = "private.app"
+            applicationInfo = ApplicationInfo().apply { packageName = "private.app" }
+        })
         app.getSharedPreferences("NetBlocks", Context.MODE_PRIVATE).edit { putStringSet("blocked", setOf("private.app")) }
         assertEquals(setOf("private.app"), NetBlocks.get(app).blocked())
         val report = DiagnosticsReport(root.path).build(app)

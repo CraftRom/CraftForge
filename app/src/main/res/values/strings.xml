@@ -1581,6 +1581,8 @@
     <string name="probe_stune_fg_help">The same for tasks you notice indirectly, such as music.</string>
     <string name="probe_stune_idle">Idle cores for the visible app</string>
     <string name="probe_stune_idle_help">1 looks for an idle core first: faster response, slightly higher battery use. 0 packs tasks together.</string>
+    <string name="probe_input_boost">Touch boost duration</string>
+    <string name="probe_input_boost_help">Milliseconds the processor holds a higher frequency after a touch. 0 turns the boost off and saves battery.</string>
     <string name="probe_dex_min">App compiler CPU floor</string>
     <string name="probe_dex_min_help">Minimum CPU utilization in percent for dex2oat. Higher values can increase heat during installation.</string>
     <string name="probe_swap_recovery_failed">Could not confirm that swap is active. Save your work and restart the device.</string>

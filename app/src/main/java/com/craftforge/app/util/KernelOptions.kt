@@ -9,8 +9,12 @@ internal data class KernelOption(
     val path: String,
     @param:StringRes val title: Int,
     @param:StringRes val help: Int,
-    val choices: List<Long>
+    val choices: List<Long>,
+    /** Той самий параметр на ядрах інших версій. */
+    val otherPath: String? = null
 ) {
+    val allPaths = listOfNotNull(path, otherPath)
+
     val leaf = path.substringAfterLast('/')
     val key = "saved_probe_" + (if (group == "Tasks") path.removePrefix("/dev/cpuctl/").removePrefix("/dev/stune/").replace('/', '_') else leaf).replace('.', '_')
     val readOnly get() = choices.isEmpty()
@@ -20,7 +24,7 @@ internal data class KernelOption(
     fun paths(root: String): List<String> = when {
         path.startsWith("queue/") -> DataDisk.detect(root)?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/$path" }
         path.startsWith("zram/") -> listOfNotNull(ZramManager.sysPath(root)?.let { "$it/$leaf" })
-        else -> listOf(root + path)
+        else -> allPaths.map { root + it }.let { all -> listOf(all.firstOrNull { RootManager.nodeExists(it) } ?: all.first()) }
     }
 }
 
@@ -48,6 +52,9 @@ internal val kernelOptions = listOf(
         listOf()),
     KernelOption("Cpu", "/proc/sys/kernel/sched_migration_cost_ns", R.string.probe_sched_migration_cost_ns, R.string.probe_sched_migration_cost_ns_help,
         listOf(100000L, 250000L, 500000L, 1000000L)),
+    // Snapdragon: до 4.14 параметр модуля, від 4.19 — окремий каталог.
+    KernelOption("Cpu", "/sys/module/cpu_boost/parameters/input_boost_ms", R.string.probe_input_boost, R.string.probe_input_boost_help,
+        listOf(0L, 40L, 80L, 120L, 200L), otherPath = "/sys/devices/system/cpu/cpu_boost/input_boost_ms"),
     KernelOption("Tasks", "/dev/cpuctl/dex2oat/cpu.uclamp.min", R.string.probe_dex_min, R.string.probe_dex_min_help,
         listOf(0L, 5L, 10L, 15L)),
     KernelOption("Tasks", "/dev/cpuctl/foreground/cpu.uclamp.max", R.string.probe_cpu_uclamp_max, R.string.probe_cpu_uclamp_max_help,
