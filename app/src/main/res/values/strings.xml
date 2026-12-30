@@ -1587,6 +1587,8 @@
     <string name="probe_compaction_help">How actively the kernel defragments memory in advance. 0 turns it off and saves battery. Higher values help large allocations.</string>
     <string name="probe_rt_min">Boost for real-time tasks</string>
     <string name="probe_rt_min_help">Minimum CPU demand of real-time tasks, 0–1024. 1024 asks for the highest frequency for each of them. Lower saves battery, but too low can cause stutter or sound glitches.</string>
+    <string name="probe_pelt">CPU load tracking speed</string>
+    <string name="probe_pelt_help">How fast the scheduler reacts to load changes (PELT): 1 is 32 ms, 2 is 16 ms, 4 is 8 ms. Higher ramps up and calms down sooner, but can use more battery. Has little effect with the walt governor.</string>
     <string name="probe_input_boost">Touch boost duration</string>
     <string name="probe_input_boost_help">Milliseconds the processor holds a higher frequency after a touch. 0 turns the boost off and saves battery.</string>
     <string name="probe_dex_min">App compiler CPU floor</string>

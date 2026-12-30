@@ -11,13 +11,18 @@ internal data class KernelOption(
     @param:StringRes val help: Int,
     val choices: List<Long>,
     /** Той самий параметр на ядрах інших версій. */
-    val otherPaths: List<String> = emptyList()
+    val otherPaths: List<String> = emptyList(),
+    /** Деякі ядра показують вузол доступним для запису, але завжди відмовляють. */
+    val probeWrite: Boolean = false
 ) {
     val allPaths = listOf(path) + otherPaths
 
     val leaf = path.substringAfterLast('/')
     val key = "saved_probe_" + (if (group == "Tasks") path.removePrefix("/dev/cpuctl/").removePrefix("/dev/stune/").replace('/', '_') else leaf).replace('.', '_')
     val readOnly get() = choices.isEmpty()
+
+    fun canWrite(path: String, forceRefresh: Boolean = false) =
+        RootManager.nodeWritable(path, forceRefresh) && (!probeWrite || RootManager.nodeAcceptsWrites(path))
 
     fun choicesFor(path: String) = choices.map { it.toString() }.filter { KernelValidation.target(path, it) != null }
 
@@ -62,6 +67,9 @@ internal val kernelOptions = listOf(
     // Від 5.9: без цієї межі кожна RT-задача просить найвищу частоту.
     KernelOption("Cpu", "/proc/sys/kernel/sched_util_clamp_min_rt_default", R.string.probe_rt_min, R.string.probe_rt_min_help,
         listOf(0L, 128L, 256L, 512L, 1024L)),
+    // Android 5.10+ і деякі збірки 4.19: 1, 2 або 4 — це 32, 16 або 8 мс. Інші числа ядро відхиляє.
+    KernelOption("Cpu", "/proc/sys/kernel/sched_pelt_multiplier", R.string.probe_pelt, R.string.probe_pelt_help,
+        listOf(1L, 2L, 4L), probeWrite = true),
     // Snapdragon: до 4.14 параметр модуля, від 4.19 — окремий каталог, від 5.10 — WALT.
     KernelOption("Cpu", "/sys/module/cpu_boost/parameters/input_boost_ms", R.string.probe_input_boost, R.string.probe_input_boost_help,
         listOf(0L, 40L, 80L, 120L, 200L), otherPaths = listOf(

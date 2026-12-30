@@ -57,7 +57,7 @@ class FeatureSupport internal constructor(private val root: String) {
         val raw = RootManager.readNode(path)
         val status = when {
             option.readOnly -> if (raw?.let(::compressionSummary) != null) Support.AVAILABLE else Support.UNVERIFIED
-            !RootManager.nodeWritable(path) -> Support.READ_ONLY
+            !option.canWrite(path) -> Support.READ_ONLY
             raw == null || option.choicesFor(path).isEmpty() -> Support.UNVERIFIED
             else -> Support.AVAILABLE
         }
