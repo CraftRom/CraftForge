@@ -42,6 +42,7 @@ import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.HyperOsFlag
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SystemProps
+import com.craftforge.app.util.kernelOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -62,15 +63,21 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_autogroup, R.string.cpu_autogroup_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_capacity_margin, R.string.cpu_capacity_margin_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_schedutil_rate, R.string.cpu_schedutil_rate_subtitle),
+    SettingEntry(TweaksRoute.CPU_CONFIG, R.string.probe_down_rate, R.string.probe_down_rate_help),
+    SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_shared_rate, R.string.cpu_shared_rate_help),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_hispeed, R.string.cpu_hispeed_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_touchboost, R.string.cpu_touchboost_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_thermal, R.string.cpu_thermal_subtitle),
+    SettingEntry(TweaksRoute.CPU_CONFIG, R.string.support_core_switch, R.string.cpu_core_subtitle),
     SettingEntry(TweaksRoute.RECOMMENDED, R.string.advice_title, R.string.advice_subtitle),
     SettingEntry(TweaksRoute.ACCESS, R.string.perm_title, R.string.perm_subtitle),
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_title, R.string.tasks_subtitle),
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_top_min, R.string.tasks_top_min_subtitle),
+    SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_fg_min, R.string.tasks_fg_min_subtitle),
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_bg_max, R.string.tasks_bg_max_subtitle),
+    SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_fg_cpus, R.string.tasks_fg_cpus_subtitle),
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_bg_cpus, R.string.tasks_bg_cpus_subtitle),
+    SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_sysbg_cpus, R.string.tasks_sysbg_cpus_subtitle),
     SettingEntry(TweaksRoute.BATTERY, R.string.charge_limit, R.string.charge_limit_text),
     SettingEntry(TweaksRoute.APP_USAGE, R.string.usage_title, R.string.usage_subtitle),
     SettingEntry(TweaksRoute.APP_POWER, R.string.power_title, R.string.power_subtitle),
@@ -110,6 +117,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.SUPPORT, R.string.support_title, R.string.support_subtitle),
     SettingEntry(TweaksRoute.MEASURE, R.string.measure_title, R.string.measure_subtitle),
     SettingEntry(TweaksRoute.BATTERY, R.string.battery_history, R.string.battery_history_subtitle),
+    SettingEntry(TweaksRoute.BATTERY, R.string.battery_record, R.string.battery_record_text),
     SettingEntry(TweaksRoute.NIGHTS, R.string.battery_nights, R.string.nights_open_text),
     SettingEntry(TweaksRoute.BATTERY, R.string.battery_alert_charged, R.string.battery_alert_charged_text),
     SettingEntry(TweaksRoute.BATTERY, R.string.battery_alert_hot, R.string.battery_alert_hot_text),
@@ -122,7 +130,16 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.DENSITY, R.string.density_title, R.string.density_subtitle),
     SettingEntry(TweaksRoute.GRANTS, R.string.grants_title, R.string.grants_subtitle),
     SettingEntry(TweaksRoute.APPS, R.string.apps_title, R.string.apps_subtitle),
-)
+) + kernelOptions.map { SettingEntry(screenOf(it.group), it.title, it.help) }
+
+/** Екран, на якому [ExtraControls] показує цю групу. */
+private fun screenOf(group: String) = when (group) {
+    "Cpu" -> TweaksRoute.CPU_CONFIG
+    "Tasks" -> TweaksRoute.TASKS_CONFIG
+    "Io" -> TweaksRoute.IO_CONFIG
+    "Net" -> TweaksRoute.NET_CONFIG
+    else -> error("Unknown group: $group")
+}
 
 /** @param hidden екран системи; без нього відкриваємо [route] у самому застосунку. */
 internal data class Found(val title: String, val subtitle: String, val route: TweaksRoute, val hidden: ResolvedHiddenSetting? = null)

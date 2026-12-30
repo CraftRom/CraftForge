@@ -181,6 +181,16 @@ class TweakTrialTest {
     }
 
     @Test
+    fun `boost of task groups on old kernels asks for an answer too`() {
+        val trial = open()
+        val boost = node("dev/stune/top-app/schedtune.boost", "10")
+        trial.change(boost, "50")
+        assertNotNull(trial.pending.value)
+        trial.revert()
+        await("not reverted") { boost.readText() == "10" }
+    }
+
+    @Test
     fun `answer survives when the app is closed before the journal is cleared`() {
         val trial = open(alive = false)
         val governor = governor()
