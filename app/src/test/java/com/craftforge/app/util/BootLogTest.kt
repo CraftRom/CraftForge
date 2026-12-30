@@ -18,7 +18,7 @@ class BootLogTest {
             "reboot,userrequested" to BootCause.USER, "reboot,adb" to BootCause.USER, "kernel_panic,sysrq" to BootCause.PANIC,
             "watchdog,apps" to BootCause.WATCHDOG, "shutdown,thermal,battery" to BootCause.HEAT, "shutdown,battery" to BootCause.LOW_BATTERY,
             "reboot,ota" to BootCause.UPDATE, "cold,powerkey" to BootCause.POWER_ON, "hard,longkey" to BootCause.HARD_RESET,
-            "strange" to BootCause.UNKNOWN, null to BootCause.UNKNOWN
+            "strange" to BootCause.UNKNOWN, "reboot" to BootCause.UNKNOWN, null to BootCause.UNKNOWN
         )
         expected.forEach { (reason, cause) -> assertEquals(reason, cause, BootLog.causeOf(reason)) }
     }
@@ -69,6 +69,19 @@ class BootLogTest {
         assertTrue(kernel, kernel.lines().size < 15)
         out = ""
         assertEquals("", log.kernel() + log.crash())
+    }
+
+    @Test
+    fun `a kernel log kept as a system failure is shortened too`() {
+        val flood = (0 until 300).joinToString("\n") { "[65708.%06d] init: Could not find the service".format(java.util.Locale.ROOT, it) }
+        val out = "Drop box contents: 5 entries\n========================================\n2026-12-30 16:27:19 SYSTEM_LAST_KMSG (compressed text, 3346 bytes)\n" +
+            "isPrevious: true\nKernel: Linux version 4.19.325\n\n[[TRUNCATED]]\nnd the service\n$flood\n[65709.074741] NVT-ts spi3.1: SPI transfer failed: -5\n\nBoot info:\nLast boot reason: reboot"
+        val log = BootLog({ RootManager.CmdResult(0, out, "") }, { PrivilegeLevel.ROOT })
+        val text = log.details(BootLog.Event("2026-12-30 16:27:19", "SYSTEM_LAST_KMSG"))
+        assertTrue(text, text.startsWith("2026-12-30 16:27:19 SYSTEM_LAST_KMSG"))
+        listOf("300 times", "breaks off suddenly", "Linux version 4.19.325", "SPI transfer failed", "Last boot reason: reboot").forEach { assertTrue(it, it in text) }
+        assertTrue(text, text.lines().size < 30)
+        assertTrue(log.details(BootLog.Event("2026-12-30 16:27:19", "SYSTEM_TOMBSTONE")).lines().size > 300)
     }
 
     @get:Rule

@@ -46,7 +46,7 @@ class BootLog internal constructor(
         val names = FILE.findAll(out).toList()
         return clean(names.mapIndexed { index, name ->
             val text = out.substring(name.range.last + 1, names.getOrNull(index + 1)?.range?.first ?: out.length)
-            "${name.value}\n${KernelLogText.compact(text, isDamaged = true)}"
+            "${name.value}\n${KernelLogText.compact(text, isDamaged = true, isWhole = "dmesg" !in name.value)}"
         }.joinToString("\n\n"))
     }
 
@@ -55,7 +55,12 @@ class BootLog internal constructor(
         val (date, time) = event.time.split(' ')
         val out = exec("dumpsys dropbox --print $date $time ${RootManager.shellQuote(event.tag)} | head -c ${maxBytes()}").out
         // До роздільника — лише загальні відомості про сховище.
-        return clean(out.substringAfter(DROPBOX_DIVIDER, "").trimStart('='))
+        val text = out.substringAfter(DROPBOX_DIVIDER, "").trimStart('=').trim()
+        if (!KERNEL_TAGS.matches(event.tag)) return clean(text)
+        // Це той самий журнал ядра, лише збережений системою: так само зіпсований і забитий повторами.
+        val log = text.substringAfter('\n', "")
+        val isWhole = !event.tag.contains("RECOVERY", ignoreCase = true)
+        return clean("${text.substringBefore('\n')}\n${KernelLogText.compact(log, isDamaged = true, isWhole)}")
     }
 
     /** Останні падіння застосунків. Android тримає їх до перезавантаження. */
@@ -86,6 +91,8 @@ class BootLog internal constructor(
         private val EVENT = Regex("^(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d) (\\S+)")
         private val SYSTEM_TAGS = Regex("SYSTEM_(TOMBSTONE|LAST_KMSG|RECOVERY_KMSG|RESTART|SERVER_.+)|system_server_.+|system_app_crash|KERNEL_PANIC", RegexOption.IGNORE_CASE)
 
+        private val KERNEL_TAGS = Regex("SYSTEM_(LAST|RECOVERY)_KMSG|KERNEL_PANIC", RegexOption.IGNORE_CASE)
+
         internal fun parseEvents(out: String): List<Event> = out.lineSequence()
             .mapNotNull { EVENT.find(it.trim()) }
             .map { Event(it.groupValues[1], it.groupValues[2]) }
@@ -97,6 +104,8 @@ class BootLog internal constructor(
             val text = reason?.lowercase() ?: return BootCause.UNKNOWN
             fun has(vararg words: String) = words.any(text::contains)
             return when {
+                // Так Android каже, коли причини не знає: сюди потрапляють і зависання.
+                text.trim(' ', ',') == "reboot" -> BootCause.UNKNOWN
                 has("panic", "oops", "kernel_") -> BootCause.PANIC
                 has("watchdog", "wdt", "wdog", "hang") -> BootCause.WATCHDOG
                 has("thermal", "overheat") -> BootCause.HEAT
