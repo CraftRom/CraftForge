@@ -74,6 +74,26 @@ class RefreshRatesTest {
     }
 
     @Test
+    fun `original returns even if the next rate was rejected`() {
+        system["secure miui_refresh_rate"] = "120"
+        assertTrue(rates().set(60))
+        val rejecting = RefreshRates(prefs, { true }) { if (" put " in it) RootManager.CmdResult(1, "", "rejected") else exec(it) }
+        assertFalse(rejecting.set(90))
+        assertTrue(rates().restore())
+        assertEquals("120", system["secure miui_refresh_rate"])
+    }
+
+    @Test
+    fun `rate used earlier but chosen by the user now stays`() {
+        system["secure miui_refresh_rate"] = "120"
+        rates().set(60)
+        rates().set(90)
+        system["secure miui_refresh_rate"] = "60"
+        assertTrue(rates().restore())
+        assertEquals("60", system["secure miui_refresh_rate"])
+    }
+
+    @Test
     fun `without access nothing is remembered and the original is not lost`() {
         hasAccess = false
         assertFalse(rates().set(60))
