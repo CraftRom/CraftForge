@@ -54,6 +54,9 @@ object KernelControlEngine {
         /** Прийнято, але зараз система тримає жорсткішу межу. */
         val limited: Boolean = false
     ) {
+        /** Ядро відмовило саме в цьому значенні. */
+        val isRejected: Boolean get() = !ok && !RootManager.isTemporary(reason.orEmpty())
+
         fun short(): String {
             if (ok) return "OK key=$key path=$path method=$method"
             return "FAIL key=$key path=$path reason=$reason before=$before after=$after method=$method"
@@ -388,7 +391,7 @@ object KernelControlEngine {
             savedGovernor(prefs, cluster)?.let {
                 val result = setClusterGovernor(cluster, it)
                 results += result
-                if (!result.ok) {
+                if (result.isRejected) {
                     onRejected("cluster_${cluster.id}_gov")
                     onRejected("saved_governor")
                 }
@@ -397,7 +400,7 @@ object KernelControlEngine {
             if (min != null || max != null) {
                 val plan = setClusterFreqSafe(cluster, prefs, newMinKHz = min, newMaxKHz = max)
                 results += plan
-                if (plan.any { !it.ok }) {
+                if (plan.any { it.isRejected }) {
                     for (bound in listOf("min", "max")) {
                         onRejected("cluster_${cluster.id}_${bound}_khz")
                         onRejected("saved_${bound}_freq")
@@ -414,13 +417,13 @@ object KernelControlEngine {
         if (bothThresholds) {
             val pair = setMigrateThresholds(up, down)
             results += pair
-            if (pair.any { !it.ok }) (CpuTweak.UP_MIGRATE.prefKeys + CpuTweak.DOWN_MIGRATE.prefKeys).forEach(onRejected)
+            if (pair.any { it.isRejected }) (CpuTweak.UP_MIGRATE.prefKeys + CpuTweak.DOWN_MIGRATE.prefKeys).forEach(onRejected)
         }
         saved.forEach { (tweak, value) ->
             if (!(tweak.isThreshold && bothThresholds)) {
                 val result = writeTweak(tweak, value)
                 results += result
-                if (!result.ok) tweak.prefKeys.forEach(onRejected)
+                if (result.isRejected) tweak.prefKeys.forEach(onRejected)
             }
         }
         results

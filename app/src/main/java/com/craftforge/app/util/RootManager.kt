@@ -20,6 +20,9 @@ object RootManager {
         val limited: Boolean = false
     ) {
         val ok: Boolean get() = code == 0
+
+        /** Ядро відмовило саме в цьому значенні. */
+        val isRejected: Boolean get() = !ok && !isTemporary(err)
     }
 
     private class CachedRead(val value: String?, val atNanos: Long)
@@ -63,6 +66,18 @@ object RootManager {
 
     const val ERR_TIMEOUT = "timeout"
     const val ERR_READBACK_MISMATCH = "readback_mismatch"
+
+    private val TEMPORARY_ERRORS = setOf(ERR_TIMEOUT, "no_su", "shell_dead", "node_missing", "node_unreadable")
+    private val TEMPORARY_TEXTS = listOf("resource busy", "broken pipe", "stream closed")
+
+    /**
+     * Завадило щось тимчасове: зник root, не відповіла оболонка, вузол зайнятий чи його ще немає. Про саме значення це
+     * нічого не каже, тож вибір користувача через таку помилку забувати не можна.
+     */
+    internal fun isTemporary(error: String): Boolean {
+        val reason = error.removePrefix("rollback_failed: ").lowercase()
+        return reason in TEMPORARY_ERRORS || TEMPORARY_TEXTS.any { it in reason }
+    }
 
     private fun <K, V> cachePut(map: ConcurrentHashMap<K, V>, key: K, value: V) {
         if (map.size >= CACHE_LIMIT) map.clear()
