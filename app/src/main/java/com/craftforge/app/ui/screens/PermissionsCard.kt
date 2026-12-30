@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -103,7 +104,7 @@ internal fun PermissionsCard(isRooted: Boolean, styles: InfoCardStyles) {
     val permissions = rememberPermissions(isRooted)
     val missing = permissions.missing ?: return
 
-    var asked by remember { mutableStateOf(Manifest.permission.READ_PHONE_STATE) }
+    var asked by rememberSaveable { mutableStateOf(Manifest.permission.READ_PHONE_STATE) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
         permissions.refresh()
         // Після двох відмов система більше не показує запиту: лишаються тільки її налаштування.

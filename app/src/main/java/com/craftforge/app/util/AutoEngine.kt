@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -93,5 +94,24 @@ class AutoEngine(
         const val SETTLE_MS = 2_000L
         const val RETRY_MS = 30_000L
         const val NO_ROOT_RETRY_MS = 300_000L
+    }
+}
+
+private const val RELEASE_RETRY_MS = 300L
+
+/**
+ * Повертає вибір користувача, коли за умовами вже нікому стежити.
+ *
+ * @param isWatched службу тим часом запустили знову: далі вирішує вона, а повернення під нею лишило б умову,
+ * яка діє, без профілю.
+ */
+internal suspend fun AutoProfiles.release(prefs: SharedPreferences, isTrialPending: Flow<Boolean>, isWatched: () -> Boolean) {
+    // Перемикання, яке служба почала перед зупинкою, ще може стояти в черзі, і тоді профіль з'явиться лише згодом.
+    TweakQueue.run { }
+    while (active.value != null) {
+        isTrialPending.first { !it }
+        if (isWatched() || TweakApplier.switchAuto(prefs, this, choice = null, tweaks = emptyMap()) != null) return
+        // Журнал випробування закривається трохи пізніше за саме повідомлення, і тоді перемкнути ще не можна.
+        delay(RELEASE_RETRY_MS)
     }
 }

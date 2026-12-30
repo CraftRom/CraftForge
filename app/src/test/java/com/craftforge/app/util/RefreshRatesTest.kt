@@ -1,12 +1,14 @@
 package com.craftforge.app.util
 
 import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -125,6 +127,25 @@ class RefreshRatesTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun `rate is set once access appears without a signal`() = runBlocking {
+        system["secure miui_refresh_rate"] = "120"
+        val rates = rates().apply { setRules(RateRules(true, mapOf("x.reader" to 60))) }
+        val isSet = CompletableDeferred<Unit>()
+        hasAccess = false
+        val engine = launch(Dispatchers.IO) {
+            com.craftforge.app.service.RateEngine(rates, MutableStateFlow("x.reader"), MutableStateFlow(0), settleMs = 10, retryMs = 20) { _, ok ->
+                if (ok) isSet.complete(Unit) else hasAccess = true
+            }.run()
+        }
+        try {
+            withTimeout(10_000) { isSet.await() }
+        } finally {
+            engine.cancel()
+        }
+        assertEquals("60", system["secure miui_refresh_rate"])
     }
 
     private fun RateEngine(app: MutableStateFlow<String?>, access: MutableStateFlow<Boolean>, rates: RefreshRates) =

@@ -36,6 +36,7 @@ import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
 import com.craftforge.app.util.TweakTrial
 import com.craftforge.app.util.ZramApplyStage
+import com.craftforge.app.util.release
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -445,16 +446,12 @@ class TweaksService : Service() {
     }
 }
 
-private const val RELEASE_RETRY_MS = 300L
-
 /** Повертає вибір користувача, якщо діє автоматичний профіль. */
-suspend fun releaseAutoProfile(context: Context) = withContext(Dispatchers.IO) {
+suspend fun releaseAutoProfile(context: Context) {
     val auto = AutoProfiles.get(context)
+    // Ще в потоці того, хто викликав: інакше стерли б умови вже нової служби.
     auto.forget()
-    // Журнал випробування закривається трохи пізніше за саме повідомлення, і тоді перемкнути ще не можна.
-    while (auto.active.value != null) {
-        TweakTrial.default?.pending?.first { it == null }
-        if (TweakApplier.switchAuto(TweakPrefs.open(context), auto, choice = null, tweaks = emptyMap()) != null) break
-        delay(RELEASE_RETRY_MS)
+    withContext(Dispatchers.IO) {
+        auto.release(TweakPrefs.open(context), TweakTrial.default?.pending?.map { it != null } ?: flowOf(false)) { TweaksService.isRunning }
     }
 }
