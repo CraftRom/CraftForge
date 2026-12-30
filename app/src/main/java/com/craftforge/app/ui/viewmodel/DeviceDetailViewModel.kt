@@ -21,6 +21,7 @@ import com.craftforge.app.data.StaticDeviceInfo
 import com.craftforge.app.util.RootManager
 import java.text.DateFormat
 import java.util.Date
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +41,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
     private val networkMonitor = NetworkMonitor(appContext)
     private var provider = DeviceInfoProvider(appContext, networkMonitor)
-    private var loadedLanguages = appContext.resources.configuration.locales.toLanguageTags()
+    private var loadedLocale = currentLocale()
 
     /** Змінюють лише тести. */
     @Volatile
@@ -69,7 +70,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
 
     /**
      * Оновлює дані, лише поки корутина активна (екран видно). Підписи беруться з ресурсів, тому
-     * після зміни мови застосунку статична частина збирається наново.
+     * після зміни мови застосунку чи часового поясу статична частина збирається наново.
      *
      * @param detailed false — лише живі показники, без повільного збирання відомостей про пристрій.
      */
@@ -112,11 +113,14 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         }
     }
 
+    /** Часовий пояс теж показуємо серед незмінного, а в дорозі він інший. */
+    private fun currentLocale() = appContext.resources.configuration.locales.toLanguageTags() + " " + TimeZone.getDefault().id
+
     private fun refreshProviderIfNeeded() {
-        val languages = appContext.resources.configuration.locales.toLanguageTags()
-        if (languages != loadedLanguages || provider.rootState != RootManager.rootState) {
+        val locale = currentLocale()
+        if (locale != loadedLocale || provider.rootState != RootManager.rootState) {
             provider = DeviceInfoProvider(appContext, networkMonitor)
-            loadedLanguages = languages
+            loadedLocale = locale
             staticInfoCache = null
         }
     }
@@ -275,7 +279,7 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
                 R.string.info_sec_ram,
                 item(R.string.info_ram_installed, static.ramInstalled),
                 static.ramType?.let { item(R.string.hw_ram_type, it) },
-                static.swapMiB?.let { item(R.string.hw_swap, "$it MiB") },
+                dynamic.swapMiB?.let { item(R.string.hw_swap, "$it MiB") },
                 item(R.string.info_ram_total, formatMb(static.ramTotalMb)),
                 item(R.string.info_ram_used, formatMb(dynamic.ramUsedMb)),
                 item(R.string.info_ram_free, formatMb(dynamic.ramFreeMb)),
@@ -300,11 +304,11 @@ class DeviceDetailViewModel(context: Context) : ViewModel() {
         displayCameraData.value = listOfNotNull(
             section(
                 R.string.info_sec_display,
-                item(R.string.info_resolution, static.displayResolution),
+                item(R.string.info_resolution, dynamic.displayResolution),
                 static.modes?.takeIf { it.isNotBlank() }?.let { item(R.string.hw_modes, it) },
                 static.hdrFormats?.let { item(R.string.hw_hdr_formats, it) },
                 item(R.string.info_refresh_rate, dynamic.displayRefreshRate.takeIf { it > 0 }?.let { "$it Hz" } ?: str(R.string.common_unknown)),
-                item(R.string.info_density, "${static.displayDensityDpi} DPI"),
+                item(R.string.info_density, "${dynamic.displayDensityDpi} DPI"),
                 item(R.string.info_hdr, yesNo(static.isHdrSupported)),
                 item(R.string.info_wcg, yesNo(static.isWideColorGamutSupported, R.string.common_supported, R.string.value_wcg_standard)),
                 item(R.string.info_multitouch, static.displayMultitouch)
