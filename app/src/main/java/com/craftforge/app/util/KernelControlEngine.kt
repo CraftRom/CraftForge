@@ -89,6 +89,12 @@ object KernelControlEngine {
         supportCache = null
     }
 
+    internal fun resetForTests() {
+        resolved.clear()
+        supportCache = null
+        CpuTopology.resetForTests()
+    }
+
     private suspend fun writeRaw(
         path: String,
         value: String,
@@ -213,8 +219,11 @@ object KernelControlEngine {
     suspend fun setClusterGovernor(cluster: CpuCluster, gov: String): WriteResult = withContext(Dispatchers.IO) {
         val p = cluster.govPath
         if (p.isNullOrBlank()) return@withContext WriteResult(false, "cluster.gov", null, gov, null, null, null, "node_missing")
-        if (gov !in readClusterAvailableGovernors(cluster)) {
-            return@withContext WriteResult(false, "cluster.gov", p, gov, null, null, null, "governor_unavailable")
+        val governors = readClusterAvailableGovernors(cluster)
+        if (gov !in governors) {
+            // Поки всі ядра кластера сплять, ядро не показує й переліку: про сам governor це нічого не каже.
+            val reason = if (governors.isEmpty()) "node_unreadable" else "governor_unavailable"
+            return@withContext WriteResult(false, "cluster.gov", p, gov, null, null, null, reason)
         }
         writeRaw(p, gov, "cluster.gov").also {
             CpuTopology.invalidate(cluster)
@@ -287,27 +296,34 @@ object KernelControlEngine {
     }
 
     /** Вузли, у які треба записати твік: один спільний або по одному на кожен кластер. */
-    private suspend fun nodesOf(tweak: CpuTweak): List<String> = withContext(Dispatchers.IO) {
+    private suspend fun nodesOf(tweak: CpuTweak): List<String> = findNodes(tweak).orEmpty()
+
+    /** @return null, якщо перевірити не вдалося: вважати твік відсутнім і запам'ятовувати це не можна. */
+    private suspend fun findNodes(tweak: CpuTweak): List<String>? = withContext(Dispatchers.IO) {
         if (tweak.dependsOnGovernor) {
-            return@withContext tweak.activePaths(detectCpuClusters()).filter { RootManager.nodeWritable(it, true) }
+            val writable = tweak.activePaths(detectCpuClusters()).associateWith { RootManager.nodeWritableOrNull(it, true) }
+            return@withContext if (null in writable.values || !RootManager.hasRoot()) null else writable.filterValues { it == true }.keys.toList()
         }
         if (tweak == CpuTweak.THERMAL) return@withContext listOfNotNull(
             tweak.nodes.firstOrNull { RootManager.readNode(it, true) != null }
         )
         resolved[tweak]?.let { return@withContext listOf(it).filter(String::isNotEmpty) }
-        val node = tweak.nodes.firstOrNull { RootManager.nodeWritable(it) }
-        // Без root перевірка нічого не доводить — не запам'ятовуємо твік як відсутній.
-        if (node != null || RootManager.hasRoot()) resolved[tweak] = node.orEmpty()
-        listOfNotNull(node)
+        for (node in tweak.nodes) {
+            if (RootManager.nodeWritableOrNull(node) ?: return@withContext null) {
+                resolved[tweak] = node
+                return@withContext listOf(node)
+            }
+        }
+        resolved[tweak] = ""
+        emptyList()
     }
 
     suspend fun supportedTweaks(): Set<CpuTweak> = withContext(Dispatchers.IO) {
         supportCache?.let { return@withContext it }
         val found = coroutineScope {
-            CpuTweak.entries.map { tweak -> async { tweak.takeIf { nodesOf(it).isNotEmpty() } } }.awaitAll()
-        }.filterNotNull().toSet()
-        if (RootManager.hasRoot()) supportCache = found
-        found
+            CpuTweak.entries.map { tweak -> async { tweak to findNodes(tweak) } }.awaitAll()
+        }.toMap()
+        found.filterValues { !it.isNullOrEmpty() }.keys.also { if (null !in found.values) supportCache = it }
     }
 
     /**
@@ -329,6 +345,8 @@ object KernelControlEngine {
         if (tweak in setOf(CpuTweak.DOWN_RATE_LIMIT, CpuTweak.UP_RATE_LIMIT, CpuTweak.SHARED_RATE_LIMIT) && value.toIntOrNull() !in 0..1000000)
             return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "EINVAL")
         val nodes = nodesOf(tweak)
+        // Тюнінг зникає разом зі своїм governor-ом, а той міг змінитися лише на час.
+        if (nodes.isEmpty()) return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "node_missing")
         if (tweak == CpuTweak.INTERACTIVE_HISPEED) {
             val policies = detectCpuClusters().filter { cluster ->
                 cluster.govPath?.let { RootManager.readNode(it, true) } == "interactive"
@@ -337,6 +355,7 @@ object KernelControlEngine {
                 cluster.availableFreqsPath?.let { RootManager.readNode(it, true) }?.let(CpuTopology::parseFrequencyTable)
                     ?: readClusterAvailableFreqsKHz(cluster)
             }
+            if (tables.isEmpty() || tables.any { it.isEmpty() }) return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "node_unreadable")
             val active = tweak.activePaths(policies)
             if (value.toLongOrNull() !in KernelValidation.commonFrequencies(tables) ||
                 nodes.any { it !in active }) {
@@ -350,8 +369,7 @@ object KernelControlEngine {
                 writeRaw(node, target, tweak.name) { tweak.isThreshold && NodeValues.leadingColumnsMatch(target, it, columns) }
             }
         )
-        val result = results.firstOrNull { !it.ok } ?: results.firstOrNull()
-            ?: WriteResult(false, tweak.name, null, value, null, null, null, "no_working_node")
+        val result = results.firstOrNull { !it.ok } ?: results.first()
         result.also { Log.i(TAG, it.short()) }
     }
 

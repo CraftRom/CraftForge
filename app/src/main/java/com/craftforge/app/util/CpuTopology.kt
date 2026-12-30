@@ -3,6 +3,7 @@ package com.craftforge.app.util
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 
@@ -42,6 +43,12 @@ object CpuTopology {
 
     private fun parseCpuList(raw: String): List<Int> = NodeValues.parseCpuList(raw)
 
+    internal fun resetForTests() {
+        clusterCache = null
+        governorListCache.clear()
+        freqListCache.clear()
+    }
+
     fun invalidate(cluster: CpuCluster) {
         listOfNotNull(cluster.govPath, cluster.minFreqPath, cluster.maxFreqPath)
             .plus(cluster.cores.mapNotNull { it.onlinePath })
@@ -50,10 +57,13 @@ object CpuTopology {
         cluster.availableFreqsPath?.let { freqListCache.remove(it) }
     }
 
-    private fun listPolicyIds(): List<Int> {
+    /** @return null, якщо перелік прочитати не вдалося. */
+    private fun listPolicyIds(): List<Int>? {
         val command = "for d in /sys/devices/system/cpu/cpufreq/policy*; do [ -d \"${'$'}d\" ] && basename \"${'$'}d\"; done"
-        val raw = RootManager.execRoot(command).out
-        return raw.lineSequence()
+        // Каталог зазвичай відкритий усім; root потрібен лише там, де прошивка його сховала.
+        val open = File("/sys/devices/system/cpu/cpufreq").list().orEmpty().filter { it.startsWith("policy") }
+        val names = open.ifEmpty { RootManager.execRoot(command).let { if (it.ok) it.out.lines() else return null } }
+        return names.asSequence()
             .map { it.trim() }
             .filter { it.startsWith("policy") }
             .mapNotNull { it.removePrefix("policy").toIntOrNull() }
@@ -204,7 +214,8 @@ object CpuTopology {
     suspend fun detectCpuClusters(): List<CpuCluster> = withContext(Dispatchers.IO) {
         clusterCache?.let { return@withContext it }
 
-        val policyIds = listPolicyIds()
+        val listed = listPolicyIds()
+        val policyIds = listed.orEmpty()
         val coresByPolicy = policyIds.associateWith { clusterCoreIdsForPolicy("/sys/devices/system/cpu/cpufreq/policy$it") }
         val known = coresByPolicy.values.flatten().toSet()
         val cpuIds = CpuInventory.present(::read).ifEmpty {
@@ -221,8 +232,9 @@ object CpuTopology {
             .distinctBy { cluster -> cluster.cores.map { it.id } }
             .sortedWith(compareBy<CpuCluster> { it.cores.first().id }.thenBy { it.id })
 
-        // Із вимкненими ядрами картина неповна: коли їх увімкнуть, визначаємо знову.
-        if (clusters.isNotEmpty() && offline.isEmpty()) clusterCache = clusters
+        // Із вимкненими ядрами картина неповна: коли їх увімкнуть, визначаємо знову. Без переліку policy кластери мають
+        // інші номери, а за номерами збережено вибір користувача.
+        if (clusters.isNotEmpty() && offline.isEmpty() && listed != null) clusterCache = clusters
         Log.i(TAG, "clusters: " + clusters.joinToString { "${it.id}=${it.cores.map(CpuCore::id)}" })
         clusters
     }

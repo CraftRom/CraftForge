@@ -354,8 +354,13 @@ class ZramManager internal constructor(
             "backing_dev_unreadable", "streams_unreadable", "mem_limit_unreadable"
         )
 
-        /** Вибраний алгоритм забувати не варто. */
-        internal fun isTemporary(reason: String) = reason in TEMPORARY
+        /**
+         * Вибраний алгоритм забувати не варто. `swapoff_timeout` сюди навмисно не входить: інакше кожне завантаження
+         * знову на дві хвилини блокувало б решту твіків.
+         */
+        internal fun isTemporary(reason: String) = reason in TEMPORARY || RootManager.isTemporary(reason) ||
+            // Так swapoff каже, що вивантажувати підкачку нікуди.
+            "cannot allocate memory" in reason.lowercase()
 
         /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
         internal fun guardScript(
