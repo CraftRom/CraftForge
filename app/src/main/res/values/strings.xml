@@ -133,7 +133,7 @@
     <string name="zram_toast_slow">The kernel did not free ZRAM in time. Choose the value again and tap “After a restart”.</string>
     <string name="zram_scheduled">%1$s will be applied after a restart.</string>
     <string name="zram_time_title">When to switch to %1$s?</string>
-    <string name="zram_time_text">After a restart ZRAM is almost empty, so the change is quick and reliable. Changing it now can take several minutes and may fail if ZRAM is full.</string>
+    <string name="zram_time_text">After a restart ZRAM is almost empty, so the change is quick and reliable. Now it usually takes up to a minute. If memory is short, background apps will be closed.</string>
     <string name="zram_time_boot">“Apply on Boot” will be turned on: all saved tweaks will be applied at startup.</string>
     <string name="zram_time_restart">After a restart</string>
     <string name="zram_time_now">Now</string>

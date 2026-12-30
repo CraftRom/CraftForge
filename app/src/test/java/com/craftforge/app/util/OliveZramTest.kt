@@ -19,7 +19,7 @@ class OliveZramTest {
     val tmp = TemporaryFolder()
 
     private val sys = "/sys/block/zram0"
-    private inner class Olive(var used: Long = 602216, val available: Long = 845296) : ZramBackend {
+    private open inner class Olive(var used: Long = 602216, var available: Long = 845296) : ZramBackend {
         var algorithm = "lz4"; var size = 1610612736L; var on = true; var priority = 32758
         val log = mutableListOf<String>()
         override fun exists(path: String) = path in setOf("/dev/block/zram0", "$sys/mem_limit", "$sys/max_comp_streams")
@@ -47,7 +47,7 @@ class OliveZramTest {
     }
 
     private fun change(kernel: Olive, reasons: MutableList<String> = mutableListOf()) =
-        runBlocking { ZramManager(kernel, onRefused = { reasons += it }).applyCompressionAlgorithm("zstd") }
+        runBlocking { ZramManager(kernel, swapOffPollMs = 1, onLog = { reasons += it }).applyCompressionAlgorithm("zstd") }
 
     @Test
     fun `algorithm changes and keeps the size and the priority`() {
@@ -140,5 +140,43 @@ class OliveZramTest {
             ZramManager.default = manager
             RootManager.resetForTests(emptyList())
         }
+    }
+
+    /** Кешовані застосунки закриваємо лише тоді, коли без цього довелося б відмовити. */
+    @Test
+    fun `cached apps are closed only when memory is short`() {
+        var closed = 0
+        fun kernel(available: Long) = object : Olive(available = available) {
+            override fun closeCached() { closed++; used = 300_000; this.available += 250_000 }
+        }
+        assertTrue(change(kernel(845_296)).ok)
+        assertEquals(0, closed)
+        assertTrue(change(kernel(400_000)).ok)
+        assertEquals(1, closed)
+        assertEquals(ZramManager.REASON_LOW_MEMORY, change(kernel(20_000)).err)
+    }
+
+    @Test
+    fun `pages are read back before swapoff and the time is logged`() {
+        val log = mutableListOf<String>()
+        val kernel = object : Olive() {
+            override fun readBack(timeoutSec: Long) { this.log += "read back"; used = 12_000 }
+        }
+        assertTrue(change(kernel, log).ok)
+        assertEquals(listOf("read back", "swapoff '/dev/block/zram0'"), kernel.log.take(2))
+        assertTrue("$log", log.single().startsWith("zstd, 1610612736 bytes: swap 602216 -> 12000 kB in "))
+        // Майже порожній ZRAM швидше звільнить сам swapoff.
+        assertTrue(change(object : Olive(used = 5_000) { override fun readBack(timeoutSec: Long) = throw AssertionError() }).ok)
+    }
+
+    @Test
+    fun `progress follows the data that is left`() {
+        val shown = mutableListOf<Int>()
+        val kernel = object : Olive() {
+            override fun readBack(timeoutSec: Long) { used = 301_108; Thread.sleep(1_200) }
+        }
+        runBlocking { ZramManager(kernel).apply(ZramChoice("zstd")) { _, percent -> shown += percent } }
+        assertTrue("$shown", 46 in shown)
+        assertEquals(shown.sorted(), shown)
     }
 }
