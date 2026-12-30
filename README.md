@@ -91,7 +91,7 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 | --- | --- |
 | CPU and task groups | Governors, frequency limits, scheduler timing, cpusets and utilization clamps. Manual core changes protect CPU 0 and leave at least two cores online. Thermal flags are read-only. |
 | GPU | Driver-specific limits for Adreno KGSL, Tensor, Exynos and devfreq devices. MediaTek GED supports the upper limit only. |
-| Memory | Swappiness, page clustering, cache pressure, reclaim reserves, MGLRU and dirty ratios. ZRAM shows compression and memory use. Rebuilds require one active ZRAM device and restorable settings. |
+| Memory | Swappiness, page clustering, cache pressure, reclaim reserves, MGLRU and dirty ratios. ZRAM shows compression and memory use. On kernels with multiple compressors, data already in ZRAM can be recompressed with a stronger algorithm on request. Rebuilds require one active ZRAM device and restorable settings. |
 | Storage | Scheduler, read-ahead, queue depth and supported queue flags after verifying the backing disk for user data. |
 | Network | Available TCP congestion algorithms, Fast Open, ECN, socket buffer ceilings and IPv6 settings. |
 | Charging | Hardware charge thresholds where available. For supported charging switches, a separate watchdog can resume charging if the app closes. |

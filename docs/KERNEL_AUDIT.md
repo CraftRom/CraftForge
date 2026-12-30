@@ -93,6 +93,7 @@ Compared by reading the source, not by running the kernels: mainline 4.4, 4.9, 4
 | Interface | Difference between versions | Handling |
 |---|---|---|
 | zram recomp_algorithm | Since 6.2. Cleared by reset. | Restored before disksize, also by the recovery script. |
+| zram recompress | Since 6.2 with CONFIG_ZRAM_MULTI_COMP, write-only. Accepts only an algorithm registered before disksize. The write returns after the whole device is scanned. | Offered only when the node exists and the secondary algorithm differs from the primary. |
 | zram algorithm_params | Since 6.12, write-only, always present. Cleared by reset. | Does not block a rebuild. |
 | zram max_comp_streams | Absent in 6.18. | Skipped when missing. |
 | sched_energy_aware | Since 6.7 reads as empty and refuses writes while a cluster does not use schedutil, unless a vendor hook allows it. | Shown as unavailable, the saved choice is kept. |

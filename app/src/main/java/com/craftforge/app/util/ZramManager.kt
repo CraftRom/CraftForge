@@ -120,12 +120,19 @@ private object RootZramBackend : ZramBackend {
     private const val GUARD_TOKEN = "/dev/.craftforge-zram"
 }
 
-/** Що змінити в ZRAM; null — лишити, як є. */
-data class ZramChoice(val algorithm: String? = null, val sizeBytes: Long? = null) {
-    val isEmpty get() = algorithm == null && sizeBytes == null
+/**
+ * Що змінити в ZRAM; null — лишити, як є.
+ *
+ * @param secondary алгоритм повторного стиснення. Сам нічого не стискає: ядро лише дозволяє [ZramManager.recompress].
+ */
+data class ZramChoice(val algorithm: String? = null, val sizeBytes: Long? = null, val secondary: String? = null) {
+    val isEmpty get() = algorithm == null && sizeBytes == null && secondary == null
 
-    override fun toString() = listOfNotNull(algorithm, sizeBytes?.let { "$it bytes" }).joinToString()
+    override fun toString() = listOfNotNull(algorithm, sizeBytes?.let { "$it bytes" }, secondary?.let { "recompression $it" }).joinToString()
 }
+
+/** @param savedKb на скільки поменшала пам'ять, яку займає ZRAM. */
+data class ZramRecompression(val savedKb: Long, val error: String? = null)
 
 class ZramManager internal constructor(
     private val backend: ZramBackend,
@@ -140,25 +147,55 @@ class ZramManager internal constructor(
     suspend fun applyCompressionAlgorithm(
         algorithm: String,
         onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
-    ): RootManager.CmdResult = rebuild(algorithm, null, null, onProgress)
+    ): RootManager.CmdResult = rebuild(algorithm, onProgress = onProgress)
 
     suspend fun apply(choice: ZramChoice, onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }): RootManager.CmdResult =
-        rebuild(choice.algorithm, choice.sizeBytes, null, onProgress)
+        rebuild(choice.algorithm, choice.sizeBytes, null, choice.secondary, onProgress)
+
+    /**
+     * Перестискає вже витіснені сторінки сильнішим алгоритмом. Swap при цьому працює далі, а сторінка, яка
+     * меншою не стала, лишається як була. Команда чекає, доки ядро обійде весь пристрій.
+     */
+    suspend fun recompress(): ZramRecompression = withContext(Dispatchers.IO + NonCancellable) {
+        operationLock.withLock {
+            try {
+                recompressLocked()
+            } catch (e: Exception) {
+                ZramRecompression(0, e.message ?: "zram_exception")
+            }
+        }.also { result ->
+            runCatching { onLog(result.error?.let { "recompression refused: $it" } ?: "recompression saved ${result.savedKb} kB") }
+        }
+    }
+
+    private fun recompressLocked(): ZramRecompression {
+        val swap = active(backend.read(SWAPS_PATH)) ?: return ZramRecompression(0, "no_unique_active_zram")
+        val sys = "/sys/block/${swap.name}"
+        if (backend.setupRunning()) return ZramRecompression(0, "mmd_setup_running")
+        val algorithm = recompressionAlgorithm(backend.read("$sys/comp_algorithm"), backend.readRecompression(sys))
+            ?: return ZramRecompression(0, REASON_NO_RECOMPRESSION)
+        val before = poolKb(sys)
+        val written = backend.exec("sh -c ${RootManager.shellQuote("echo algo=$algorithm > $sys/recompress")}", RECOMPRESS_TIMEOUT_SEC)
+        if (!written.ok) return ZramRecompression(0, written.err.ifBlank { "recompress_failed" })
+        // Звільнене місце розкидане по блоках: доки їх не ущільнено, системі воно не повертається.
+        if (backend.exists("$sys/compact")) backend.exec("sh -c ${RootManager.shellQuote("echo 1 > $sys/compact")}", SHORT_TIMEOUT_SEC)
+        return ZramRecompression((before - poolKb(sys)).coerceAtLeast(0))
+    }
 
     /** @param algorithm null — лишити теперішній. */
     internal suspend fun rebuild(
-        algorithm: String?, requestedBytes: Long? = null, expectedPath: String? = null,
+        algorithm: String?, requestedBytes: Long? = null, expectedPath: String? = null, recompression: String? = null,
         onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = withContext(Dispatchers.IO + NonCancellable) {
         try {
-            rebuildLocked(algorithm, requestedBytes, expectedPath, onProgress)
+            rebuildLocked(algorithm, requestedBytes, expectedPath, recompression, onProgress)
         } catch (e: Exception) {
             failure(e.message ?: "zram_exception")
-        }.also { if (!it.ok) runCatching { onLog(describe(ZramChoice(algorithm, requestedBytes), it.err)) } }
+        }.also { if (!it.ok) runCatching { onLog(describe(ZramChoice(algorithm, requestedBytes, recompression), it.err)) } }
     }
 
     private suspend fun rebuildLocked(
-        algorithm: String?, requestedBytes: Long?, expectedPath: String?,
+        algorithm: String?, requestedBytes: Long?, expectedPath: String?, recompression: String?,
         onProgress: suspend (ZramApplyStage, Int) -> Unit
     ): RootManager.CmdResult =
         operationLock.withLock {
@@ -176,7 +213,13 @@ class ZramManager internal constructor(
                 ?: return@withLock failure("disksize_unavailable")
             val bytes = if (requestedBytes == null) size else alignSize(requestedBytes, backend.pageSize())
                 ?: return@withLock failure("invalid_disksize")
-            if (target == before && size == bytes) {
+            // Від 6.2 reset стирає й алгоритми повторного стиснення, тож їх теж треба повернути.
+            val secondary = parseRecompression(backend.readRecompression(sys))
+            val isSecondarySet = recompression == null || secondary?.let(::lastOf) == recompression
+            if (!isSecondarySet && secondary != null &&
+                (recompression !in NodeValues.options(raw) || !backend.exists("$sys/recomp_algorithm"))
+            ) return@withLock failure(REASON_RECOMPRESSION_UNSUPPORTED)
+            if (target == before && size == bytes && isSecondarySet) {
                 return@withLock RootManager.CmdResult(0, before, "noop_same_value", used = "$sys/comp_algorithm")
             }
             if (bytes != size) {
@@ -188,8 +231,10 @@ class ZramManager internal constructor(
                 try { onProgress(stage, percent) } catch (_: Exception) { /* UI не перериває відновлення. */ }
             }
             progress(ZramApplyStage.PREPARING, 10)
-            // Від 6.2 reset стирає й алгоритми повторного стиснення, тож їх теж треба повернути.
-            val secondary = parseRecompression(backend.readRecompression(sys)) ?: return@withLock failure("zram_config_protected")
+            if (secondary == null) return@withLock failure("zram_config_protected")
+            // Замінюємо той, яким стискатиме [recompress]; решту, яку задав виробник, лишаємо.
+            val order = secondary.keys.maxOrNull() ?: FIRST_SECONDARY
+            val wantedSecondary = if (isSecondarySet || recompression == null) secondary else secondary + (order to recompression)
             val backing = backend.read("$sys/backing_dev")?.trim()
             if (backing.isNullOrBlank() && backend.exists("$sys/backing_dev")) return@withLock failure("backing_dev_unreadable")
             val device = backing?.takeUnless { it.isBlank() || it == "none" }
@@ -251,7 +296,7 @@ class ZramManager internal constructor(
                         }) return degraded
                 }
                 if (!restore("comp_algorithm", algo) { parseCurrentAlgorithm(backend.read("$sys/comp_algorithm").orEmpty()) == algo }) return degraded
-                for ((priority, name) in secondary) {
+                for ((priority, name) in if (rollback) secondary else wantedSecondary) {
                     if (!restore("recomp_algorithm", recompression(priority, name)) {
                             parseRecompression(backend.readRecompression(sys))?.get(priority) == name
                         }) return degraded
@@ -340,6 +385,7 @@ class ZramManager internal constructor(
                 resetAllowed = true
                 if (target != before) onChanged("$sys/comp_algorithm", before)
                 if (bytes != size) onChanged("$sys/disksize", "$size")
+                if (wantedSecondary != secondary) secondary[order]?.let { onChanged("$sys/recomp_algorithm", it) }
                 val error = configure(target, bytes, false)
                 if (error != null) return@withLock recover(error)
                 progress(ZramApplyStage.VERIFYING, 98)
@@ -413,6 +459,10 @@ class ZramManager internal constructor(
         /** Зараз у ZRAM більше даних, ніж умістить новий розмір. */
         internal const val REASON_SIZE_IN_USE = "disksize_below_used"
 
+        /** Ядро не вміє стискати повторно або вміє, але не цим алгоритмом. */
+        internal const val REASON_RECOMPRESSION_UNSUPPORTED = "recompression_not_supported"
+        internal const val REASON_NO_RECOMPRESSION = "recompression_not_configured"
+
         internal const val COMP_PATH = "/sys/block/zram0/comp_algorithm"
         internal const val RESET_PATH = "/sys/block/zram0/reset"
         internal const val DISKSIZE_PATH = "/sys/block/zram0/disksize"
@@ -423,6 +473,9 @@ class ZramManager internal constructor(
         private const val RESERVE_KB = 65_536L
         private const val SWAPOFF_TIMEOUT_SEC = 120L
         private const val SHORT_TIMEOUT_SEC = 20L
+        /** Запис повертається лише після обходу всіх сторінок; на кількох гігабайтах це хвилини. */
+        private const val RECOMPRESS_TIMEOUT_SEC = 600L
+        private const val FIRST_SECONDARY = 1
         private const val SWAPOFF_POLLS = 30
         private const val SWAPOFF_FROM = 12
         private const val SWAPOFF_TO = 80
@@ -478,6 +531,17 @@ class ZramManager internal constructor(
             }
             return compressors
         }
+
+        /** Чим можна стиснути повторно; null, якщо другого алгоритму не задано або він той самий, що й основний. */
+        internal fun recompressionAlgorithm(primary: String?, secondary: String?): String? =
+            parseRecompression(secondary)?.let(::lastOf)?.takeIf { it != primary?.let(::parseCurrentAlgorithm) }
+
+        /** Останній за пріоритетом: його виробник вважає найсильнішим. */
+        private fun lastOf(secondary: Map<Int, String>): String? = secondary.maxByOrNull { it.key }?.value
+
+        /** Заданий алгоритм повторного стиснення; порожній, якщо його не задано, і null, якщо ядро цього не вміє. */
+        internal fun readSecondary(sys: String): String? =
+            if (RootManager.nodeExists("$sys/recompress")) parseRecompression(RootZramBackend.readRecompression(sys))?.let { lastOf(it).orEmpty() } else null
 
         private fun recompression(priority: Int, algorithm: String) = "algo=$algorithm priority=$priority"
 
@@ -577,7 +641,7 @@ class ZramManager internal constructor(
             "cannot allocate memory" in reason.lowercase()
 
         /** Відмовлено ще до того, як щось змінено: модуль стиснення міг просто не встигнути завантажитися. */
-        internal fun isUntouched(reason: String) = reason in setOf("algorithm_not_supported", "invalid_disksize", "zram_config_protected")
+        internal fun isUntouched(reason: String) = reason in setOf("algorithm_not_supported", "invalid_disksize", "zram_config_protected", REASON_RECOMPRESSION_UNSUPPORTED)
 
         /** Чекає, доки застосунок закінчить (зникне [token]). Якщо він помер чи завис, вмикає swap сам. */
         internal fun guardScript(

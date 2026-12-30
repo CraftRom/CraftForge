@@ -49,6 +49,15 @@
     <string name="io_zram_size_title">Розмір ZRAM</string>
     <string name="io_zram_size_subtitle">Скільки даних умістить стиснена пам\'ять. Більший тримає відкритими більше застосунків, але стиснені дані теж займають RAM. Зазвичай 50–100% RAM.</string>
     <string name="io_zram_size_format">%1$s ГБ</string>
+    <string name="io_zram_recomp_title">Алгоритм повторного стиснення ZRAM</string>
+    <string name="io_zram_recomp_subtitle">Другий, сильніший алгоритм для даних, які вже в ZRAM. Швидкий, як-от lz4, вище й zstd тут економлять пам\'ять, не сповільнюючи застосунків. Сам він нічого не робить: стиснення запускається нижче.</string>
+    <string name="io_zram_recomp_none">Не задано</string>
+    <string name="zram_recompress_title">Стиснути ZRAM повторно</string>
+    <string name="zram_recompress_text">Ще раз стиснути те, що вже в ZRAM, алгоритмом %1$s і звільнити трохи RAM. Може тривати кілька хвилин і нагріти телефон.</string>
+    <string name="zram_recompress_running">Повторне стиснення ZRAM…</string>
+    <string name="zram_recompress_done">ZRAM тепер займає на %1$s менше RAM.</string>
+    <string name="zram_recompress_nothing">Зараз стискати далі нічого.</string>
+    <string name="zram_recompress_failed">Не вдалося стиснути ZRAM повторно.</string>
     <string name="io_zram_swappiness_title">Swappiness</string>
     <string name="io_zram_swappiness_subtitle">Наскільки активно сторінки пам\'яті витісняються в ZRAM.</string>
     <string name="io_page_cluster_title">Page Cluster</string>
