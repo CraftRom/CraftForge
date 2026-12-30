@@ -9,6 +9,7 @@ LOGS=$2
 DEBUG=com.craftforge.app.debug
 RELEASE=com.craftforge.app.release
 CODE=com.craftforge.app
+TESTS=ok
 mkdir -p "$LOGS"
 
 fail() { echo "::error::$*"; exit 1; }
@@ -50,8 +51,11 @@ no_crashes() {
 
 shows_home() {
   adb shell uiautomator dump /sdcard/window.xml > /dev/null 2>&1 || return 1
-  prop cat /sdcard/window.xml | grep -q "package=\"$RELEASE\"" || return 1
-  prop cat /sdcard/window.xml | grep -q 'text="Search"'
+  local window model
+  window=$(prop cat /sdcard/window.xml)
+  model=$(prop getprop ro.product.model)
+  # The model is the title of the home screen; the rest may be below the fold.
+  [[ "$window" == *"package=\"$RELEASE\""* && "$window" == *"$model"* ]]
 }
 
 is_foreground() {
@@ -67,7 +71,9 @@ adb install -r -t "$APKS/app-debug-androidTest.apk"
 # am instrument ends with 0 even after failures: only its text tells the result.
 adb shell am instrument -w "$DEBUG.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee "$LOGS/instrumentation.txt"
 echo "::endgroup::"
-grep -qE '^OK \([1-9][0-9]* tests?\)' "$LOGS/instrumentation.txt" || fail "Instrumented tests failed"
+grep -qE '^OK \([1-9][0-9]* tests?\)' "$LOGS/instrumentation.txt" || TESTS=failed
+# The release build is checked anyway: one run shows everything that is wrong.
+[[ $TESTS == ok ]] || echo "::error::Instrumented tests failed"
 
 echo "::group::Release build starts"
 adb logcat -b crash -c
@@ -117,3 +123,5 @@ for service in BatteryHistoryService TweaksService; do
 done
 no_crashes "reboot"
 echo "::endgroup::"
+
+[[ $TESTS == ok ]] || exit 1

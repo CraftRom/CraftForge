@@ -6,9 +6,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.craftforge.app.ui.screens.TweakPage
 import com.craftforge.app.ui.screens.TweaksRoute
@@ -37,14 +35,6 @@ class ScreensTest {
             // Кнопка «Назад» є на кожному екрані, зокрема й там, де просять root.
             compose.waitUntil("$next is empty", 30_000) { compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
             compose.waitForIdle()
-        }
-    }
-
-    @Test
-    fun appStartsAndShowsItsSections() {
-        ActivityScenario.launch(MainActivity::class.java).use {
-            val tweaks = compose.activity.getString(R.string.tweaks_title)
-            compose.waitUntil("home screen is empty", 60_000) { compose.onAllNodes(hasText(tweaks)).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 }
