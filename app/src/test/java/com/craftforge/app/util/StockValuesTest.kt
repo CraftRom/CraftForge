@@ -47,6 +47,14 @@ class StockValuesTest {
         assertEquals(down.reversed(), orderedRestore(down))
     }
 
+    @Test
+    fun `limits of adreno without devfreq are restored without crossing`() {
+        val min = node("min_clock_mhz", "390").path
+        val max = node("max_clock_mhz", "902").path
+        val up = listOf(min to "1000", max to "1200")
+        assertEquals(up.reversed(), orderedRestore(up))
+    }
+
     private fun node(name: String, value: String) = File(tmp.root, name).apply { writeText(value) }
     private fun StockValues.restoreNow() = runBlocking { restore() }
 
@@ -102,6 +110,16 @@ class StockValuesTest {
         stock.remember(max.path, "2400")
         assertEquals(StockValues.Restored(1, 0), stock.restoreNow())
         assertEquals("1800", max.readText())
+    }
+
+    @Test
+    fun `adreno limit held lower by the thermal protection is still restored`() {
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root, "printf() { [ \"\$2\" = 1200 ] && builtin printf 902 || builtin printf \"\$@\"; }; export -f printf")))
+        val stock = open()
+        val max = node("max_clock_mhz", "390")
+        stock.remember(max.path, "1200")
+        assertEquals(StockValues.Restored(1, 0), stock.restoreNow())
+        assertEquals("902", max.readText())
     }
 
     @Test

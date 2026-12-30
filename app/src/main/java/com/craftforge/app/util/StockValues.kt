@@ -100,7 +100,7 @@ internal fun orderedRestore(nodes: List<Pair<String, String>>): List<Pair<String
 }
 
 private const val PASSES = 2
-private val FREQUENCY_LIMIT = Regex(".*(min|max)_(freq|clock)")
+private val FREQUENCY_LIMIT = Regex(".*(min|max)_(freq|clock)(_mhz)?")
 
 /**
  * Записує значення й повертає ті, які ядро не прийняло. Другий прохід потрібен парам, які воно перевіряє
