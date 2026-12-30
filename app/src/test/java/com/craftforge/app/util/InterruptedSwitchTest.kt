@@ -153,6 +153,48 @@ class InterruptedSwitchTest {
         assertTrue(steps > 1)
     }
 
+    /** Плитка мусить обійти всі профілі, навіть якщо ядро прийняло лише частину твіків або жодного. */
+    @Test
+    fun `a partly refused profile is still recognised`() = runBlocking {
+        ZramManager.default = ZramManager(
+            ReadOnlyZram(
+                mapOf(
+                    ZramManager.SWAPS_PATH to "Filename Type Size Used Priority\n/dev/block/zram0 partition 4194300 1000 -2\n",
+                    ZramManager.COMP_PATH to "[lz4] lzo", ZramManager.DISKSIZE_PATH to "4294967296"
+                )
+            )
+        )
+        tweaks.edit(commit = true) { clear() }
+        rules.edit(commit = true) { clear() }
+        val refused = mapOf("saved_zram_comp" to "zstd")
+        val all = listOf(
+            TweakProfile("stock", emptyMap()), TweakProfile("whole", refused), TweakProfile("copy", refused),
+            TweakProfile("part", refused + ("saved_test_a" to "1")), TweakProfile("last", manual)
+        )
+        val auto = AutoProfiles(rules) { 1 }
+        val seen = List(4) {
+            val next = TweakProfiles.next(all, auto.base(tweaks))!!
+            TweakApplier.switchTo(tweaks, next.tweaks, auto)
+            assertTrue("saved_zram_comp" !in TweakPrefs.saved(tweaks))
+            next.name
+        }
+        assertEquals(listOf("whole", "part", "last", "stock"), seen)
+
+        // Автоматичний профіль на час своєї дії вибору не змінює.
+        val part = all[3].tweaks
+        TweakApplier.switchTo(tweaks, part, auto)
+        TweakApplier.switchAuto(tweaks, auto, atNight, night)
+        assertEquals(part, auto.base(tweaks))
+        TweakApplier.switchAuto(tweaks, auto, null, emptyMap())
+        TweakApplier.applySaved(tweaks)
+        assertEquals(part, auto.base(tweaks))
+
+        // А власна зміна робить набір незбереженим: плитка його не зачепить.
+        tweaks.edit(commit = true) { putString("saved_test_b", "own") }
+        assertEquals(mapOf("saved_test_a" to "1", "saved_test_b" to "own"), auto.base(tweaks))
+        assertEquals(null, TweakProfiles.next(all, auto.base(tweaks)))
+    }
+
     @Test
     fun `the original value is on disk before the node changes`() {
         RootManager.beforeWrite = StockValues(MortalPrefs(stock, Life()), { "boot" })::remember

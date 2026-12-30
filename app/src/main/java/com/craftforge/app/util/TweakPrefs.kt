@@ -3,6 +3,7 @@ package com.craftforge.app.util
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import org.json.JSONObject
 
 /**
  * Сховище збережених твіків. Файл виключено з резервних копій (res/xml/data_extraction_rules.xml):
@@ -10,6 +11,7 @@ import androidx.core.content.edit
  */
 object TweakPrefs {
     private const val FILE_NAME = "TweaksPrefs"
+    private const val KEY_REFUSED = "refused_tweaks"
     private val TWEAK_KEY = Regex("saved_.+|cluster_\\d+_.+|core_\\d+_online")
 
     fun open(context: Context): SharedPreferences =
@@ -22,6 +24,7 @@ object TweakPrefs {
         val old = tweakKeys(prefs)
         prefs.edit(commit = true) {
             old.forEach(::remove)
+            remove(KEY_REFUSED)
             tweaks.forEach { (key, value) -> putString(key, value) }
             extra()
         }
@@ -35,6 +38,27 @@ object TweakPrefs {
     /** Збережені твіки разом зі значеннями, без інших налаштувань застосунку. */
     fun saved(prefs: SharedPreferences): Map<String, String> =
         tweakKeys(prefs).filter(::isTweakKey).associateWith { prefs.all[it].toString() }
+
+    /**
+     * Прибирає твіки, яких ядро не прийняло, але пам'ятає їх: без цього застосований профіль уже не збігався б зі
+     * збереженим набором і здавався б власними змінами користувача.
+     */
+    fun refuse(prefs: SharedPreferences, keys: Set<String>) {
+        val whole = chosen(prefs)
+        val left = saved(prefs) - keys
+        prefs.edit {
+            keys.forEach(::remove)
+            if (whole != left) putString(KEY_REFUSED, JSONObject().put("left", JSONObject(left)).put("refused", JSONObject(whole - left.keys)).toString())
+        }
+    }
+
+    /** Набір, який вибрав користувач, разом із твіками, яких ядро не прийняло. Після будь-якої його зміни діє лише збережене. */
+    fun chosen(prefs: SharedPreferences): Map<String, String> {
+        val saved = saved(prefs)
+        val json = prefs.getString(KEY_REFUSED, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return saved
+        fun texts(name: String) = json.optJSONObject(name)?.let { node -> node.keys().asSequence().associateWith(node::getString) }.orEmpty()
+        return if (texts("left") == saved) saved + texts("refused") else saved
+    }
 
     /**
      * Зберігає межу частоти. Якщо вона перетнула іншу збережену межу, ядро вже підтягнуло ту сусідню,

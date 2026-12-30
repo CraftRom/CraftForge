@@ -46,13 +46,9 @@ class ProfileTileService : TileService() {
                     if (!RootManager.hasRoot()) return@withContext app.getString(R.string.profile_no_root)
                     val profiles = TweakProfiles.open(app)
                     if (profiles.economy() == null) profiles.createEconomy()
-                    val all = choices()
                     val auto = AutoProfiles.get(app)
-                    val saved = auto.base(prefs)
-                    val active = all.indexOfFirst { it.tweaks == saved }
                     // Незбережений набір плитка не чіпає: він би просто зник.
-                    if (active < 0) return@withContext app.getString(R.string.profile_unsaved)
-                    val next = all[(active + 1) % all.size]
+                    val next = TweakProfiles.next(choices(), auto.base(prefs)) ?: return@withContext app.getString(R.string.profile_unsaved)
                     val summary = TweakApplier.switchTo(prefs, next.tweaks, auto)
                     when {
                         summary.rebootNeeded -> app.getString(R.string.tweaks_reset_done)
@@ -72,7 +68,7 @@ class ProfileTileService : TileService() {
     private fun show(status: String? = null) {
         val tile = qsTile ?: return
         val auto = AutoProfiles.get(this)
-        val saved = TweakPrefs.saved(TweakPrefs.open(this))
+        val saved = TweakPrefs.chosen(TweakPrefs.open(this))
         tile.label = getString(R.string.app_name)
         tile.subtitle = status
             ?: getString(R.string.profile_applying).takeIf { switching?.isActive == true }
