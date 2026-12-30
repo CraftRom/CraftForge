@@ -107,7 +107,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
             appendLine(refreshRate())
         }
 
-        section("Internet blocks") { appendLine(NetBlocks.get(context).blocked().joinToString().ifEmpty { "none" }) }
+        // Лише кількість: перелік застосунків — особисті дані.
+        section("Internet blocks") { appendLine("apps ${NetBlocks.get(context).blocked().size}") }
 
         section("System modes") {
             val modes = SystemModes.get(context)
@@ -159,8 +160,11 @@ class DiagnosticsReport internal constructor(private val root: String) {
     private fun blockDevices(): String = shellOrOwn(
         "grep ' /data ' $root/proc/mounts; " +
             "u=\$(readlink -f $root/dev/block/by-name/userdata); echo \"userdata -> \${u:-not readable}\"; " +
-            "for d in $root/sys/block/*; do [ -d \"\$d\" ] || { echo \"$root/sys/block: nothing to list\"; break; }; n=\${d##*/}; case \$n in loop*|ram*) continue;; esac; " +
-            "echo \"\$n sectors=\$(cat \$d/size) removable=\$(cat \$d/removable) slaves=\$(ls \$d/slaves | tr '\\n' ' ')\"; done"
+            "closed=; for d in $root/sys/block/*; do n=\${d##*/}; case \$n in '*') echo \"$root/sys/block: nothing to list\"; break;; loop*|ram*) continue;; esac; " +
+            // SELinux закриває диски поодинці: недоступний не повинен обривати перелік.
+            "size=\$(cat \"\$d/size\") || { closed=\"\$closed \$n\"; continue; }; " +
+            "echo \"\$n sectors=\$size removable=\$(cat \$d/removable) slaves=\$(ls \$d/slaves | tr '\\n' ' ')\"; done; " +
+            "[ -z \"\$closed\" ] || echo \"denied:\$closed\""
     )
 
     /** Ключі частоти екрана в кожній оболонці свої, і назвати їх може лише сам телефон. */

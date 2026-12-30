@@ -1,12 +1,14 @@
 package com.craftforge.app.util
 
 import android.app.Application
+import android.content.Context
 import android.content.ContextWrapper
 import android.provider.Settings
 import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import com.craftforge.app.shell.ShizukuAccess
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -18,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -114,6 +117,27 @@ class DiagnosticsReportTest {
         } finally {
             folder.setReadable(true, false)
         }
+    }
+
+    @Test
+    fun `a closed disk does not hide the ones after it`() {
+        node("sys/block/sda/size", "100\n")
+        // Посилання в нікуди тут поводиться так само, як диск, закритий SELinux.
+        Files.createSymbolicLink(File(root, "sys/block/dm-1").toPath(), File(root, "closed").toPath())
+        File(root, "sys/block/dm-2").mkdirs()
+        val report = DiagnosticsReport(root.path).build(app)
+        assertTrue(report, "sda sectors=100" in report)
+        assertTrue(report, "denied: dm-1 dm-2\n" in report)
+        assertFalse(report, "nothing to list" in report)
+    }
+
+    @Test
+    fun `apps without internet are counted but not named`() {
+        app.getSharedPreferences("NetBlocks", Context.MODE_PRIVATE).edit { putStringSet("blocked", setOf("private.app")) }
+        assertEquals(setOf("private.app"), NetBlocks.get(app).blocked())
+        val report = DiagnosticsReport(root.path).build(app)
+        assertTrue(report, "== Internet blocks ==\napps 1\n" in report)
+        assertFalse(report, "private.app" in report)
     }
 
     @Test
