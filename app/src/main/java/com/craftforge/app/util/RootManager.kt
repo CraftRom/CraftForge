@@ -42,6 +42,7 @@ object RootManager {
 
     private val existsCache = ConcurrentHashMap<String, Boolean>()
     private val writableCache = ConcurrentHashMap<String, Boolean>()
+    private val acceptsCache = ConcurrentHashMap<String, Boolean>()
     private val readCache = ConcurrentHashMap<String, CachedRead>()
 
     /** Значення вузлів змінює й сама система, тому кеш лише згладжує серію читань поспіль. */
@@ -280,6 +281,7 @@ object RootManager {
     fun clearNodeCaches() {
         existsCache.clear()
         writableCache.clear()
+        acceptsCache.clear()
         readCache.clear()
     }
 
@@ -287,6 +289,7 @@ object RootManager {
         if (path.isNullOrBlank()) return
         existsCache.remove(path)
         writableCache.remove(path)
+        acceptsCache.remove(path)
         readCache.remove(path)
     }
 
@@ -324,6 +327,18 @@ object RootManager {
             if (ok) cachePut(existsCache, path, true)
             cachePut(writableCache, path, ok)
         }
+        return ok
+    }
+
+    /**
+     * Чи приймає вузол запис насправді: деякі ядра відхиляють його попри дозволи файлу. Пишемо те саме
+     * значення, що вже стоїть, тож налаштування не змінюється.
+     */
+    fun nodeAcceptsWrites(path: String): Boolean {
+        if (acceptsCache[path] == true) return true
+        val quoted = shQuote(path)
+        val ok = execRoot("v=\$(cat $quoted) && [ -n \"\$v\" ] && printf %s \"\$v\" > $quoted").ok
+        if (ok) cachePut(acceptsCache, path, true)
         return ok
     }
 

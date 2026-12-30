@@ -83,6 +83,8 @@ class KernelValidationTest {
         assertEquals("15000", target("/proc/sys/vm/watermark_boost_factor", "15000"))
         assertEquals("256", target("/proc/sys/kernel/sched_util_clamp_min_rt_default", "256"))
         assertNull(target("/proc/sys/kernel/sched_util_clamp_min_rt_default", "2048"))
+        assertEquals("4", target("/proc/sys/kernel/sched_pelt_multiplier", "4"))
+        assertNull(target("/proc/sys/kernel/sched_pelt_multiplier", "3"))
         assertEquals("1", target("/dev/cpuctl/top-app/cpu.uclamp.latency_sensitive", "1"))
     }
 

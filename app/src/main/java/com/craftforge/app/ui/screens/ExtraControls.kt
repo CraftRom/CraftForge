@@ -21,7 +21,7 @@ internal fun ExtraControls(group: String, styles: InfoCardStyles) {
                 val path = option.paths("").singleOrNull() ?: return@mapNotNull null
                 val raw = RootManager.readNode(path, true) ?: return@mapNotNull null
                 if (option.readOnly) return@mapNotNull compressionSummary(raw)?.let { Control(option, path, it, emptyList()) }
-                if (!RootManager.nodeWritable(path, true)) return@mapNotNull null
+                if (!option.canWrite(path, true)) return@mapNotNull null
                 val choices = option.choicesFor(path)
                 val current = if (option.leaf.startsWith("cpu.uclamp.")) {
                     val scale = KernelValidation.scale(path)

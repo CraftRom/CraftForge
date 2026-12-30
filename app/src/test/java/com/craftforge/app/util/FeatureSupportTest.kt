@@ -106,6 +106,20 @@ class FeatureSupportTest {
     }
 
     @Test
+    fun `pelt speed is offered only where the kernel accepts writes`() {
+        val root = tmp.newFolder("fs")
+        val node = File(root, "proc/sys/kernel/sched_pelt_multiplier").apply { parentFile!!.mkdirs(); writeText("2") }
+        fun support() = runBlocking { FeatureSupport(root.path).check() }.flatMap { it.features }.single { it.title == R.string.probe_pelt }.support
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        assertEquals(Support.AVAILABLE, support())
+        assertEquals("2", node.readText())
+        // Ядро із забороненим записом: дозволи файлу ті самі, але сам запис не вдається.
+        val refusing = "printf() { [ \"\$2\" = 2 ] && return 1; builtin printf \"\$@\"; }; export -f printf"
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root, refusing)))
+        assertEquals(Support.READ_ONLY, support())
+    }
+
+    @Test
     fun `every tweak of the app is listed`() {
         // Пороги міграції в застосунку — один рядок.
         assertEquals(CpuTweak.entries.toSet() - CpuTweak.DOWN_MIGRATE, FeatureSupport.CPU_TITLES.keys)
