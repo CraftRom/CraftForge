@@ -183,6 +183,10 @@ class UpdaterTest {
     }
 
     @Test
+    fun `one broken entry does not hide other releases`() =
+        assertEquals(listOf("v0.3.0"), Release.parse("[null, ${entry("v0.3.0", 7)}, {\"assets\": [null]}]", base).map { it.tag })
+
+    @Test
     fun `notes lose markdown marks`() = assertEquals(
         listOf(NoteLine.Heading("🚀 New"), NoteLine.Item("[Breaking] Add x"), NoteLine.Plain("Note: temporary")),
         parseNotes("## [0.3.0] - 2026\n\n### 🚀 New\n\n- **[Breaking]** Add `x`\n\n> **Note:** temporary\n")
