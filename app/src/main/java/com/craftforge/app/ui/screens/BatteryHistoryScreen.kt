@@ -49,6 +49,7 @@ import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.service.StartFailure
 import com.craftforge.app.ui.components.BatteryChart
 import com.craftforge.app.ui.components.FadeSwitch
+import com.craftforge.app.ui.components.LeftToRight
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.components.ShareBar
 import com.craftforge.app.ui.theme.AppIcons
@@ -262,7 +263,7 @@ internal fun BatteryPeriodCards(period: BatteryPeriod, styles: InfoCardStyles = 
         }
     }
     period.current?.let { CurrentStateCard(it, styles) }
-    StyledBlockCard(title = stringResource(R.string.battery_level), styles = styles) { BatteryChart(period.samples, period.from, period.to, styles) }
+    StyledBlockCard(title = stringResource(R.string.battery_level), styles = styles) { LeftToRight { BatteryChart(period.samples, period.from, period.to, styles) } }
     use?.let { ScreenUseCard(it, styles) }
     CoverageCard(period.coverage, styles)
     NightsCard(period.nights.firstOrNull(), styles, onNights)
@@ -379,9 +380,9 @@ private fun ComparisonCard(comparison: Comparison?, styles: InfoCardStyles) {
 @Composable
 private fun differenceText(difference: DrainDifference?): String {
     if (difference == null) return stringResource(R.string.battery_compare_no_data)
-    val text = "%.1f".format(abs(difference.perHour ?: 0.0))
     // Після округлення різниця може стати нулем: «на 0,0% більше» нічого не означає.
-    if (difference.perHour == null || text.none { it in '1'..'9' }) return stringResource(R.string.battery_compare_same)
+    if (difference.perHour == null || abs(difference.perHour) < 0.05) return stringResource(R.string.battery_compare_same)
+    val text = "%.1f".format(abs(difference.perHour))
     return stringResource(if (difference.perHour > 0) R.string.battery_compare_more else R.string.battery_compare_less, text)
 }
 

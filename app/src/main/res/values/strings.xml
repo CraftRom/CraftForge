@@ -702,6 +702,7 @@
     <string name="measure_running">Measuring. Do not touch the phone…</string>
     <string name="measure_how">Measure, change tweaks or the profile, then measure again. Takes about 15 seconds. The numbers are only good for comparing this phone with itself.</string>
     <string name="measure_changed">The tweaks changed during the measurement, so the result was not saved.</string>
+    <string name="measure_left">Stopped because CraftForge was left. Measure again and keep it open until the end.</string>
     <string name="measure_failed">Could not measure.</string>
     <string name="measure_before">Before</string>
     <string name="measure_after">After</string>

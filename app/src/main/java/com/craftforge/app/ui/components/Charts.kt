@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -35,7 +36,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.data.LiveSeries
 import kotlin.math.ceil
@@ -57,6 +60,10 @@ fun fittedRange(points: List<Float>, startAtZero: Boolean = false): ClosedFloati
     val high = ceil((points.maxOrNull() ?: 0f) / RANGE_STEP) * RANGE_STEP
     return low..maxOf(high, low + 2 * RANGE_STEP)
 }
+
+/** Час на графіку йде зліва направо в усіх мовах, тож віддзеркалені підписи стояли б не під своїми значеннями. */
+@Composable
+internal fun LeftToRight(content: @Composable () -> Unit) = CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content)
 
 @Composable
 internal fun rememberSlide(tick: Int): State<Float> {
