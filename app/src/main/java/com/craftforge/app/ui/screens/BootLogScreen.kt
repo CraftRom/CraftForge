@@ -60,6 +60,7 @@ private val BootCause.title: Int
         BootCause.WATCHDOG -> R.string.boot_watchdog
         BootCause.HEAT -> R.string.boot_heat
         BootCause.LOW_BATTERY -> R.string.boot_low_battery
+        BootCause.POWER_LOSS -> R.string.boot_power_loss
         BootCause.HARD_RESET -> R.string.boot_hard_reset
         BootCause.UNKNOWN -> R.string.boot_unknown
     }

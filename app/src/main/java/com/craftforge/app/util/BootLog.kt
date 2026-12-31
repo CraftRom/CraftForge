@@ -4,7 +4,7 @@ import com.craftforge.app.shell.PrivilegeLevel
 import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShellService
 
-enum class BootCause { USER, UPDATE, POWER_ON, PANIC, WATCHDOG, HEAT, LOW_BATTERY, HARD_RESET, UNKNOWN }
+enum class BootCause { USER, UPDATE, POWER_ON, PANIC, WATCHDOG, HEAT, LOW_BATTERY, POWER_LOSS, HARD_RESET, UNKNOWN }
 
 /** Чому телефон востаннє перезавантажився і що про це лишилося в журналах. Викликати поза головним потоком. */
 class BootLog internal constructor(
@@ -88,6 +88,13 @@ class BootLog internal constructor(
         private const val MAX_EVENTS = 20
         private val REASONS = listOf("sys.boot.reason.last", "sys.boot.reason", "ro.boot.bootreason")
 
+        private val WORD_BREAK = Regex("[^a-z0-9]+")
+
+        /** Перезапуски на прохання людини або програми. */
+        private val DELIBERATE = setOf(
+            "userrequested", "shell", "adb", "bootloader", "fastboot", "safemode", "quiescent", "deviceowner", "normal", "download"
+        )
+
         private val EVENT = Regex("^(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d) (\\S+)")
         private val SYSTEM_TAGS = Regex("SYSTEM_(TOMBSTONE|LAST_KMSG|RECOVERY_KMSG|RESTART|SERVER_.+)|system_server_.+|system_app_crash|KERNEL_PANIC", RegexOption.IGNORE_CASE)
 
@@ -102,17 +109,19 @@ class BootLog internal constructor(
         /** Android зводить причини до вигляду `reboot,userrequested`, але завантажувач виробника може назвати їх по-своєму. */
         internal fun causeOf(reason: String?): BootCause {
             val text = reason?.lowercase() ?: return BootCause.UNKNOWN
-            fun has(vararg words: String) = words.any(text::contains)
+            val words = text.split(WORD_BREAK)
+            fun has(vararg parts: String) = parts.any(text::contains)
             return when {
-                // Так Android каже, коли причини не знає: сюди потрапляють і зависання.
-                text.trim(' ', ',') == "reboot" -> BootCause.UNKNOWN
-                has("panic", "oops", "kernel_") -> BootCause.PANIC
-                has("watchdog", "wdt", "wdog", "hang") -> BootCause.WATCHDOG
-                has("thermal", "overheat") -> BootCause.HEAT
+                has("panic", "oops") -> BootCause.PANIC
+                has("watchdog", "wdt", "wdog") || "hang" in words -> BootCause.WATCHDOG
+                has("thermal", "overheat") || "tsd" in words -> BootCause.HEAT
+                has("undervoltage", "uvlo", "powerloss", "smpl") -> BootCause.POWER_LOSS
                 has("battery") -> BootCause.LOW_BATTERY
-                has("ota", "update", "recovery") -> BootCause.UPDATE
+                has("update", "recovery") || "ota" in words -> BootCause.UPDATE
                 has("longkey", "hard", "s3_reset", "ps_hold") -> BootCause.HARD_RESET
-                has("userrequested", "shell", "adb", "reboot") -> BootCause.USER
+                words.any(DELIBERATE::contains) || has("factory_reset") -> BootCause.USER
+                // Саме «reboot» нічого не доводить: так Android починає й назву причини, якої не впізнав, зокрема збою живлення.
+                "reboot" in words -> BootCause.UNKNOWN
                 has("cold", "powerkey", "power_key", "usb", "charger") -> BootCause.POWER_ON
                 else -> BootCause.UNKNOWN
             }
