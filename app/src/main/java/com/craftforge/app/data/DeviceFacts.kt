@@ -259,11 +259,16 @@ object DeviceFacts {
      * Android вимагає мікроампери, але частина драйверів віддає міліампери. Струм понад 10 А телефон не
      * тягне, тож більше число — точно мікроампери. Мале може бути й мікроамперами на межі повного
      * заряду, тому для повної батареї міліампери не припускаємо.
+     *
+     * @param isMicro одиниці вже відомі або батарея повна.
      */
-    fun currentMa(raw: Long, isFull: Boolean): Int {
+    fun currentMa(raw: Long, isMicro: Boolean): Int {
         val value = kotlin.math.abs(raw)
-        return if (value >= 10_000L || isFull) (value / 1000L).toInt() else value.toInt()
+        return if (value >= 10_000L || isMicro) (value / 1000L).toInt() else value.toInt()
     }
+
+    /** Із запасом на найпотужніші зарядки: 30 А не буває, а завелике число — це ознака, що драйвер струму не знає. */
+    fun isSurelyMicroAmps(raw: Long): Boolean = kotlin.math.abs(raw) in 30_000L..30_000_000L
 
     /** Від цього числа ємність записано в мкА·год: батарей на 100 А·год у телефонах немає. */
     private const val MICRO_AMP_HOURS = 100_000L
