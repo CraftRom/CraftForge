@@ -21,6 +21,10 @@ internal object KernelLogText {
     /** Звичайне вимкнення init і ядро завжди описують кількома повідомленнями, тож хоч одне вціліє. */
     private val RESTART = Regex("reboot: |sys\\.powerctl|Restarting system|Power down|\\bshutdown", RegexOption.IGNORE_CASE)
 
+    fun isCrash(line: String) = CRASH.containsMatchIn(line)
+
+    fun isRestart(line: String) = RESTART.containsMatchIn(line)
+
     /**
      * @param isDamaged журнал пережив перезапуск в оперативній пам'яті: у ньому бувають зіпсовані літери,
      * тож однакові повідомлення вже не збігаються точно.
@@ -48,10 +52,10 @@ internal object KernelLogText {
         val times = if (isDamaged) emptyList() else lines.mapNotNull(::time)
         if (times.isNotEmpty()) appendLine("Covers ${times.first()} - ${times.last()} s after the start. Older messages are already overwritten or cut off.")
         if (isDamaged) {
-            val signs = lines.filter { CRASH.containsMatchIn(it) }
+            val signs = lines.filter(::isCrash)
             if (signs.isEmpty()) {
                 appendLine("No signs of a kernel crash in the kept part.")
-                if (isWhole && lines.none(RESTART::containsMatchIn)) {
+                if (isWhole && lines.none(::isRestart)) {
                     appendLine("No messages about a normal restart either: the log breaks off suddenly, as after a freeze or a forced restart.")
                 }
             } else {
