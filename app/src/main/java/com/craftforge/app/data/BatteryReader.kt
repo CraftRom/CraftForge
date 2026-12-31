@@ -170,7 +170,7 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         val microAmps = runCatching { manager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }
             .getOrNull() ?: Long.MIN_VALUE
         if (microAmps != Long.MIN_VALUE && microAmps != 0L) {
-            return DeviceFacts.currentMa(microAmps, isFull)
+            return currentMa(microAmps, isFull)
         }
 
         val paths = listOf(
@@ -184,10 +184,16 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         val content = readCachedNode("battery_current", paths, sysfsBatteryCurrentDenied)
         if (content != null) {
             val rawValue = content.toLongOrNull() ?: return 0
-            return DeviceFacts.currentMa(rawValue, isFull)
+            return currentMa(rawValue, isFull)
         }
         sysfsBatteryCurrentDenied = true
         return 0
+    }
+
+    /** Біля межі заряду струм падає до одиниць міліампер, і мікроампери стають схожими на міліампери: одиниці пам'ятаємо з попередніх вимірів. */
+    private fun currentMa(raw: Long, isFull: Boolean): Int {
+        if (DeviceFacts.isSurelyMicroAmps(raw)) isMicroAmps = true
+        return DeviceFacts.currentMa(raw, isMicroAmps || isFull)
     }
 
     private fun getBatteryCycleCount(batteryIntent: Intent?): Int? {
@@ -238,18 +244,24 @@ class BatteryReader(context: Context, private val isRooted: Boolean) : InfoReade
         return null
     }
 
-    private companion object {
+    internal companion object {
+        /** Спільне для всіх екранів: драйвер у телефоні один. */
+        @Volatile
+        private var isMicroAmps = false
+
+        fun resetForTests() { isMicroAmps = false }
+
         // Деякі прошивки надають додаткову властивість. Перевіряємо її наявність лише раз.
-        val vendorCycleProperty by lazy {
+        private val vendorCycleProperty by lazy {
             runCatching { BatteryManager::class.java.getField("BATTERY_PROPERTY_CYCLE_COUNT").getInt(null) }.getOrNull()
         }
 
         /** BatteryManager.BATTERY_PROPERTY_STATE_OF_HEALTH, прихована від застосунків. */
-        const val PROPERTY_STATE_OF_HEALTH = 10
+        private const val PROPERTY_STATE_OF_HEALTH = 10
 
-        val SUPPLIES = listOf("battery", "bms", "maxfg")
+        private val SUPPLIES = listOf("battery", "bms", "maxfg")
 
         /** Стільки вказує типовий профіль, у який виробник не вписав справжнє значення. */
-        const val PLACEHOLDER_CAPACITY_MAH = 1_000
+        private const val PLACEHOLDER_CAPACITY_MAH = 1_000
     }
 }

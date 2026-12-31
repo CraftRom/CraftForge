@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -43,6 +44,28 @@ class BatteryReaderTest {
         assertTrue(summary.isCharging && details.isCharging)
         assertEquals(-1L, details.chargeTimeRemainingMs)
         assertNull(reader.summary(null).percent)
+    }
+
+    /** Межа заряду тримає батарею біля нуля: 5000 мкА не мають стати п'ятьма амперами. */
+    @Test
+    fun `a tiny current at the charge limit is not read as amperes`() {
+        BatteryReader.resetForTests()
+        intent.putExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_NOT_CHARGING)
+        val app = RuntimeEnvironment.getApplication()
+        val battery = app.getSystemService(BatteryManager::class.java)
+        val withService = object : ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter): Intent = intent
+        }
+        fun current(raw: Long): Int {
+            shadowOf(battery).setLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW, raw)
+            return BatteryReader(withService, false).snapshot().currentMa
+        }
+        // Драйвер, що віддає міліампери.
+        assertEquals(1_500, current(1_500))
+        assertEquals(450, current(-450_000))
+        assertEquals(5, current(5_000))
+        BatteryReader.resetForTests()
     }
 
     @Test

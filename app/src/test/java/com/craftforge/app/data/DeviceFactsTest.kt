@@ -100,9 +100,9 @@ class DeviceFactsTest {
 
     @Test
     fun `battery current is normalized to milliamps`() {
-        assertEquals(1500, DeviceFacts.currentMa(-1_500_000, isFull = false))
-        assertEquals(1500, DeviceFacts.currentMa(1_500, isFull = false))
-        assertEquals(8, DeviceFacts.currentMa(8_000, isFull = true))
+        assertEquals(1500, DeviceFacts.currentMa(-1_500_000, isMicro = false))
+        assertEquals(1500, DeviceFacts.currentMa(1_500, isMicro = false))
+        assertEquals(8, DeviceFacts.currentMa(8_000, isMicro = true))
     }
 
     @Test
