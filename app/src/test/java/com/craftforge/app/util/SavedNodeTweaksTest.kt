@@ -129,6 +129,22 @@ class SavedNodeTweaksTest {
     }
 
     @Test
+    fun `settings of exynos governors are written for every cluster`() {
+        val ratio = listOf(0, 4, 7).map { node("sys/kernel/ems/ego/coregroup$it/ratio", "1000") }
+        val idle = node("sys/kernel/ems/energy_step/coregroup0/no_work_press_ratio", "100")
+        val dirty = node("proc/sys/vm/dirty_ratio", "20")
+        prefs.edit { putString("saved_probe_ego_ratio", "500").putString("saved_probe_esg_no_work_press_ratio", "50") }
+        val results = apply()
+        assertEquals(results.toString(), listOf(true, true), results.map { it.ok })
+        assertEquals(listOf("500", "500", "500", "50"), (ratio + idle).map { it.readText() })
+        assertEquals("20", dirty.readText())
+
+        prefs.edit { putString("saved_probe_ego_ratio", "5000") }
+        assertEquals(listOf(false, true), apply().map { it.ok })
+        assertEquals("500", ratio.first().readText())
+    }
+
+    @Test
     fun `write booster is found through the disk behind data`() {
         encryptedDataOnSdc()
         node("sys/block/sdc/queue/nomerges", "0")

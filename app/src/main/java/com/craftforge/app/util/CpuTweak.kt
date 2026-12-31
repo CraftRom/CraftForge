@@ -33,6 +33,15 @@ enum class CpuTweak(
         prefKeys = listOf("saved_down_migrate", "saved_sched_downmigrate"),
         nodes = listOf("/proc/sys/kernel/sched_downmigrate", "/proc/sys/walt/sched_downmigrate", "/proc/sys/kernel/sched_downmigrate_pct")
     ),
+    /** WALT від 5.15: окремі пороги для пов'язаних потоків застосунку. Це не відсотки: 1024 — усе ядро, більше число — нижчий поріг. */
+    EARLY_UP_MIGRATE(
+        prefKeys = listOf("saved_early_up_migrate"),
+        nodes = listOf("/proc/sys/walt/sched_early_upmigrate")
+    ),
+    EARLY_DOWN_MIGRATE(
+        prefKeys = listOf("saved_early_down_migrate"),
+        nodes = listOf("/proc/sys/walt/sched_early_downmigrate")
+    ),
     /** `/proc/sys/walt/sched_init_task_load` сюди не належить: він приймає пару «PID значення» для однієї задачі. */
     INIT_TASK_UTIL(
         prefKeys = listOf("saved_init_task_util_raw", "saved_init_task_util"),
@@ -81,7 +90,9 @@ enum class CpuTweak(
             "/sys/module/performance/parameters/touchboost",
             "/sys/module/cpu_boost/parameters/input_boost_enabled",
             "/sys/module/cpu_input_boost/parameters/enabled",
-            "/proc/sys/kernel/pnpmgr/touch_boost_enabled"
+            "/proc/sys/kernel/pnpmgr/touch_boost_enabled",
+            // MediaTek від 6.1.
+            "/proc/touch_boost/enable"
         )
     ),
     THERMAL(
@@ -95,7 +106,7 @@ enum class CpuTweak(
     );
 
     /** Поріг переходу між кластерами: вузол має по стовпчику на кожен перехід. */
-    val isThreshold: Boolean get() = this == UP_MIGRATE || this == DOWN_MIGRATE
+    val isThreshold: Boolean get() = ThresholdPair.entries.any { this == it.low || this == it.high }
 
     /**
      * Ядро 6.12 (Snapdragon 8 Elite Gen 5) має або загальні пороги, або окремі для груп задач: перше ж звернення до
@@ -131,5 +142,26 @@ enum class CpuTweak(
 
     companion object {
         internal const val GROUP_THRESHOLDS = "/proc/sys/walt/cluster0/sched_topapp_updownmigrate"
+    }
+}
+
+/**
+ * Два пороги, які ядро звіряє між собою після кожного запису: у кожному стовпчику [low] + [gap] <= [high].
+ * Ранні пороги записані оберненим числом, тож там меншим є саме поріг переходу вгору, і рівними вони бути не можуть.
+ */
+internal enum class ThresholdPair(val low: CpuTweak, val high: CpuTweak, val gap: Int) {
+    COMMON(low = CpuTweak.DOWN_MIGRATE, high = CpuTweak.UP_MIGRATE, gap = 0),
+    EARLY(low = CpuTweak.EARLY_UP_MIGRATE, high = CpuTweak.EARLY_DOWN_MIGRATE, gap = 1);
+
+    companion object {
+        private const val FULL = 1024
+
+        /** 95 % -> 1077: так само округлює ядро у своїх типових значеннях. */
+        fun margin(percent: Int): String = (FULL * 100 / percent).toString()
+
+        /** `1077 1077` -> `95 95`. */
+        fun percents(raw: String): String = NodeValues.options(raw).joinToString(" ") { margin ->
+            margin.toIntOrNull()?.takeIf { it > 0 }?.let { ((FULL * 100 + it / 2) / it).toString() } ?: margin
+        }
     }
 }

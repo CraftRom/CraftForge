@@ -101,6 +101,9 @@ Compared by reading the source, not by running the kernels: mainline 4.4, 4.9, 4
 | zram max_comp_streams | Absent in 6.18. | Skipped when missing. |
 | sched_energy_aware | Since 6.7 reads as empty and refuses writes while a cluster does not use schedutil, unless a vendor hook allows it. | Shown as unavailable, the saved choice is kept. |
 | sched_upmigrate, sched_downmigrate | One value on Qualcomm 4.9, one per cluster transition later. Every column is checked after every write. | An intermediate step is written when neither order is valid. |
+| sched_early_upmigrate, sched_early_downmigrate | Qualcomm 5.15 to 6.6. Not percentages: 1024 × 100 / percent, at least 1024, and up must be strictly below down. Since 6.1 the lower of the early and common percentages applies. On 6.12 any access turns off the thresholds of task groups. | Shown in percent, written in a valid order. Never read on 6.12. |
+| touch_boost/enable | MediaTek since 6.1. Accepts any integer, 0 turns the boost off. | Offered as the TouchBoost switch. |
+| ems/ego ratio, ems/energy_step no_work_press_ratio | Exynos 5.10 governors, no range check in the driver. Exynos 850 (4.19) has no such nodes. | Only presets from 0 to 1000 and from 25 to 100 are written, to every cluster. |
 | swappiness | Up to 100 before 5.8, up to 200 later. Some Exynos 4.x kernels allow more than 100. | Limited by version unless the current value is already above 100. |
 | wb_on | Since 5.12 in mainline, also in Android Common 5.10. May refuse writes. | Probed with the current value. |
 | cpuidle current_governor | Before 5.10 only with the cpuidle_sysfs_switch boot parameter. | Offered only when the node is writable. |

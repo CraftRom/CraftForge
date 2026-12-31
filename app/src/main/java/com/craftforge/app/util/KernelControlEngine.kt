@@ -373,9 +373,9 @@ object KernelControlEngine {
         result.also { Log.i(TAG, it.short()) }
     }
 
-    suspend fun setMigrateThresholds(up: String, down: String): List<WriteResult> = withContext(Dispatchers.IO) {
+    internal suspend fun setThresholds(pair: ThresholdPair, low: String, high: String): List<WriteResult> = withContext(Dispatchers.IO) {
         val results = mutableListOf<WriteResult>()
-        for ((tweak, value) in thresholdPlan(readTweak(CpuTweak.UP_MIGRATE), readTweak(CpuTweak.DOWN_MIGRATE), up, down)) {
+        for ((tweak, value) in thresholdPlan(pair, readTweak(pair.low), readTweak(pair.high), low, high)) {
             results += writeTweak(tweak, value)
             if (!results.last().ok) break
         }
@@ -383,20 +383,22 @@ object KernelControlEngine {
     }
 
     /**
-     * Після кожного запису ядро вимагає downmigrate <= upmigrate, причому окремо для кожного переходу між кластерами.
-     * На трьох кластерах (`71 95` та `65 85`) нові значення можуть не підходити в жодному порядку; тоді нижній поріг
-     * спершу опускаємо до найменшого верхнього.
+     * Ядро звіряє пороги після кожного запису, причому окремо для кожного переходу між кластерами. На трьох
+     * кластерах (`71 95` та `65 85`) нові значення можуть не підходити в жодному порядку; тоді менший поріг
+     * спершу опускаємо під найменший стовпчик більшого.
      */
-    internal fun thresholdPlan(currentUp: String, currentDown: String, up: String, down: String): List<Pair<CpuTweak, String>> {
+    internal fun thresholdPlan(
+        pair: ThresholdPair, currentLow: String, currentHigh: String, low: String, high: String
+    ): List<Pair<CpuTweak, String>> {
         fun columns(raw: String) = NodeValues.normalize(raw).split(' ').mapNotNull { it.toIntOrNull() }
-        val lowestUp = columns(currentUp).minOrNull()
-        val highestDown = columns(currentDown).maxOrNull()
-        val setUp = CpuTweak.UP_MIGRATE to up
-        val setDown = CpuTweak.DOWN_MIGRATE to down
+        val lowestHigh = columns(currentHigh).minOrNull()
+        val highestLow = columns(currentLow).maxOrNull()
+        val setHigh = pair.high to high
+        val setLow = pair.low to low
         return when {
-            highestDown == null || (columns(up).minOrNull() ?: 0) >= highestDown -> listOf(setUp, setDown)
-            lowestUp == null || (columns(down).maxOrNull() ?: 0) <= lowestUp -> listOf(setDown, setUp)
-            else -> listOf(CpuTweak.DOWN_MIGRATE to lowestUp.toString(), setUp, setDown)
+            highestLow == null || (columns(high).minOrNull() ?: 0) >= highestLow + pair.gap -> listOf(setHigh, setLow)
+            lowestHigh == null || (columns(low).maxOrNull() ?: 0) + pair.gap <= lowestHigh -> listOf(setLow, setHigh)
+            else -> listOf(pair.low to (lowestHigh - pair.gap).toString(), setHigh, setLow)
         }
     }
 
@@ -444,16 +446,14 @@ object KernelControlEngine {
 
         // Після governor-ів: від них залежить, які тюнінги взагалі існують.
         val saved = CpuTweak.entries.mapNotNull { tweak -> tweak.saved(prefs)?.let { tweak to it } }.toMap()
-        val up = saved[CpuTweak.UP_MIGRATE]
-        val down = saved[CpuTweak.DOWN_MIGRATE]
-        val bothThresholds = up != null && down != null
-        if (bothThresholds) {
-            val pair = setMigrateThresholds(up, down)
-            results += pair
-            if (pair.any { it.isRejected }) (CpuTweak.UP_MIGRATE.prefKeys + CpuTweak.DOWN_MIGRATE.prefKeys).forEach(onRejected)
+        val paired = ThresholdPair.entries.filter { it.low in saved && it.high in saved }
+        for (pair in paired) {
+            val written = setThresholds(pair, saved.getValue(pair.low), saved.getValue(pair.high))
+            results += written
+            if (written.any { it.isRejected }) (pair.low.prefKeys + pair.high.prefKeys).forEach(onRejected)
         }
         saved.forEach { (tweak, value) ->
-            if (!(tweak.isThreshold && bothThresholds)) {
+            if (paired.none { tweak == it.low || tweak == it.high }) {
                 val result = writeTweak(tweak, value)
                 results += result
                 if (result.isRejected) tweak.prefKeys.forEach(onRejected)

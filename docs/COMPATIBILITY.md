@@ -12,6 +12,9 @@ Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` with JDK 21 and Androi
 | MediaTek GED | Compare the current limit with the explicit OPP index in the driver table. Test missing rows, duplicate indices and writes using GpuDriversTest and MediaTekOppTest, without changing hardware limits. |
 | Dimensity 9400 | The GED limit node returns a journal line after the OPP index. Set a GPU limit and confirm that it is reported as applied and survives a refresh. |
 | MediaTek with PPM (Helio G95, Dimensity 1100) | `/proc/ppm` overwrites `scaling_max_freq`. Set a CPU limit, load the CPU for a minute and confirm that the limit stays. Then return to Stock and check that `hard_userlimit_max_cpu_freq` shows `-1`. |
+| MediaTek with kernel 6.1 or newer (Dimensity 9300, 9400) | `/proc/touch_boost/enable` turns the touch boost on and off. Set 0, touch the screen and confirm that the value stays 0: the vendor service may write it back. |
+| Snapdragon 8 Gen 2 to 8 Elite | Early migration thresholds are stored as 1024 × 100 / percent. The node must show 1077 for 95% and 1204 for 85%. Try each preset in both directions. |
+| Exynos with the energy_aware or energy_step governor | Additional controls write `/sys/kernel/ems/*/coregroup*/` for every cluster. Confirm that all clusters show the chosen value. |
 | Snapdragon 8 Elite Gen 5 | The kernel accepts either global or per-group migration thresholds until reboot, and even a read picks one. The app must not offer or read the global ones. |
 | Samsung | `batt_full_capacity` holds the charge limit. Compare it with battery protection in the phone settings, which stays in force when it is stricter. Its mode label cannot be read, so set the protection again after using a stricter limit. |
 | Exynos 2200 or newer (Xclipse) | The GPU table is in kHz, while Mali on Exynos uses MHz. Compare the listed clocks with the chip’s specification. |

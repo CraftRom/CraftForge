@@ -40,6 +40,29 @@ class DeviceFactsTest {
         assertEquals("DerpFest" to "15.1", derp?.name to derp?.version)
     }
 
+    /** Значення складено за `version.mk` кожної прошивки. */
+    @Test
+    fun `roms built on lineage are not mistaken for it`() {
+        val builds = mapOf(
+            ("AxionOS" to "2.9") to mapOf("ro.axion.version" to "2.9-NOESIS-20261010-OFFICIAL-GMS-a52q", "ro.axion.build.version" to "2.9"),
+            ("Infinity X" to "2.9") to mapOf("ro.infinity.version" to "2.9"),
+            ("VoltageOS" to "6.4") to mapOf("ro.voltage.version" to "VoltageOS-6.4-UNOFFICIAL"),
+            ("YAAP" to "17") to mapOf("ro.yaap.version" to "17-Banshee-a52q-20261010", "ro.yaap.build.version" to "17"),
+            ("Matrixx" to "11.9.0") to mapOf(
+                "ro.matrixx.version" to "15.0", "ro.matrixx.build.version" to "Matrixx-v11.9.0-Official-a52q-Vanilla-202610101200"
+            ),
+            ("Lunaris" to "3.15") to mapOf("ro.lunaris.version" to "16.0", "ro.lunaris.build.version" to "3.15"),
+            ("AlphaDroid" to "4.7") to mapOf("ro.alpha.version" to "17-20261010-gapps-a52q-v4.7", "ro.alpha.build.version" to "4.7"),
+            ("Clover" to "4.3") to mapOf("ro.clover.version" to "CloverProject-4.3-20261010-OFFICIAL-a52q-GMS", "ro.clover.build.version" to "4.3"),
+            ("BlissRoms" to "19.5") to mapOf("ro.bliss.version" to "19.5")
+        )
+        for ((expected, props) in builds) {
+            val found = rom("ro.lineage.version" to "23.2-20261010-UNOFFICIAL-a52q", *props.toList().toTypedArray())
+            assertEquals(expected, found?.name to found?.version)
+            assertTrue(props.keys.all { it in DeviceFacts.CUSTOM_ROM_PROPS })
+        }
+    }
+
     @Test
     fun `xiaomi versions are read from the full build number`() {
         val hyper = rom(

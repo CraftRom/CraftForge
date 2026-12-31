@@ -249,6 +249,8 @@
     <string name="cpu_sched_boost_subtitle">Makes the system react faster. Level 1 is the strongest and uses the most power; it does not switch off by itself.</string>
     <string name="cpu_migrate">Up/Down Migrate</string>
     <string name="cpu_migrate_subtitle">Load at which tasks move to big cores and back. Lower thresholds favour performance.</string>
+    <string name="cpu_early_migrate">Early Up/Down Migrate</string>
+    <string name="cpu_early_migrate_subtitle">Separate thresholds for related threads of an app. On newer kernels they matter only when they are lower than the common ones.</string>
     <string name="cpu_init_util">Initial Task Util</string>
     <string name="cpu_init_util_subtitle">How heavy a new task is assumed to be. Higher ramps the CPU up sooner.</string>
     <string name="cpu_autogroup" translatable="false">Autogroup</string>
@@ -273,6 +275,8 @@
     <string name="cpu_migrate_default">85 75 (Default)</string>
     <string name="cpu_migrate_performance">75 65 (Performance)</string>
     <string name="cpu_migrate_gaming">60 50 (Gaming)</string>
+    <string name="cpu_early_migrate_default">95 85 (Default)</string>
+    <string name="cpu_early_migrate_sooner">85 75 (Sooner)</string>
     <string name="cpu_init_util_0">0 (Max Battery)</string>
     <string name="cpu_init_util_15">15 (Balanced)</string>
     <string name="cpu_init_util_30">30 (Performance)</string>
@@ -1713,6 +1717,10 @@
     <string name="probe_wb_help">Fast write buffer of the storage. 1 speeds up large writes, 0 turns the buffer off.</string>
     <string name="probe_input_boost">Touch boost duration</string>
     <string name="probe_input_boost_help">Milliseconds the processor holds a higher frequency after a touch. 0 turns the boost off and saves battery.</string>
+    <string name="probe_ego_ratio">Energy-optimal frequency</string>
+    <string name="probe_ego_ratio_help">Works with the energy_aware governor. 1000 raises the frequency to the one that uses the least energy for the same work, 0 keeps only what the load needs. The effect on battery depends on the phone.</string>
+    <string name="probe_esg_idle">Load of idle cores</string>
+    <string name="probe_esg_idle_help">Works with the energy_step governor. The share of recent load, in percent, that still counts when a core has nothing to run. Lower values drop the frequency sooner and save battery.</string>
     <string name="probe_dex_min">App compiler CPU floor</string>
     <string name="probe_dex_min_help">Minimum CPU utilization in percent for dex2oat. Higher values can increase heat during installation.</string>
     <string name="probe_swap_recovery_failed">Could not confirm that swap is active. Save your work and restart the device.</string>
