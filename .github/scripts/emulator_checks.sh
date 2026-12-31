@@ -36,6 +36,8 @@ eventually() {
 prop() { adb shell "$@" 2>/dev/null | tr -d '\r'; }
 is_booted() { [[ "$(prop getprop sys.boot_completed)" == 1 ]]; }
 is_root() { [[ "$(prop id -u)" == 0 ]]; }
+# adbd restarts to become root and may drop the very connection that asked for it, so the answer proves nothing.
+become_root() { is_root || { adb root || true; adb wait-for-device; is_root; }; }
 pid() { prop pidof "$RELEASE"; }
 is_alive() { [[ -n "$(pid)" ]]; }
 
@@ -95,8 +97,7 @@ no_crashes "start"
 echo "::endgroup::"
 
 echo "::group::Class for app_process survives R8"
-adb root
-eventually 60 is_root || fail "No root on this system image"
+eventually 60 become_root || fail "No root on this system image"
 APK=$(prop pm path "$RELEASE" | head -1 | sed 's/^package://')
 # Control: if a missing class went unnoticed, the check below would prove nothing.
 if adb shell "CLASSPATH=$APK app_process /system/bin $CODE.util.Missing" > /dev/null 2>&1; then fail "app_process hides a missing class"; fi
