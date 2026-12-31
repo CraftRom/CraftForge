@@ -5,8 +5,10 @@ import android.app.Notification
 import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.drawable.AnimationDrawable
 import android.os.BatteryManager
 import androidx.core.content.edit
+import com.craftforge.app.R
 import com.craftforge.app.receiver.BootReceiver
 import com.craftforge.app.util.AlertLimits
 import com.craftforge.app.util.BatteryHistory
@@ -116,6 +118,50 @@ class BatteryHistoryServiceTest {
         val sample = history.list(0).single()
         assertEquals(73, sample.percent)
         assertTrue(sample.isStart)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `icon reacts to the cable and then shows charging`() {
+        val power = shadowOf(app.getSystemService(android.os.PowerManager::class.java))
+        power.turnScreenOn(false)
+        BatteryHistoryService.enable(app)
+        fun battery(percent: Int, plugged: Int) = app.sendStickyBroadcast(
+            Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, percent)
+                .putExtra(BatteryManager.EXTRA_SCALE, 100).putExtra(BatteryManager.EXTRA_PLUGGED, plugged)
+        )
+        battery(60, 0)
+        val shadow = shadowOf(run().get())
+        val manager = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        fun awaitIcon(icon: Int, text: String) = await {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            manager.getNotification(shadow.lastForegroundNotificationId)?.let {
+                it.smallIcon.resId == icon && text in it.extras.getString(Notification.EXTRA_TEXT).orEmpty()
+            } == true
+        }
+        awaitIcon(R.drawable.ic_battery_history, "60%")
+        // Поки екран вимкнено, анімація чекає, а ввімкнений екран її не обриває.
+        battery(60, 1)
+        awaitIcon(R.drawable.ic_battery_plugged, "60%")
+        Thread.sleep(1_100)
+        awaitIcon(R.drawable.ic_battery_plugged, "60%")
+        power.turnScreenOn(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        awaitIcon(R.drawable.ic_battery_charging_2, "60%")
+        battery(80, 1)
+        awaitIcon(R.drawable.ic_battery_charging_3, "80%")
+        battery(80, 0)
+        awaitIcon(R.drawable.ic_battery_history, "80%")
+    }
+
+    @Test
+    fun `status bar icons load and only charging moves without end`() {
+        val levels = listOf(0, 25, 50, 75, 100).map { app.getDrawable(BatteryHistoryService.chargingIcon(it))!! }
+        val moving = levels.filterIsInstance<AnimationDrawable>()
+        // Перший кадр видно й там, де анімацію вимкнено, тож він відповідає справжньому заряду.
+        assertEquals(listOf(5, 4, 3, 2), moving.map { it.numberOfFrames })
+        assertTrue(moving.none { it.isOneShot })
+        assertTrue((app.getDrawable(R.drawable.ic_battery_plugged) as AnimationDrawable).isOneShot)
     }
 
     @Test
