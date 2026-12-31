@@ -13,6 +13,7 @@ import android.os.BatteryManager
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.DrawableRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import com.craftforge.app.MainActivity
@@ -57,6 +58,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -186,6 +188,19 @@ class BatteryHistoryService : Service() {
                 .onFailure { Log.e(TAG, "Unable to reach the service", it) }
         }
 
+        /** Стільки триває анімація `ic_battery_plugged`. */
+        private const val PLUG_ANIMATION_MS = 900L
+
+        /** Анімація починається з чверті, до якої батарея вже заряджена; повна не рухається. */
+        @DrawableRes
+        internal fun chargingIcon(percent: Int): Int = when {
+            percent >= 100 -> R.drawable.ic_battery_charge_4
+            percent >= 75 -> R.drawable.ic_battery_charging_3
+            percent >= 50 -> R.drawable.ic_battery_charging_2
+            percent >= 25 -> R.drawable.ic_battery_charging_1
+            else -> R.drawable.ic_battery_charging_0
+        }
+
         /** Повертає службу після завантаження, оновлення чи зупинки системою. @return false, якщо система відмовила. */
         fun restore(context: Context): Boolean {
             if (isAlive) return true
@@ -223,6 +238,17 @@ class BatteryHistoryService : Service() {
 
     @Volatile
     private var shownText = ""
+
+    @Volatile
+    @DrawableRes
+    private var shownIcon = R.drawable.ic_battery_history
+
+    /** null — чи був кабель раніше, невідомо, тож і реагувати на нього не треба. */
+    private var wasCharging: Boolean? = null
+
+    /** Заряд, за якого під'єднали кабель, доки на це ще реагуємо. */
+    private var pluggedAt: Int? = null
+    private var plugAnimation: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -349,7 +375,7 @@ class BatteryHistoryService : Service() {
                     // Коли запис увімкнуть знову, попередній проміжок лишиться невідомим.
                     isStart = true
                     isLastSampleCurrent = false
-                    if (percent != null) show(textFor(state, percent))
+                    if (percent != null) showState(state, percent)
                     return@collect
                 }
                 val charge = runCatching { battery?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) }
@@ -364,7 +390,7 @@ class BatteryHistoryService : Service() {
                 }.onSuccess {
                     isStart = false
                     isLastSampleCurrent = isRunning
-                    show(textFor(state, percent))
+                    showState(state, percent)
                     if (state.isScreenOn) WidgetUpdates.refresh(applicationContext, Refresh.BATTERY)
                 }.onFailure {
                     isStart = true
@@ -378,11 +404,40 @@ class BatteryHistoryService : Service() {
     private fun textFor(state: DeviceState, percent: Int) =
         "$percent% · ${getString(if (state.isCharging) R.string.battery_charging else R.string.battery_on_battery)}"
 
+    /**
+     * Щойно під'єднаний кабель показуємо окремою анімацією, а вже після неї — саме заряджання. Кабель зазвичай ще й
+     * вмикає екран, тож ця подія не обриває анімацію, а навпаки: до неї показувати було нікому.
+     */
+    @Synchronized
+    private fun showState(state: DeviceState, percent: Int) {
+        if (state.isCharging && wasCharging == false) pluggedAt = percent
+        // Екран міг лишатися вимкненим довго, і реагувати вже пізно.
+        else if (!state.isCharging || percent != pluggedAt) pluggedAt = null
+        wasCharging = state.isCharging
+        val icon = when {
+            pluggedAt != null -> R.drawable.ic_battery_plugged
+            state.isCharging -> chargingIcon(percent)
+            else -> R.drawable.ic_battery_history
+        }
+        show(textFor(state, percent), icon)
+        if (pluggedAt == null) plugAnimation?.cancel()
+        else if (state.isScreenOn && plugAnimation?.isActive != true) plugAnimation = scope.launch {
+            delay(PLUG_ANIMATION_MS)
+            synchronized(this@BatteryHistoryService) {
+                // Поки чекали на замок, кабель могли від'єднати.
+                if (!isActive) return@synchronized
+                pluggedAt = null
+                show(shownText, chargingIcon(percent))
+            }
+        }
+    }
+
     /** Після зупинки мовчимо: сповіщення лишилося б висіти без служби. */
     @Synchronized
-    private fun show(text: String) {
-        if (isDestroyed || text == shownText) return
+    private fun show(text: String, @DrawableRes icon: Int = R.drawable.ic_battery_history) {
+        if (isDestroyed || (text == shownText && icon == shownIcon)) return
         shownText = text
+        shownIcon = icon
         notifications.notify(NOTIFICATION_ID, notification(text))
     }
 
@@ -396,7 +451,7 @@ class BatteryHistoryService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(if (isEnabled(this)) R.string.battery_history else R.string.battery_watch))
             .setContentText(text)
-            .setSmallIcon(R.drawable.ic_battery_history)
+            .setSmallIcon(shownIcon)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(open)
