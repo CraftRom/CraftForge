@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ import com.craftforge.app.util.BootCause
 import com.craftforge.app.util.BootLog
 import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.DiagnosticsReport
+import com.craftforge.app.util.LogNotes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,13 +91,14 @@ internal fun BootLogCards(report: BootLog.Report, styles: InfoCardStyles = infoC
             events.isEmpty() -> SettingsRow(stringResource(R.string.boot_events_none), stringResource(R.string.boot_events_none_text), styles = styles)
             else -> events.forEachIndexed { index, event ->
                 if (index > 0) SettingsDivider(styles)
-                LogRow(event.tag, event.time, "craftforge-failure.txt", styles, fromStart = true) { BootLog.default.details(event) }
+                LogRow(event.tag, event.time, "craftforge-failure.txt", styles, fromStart = true, explain = { event(event.tag, it) }) { BootLog.default.details(event) }
             }
         }
     }
     if (events != null) StyledBlockCard(title = stringResource(R.string.boot_app_crashes), styles = styles) {
         LogRow(
-            stringResource(R.string.boot_app_crashes_log), stringResource(R.string.boot_app_crashes_text), "craftforge-app-crashes.txt", styles
+            stringResource(R.string.boot_app_crashes_log), stringResource(R.string.boot_app_crashes_text), "craftforge-app-crashes.txt", styles,
+            explain = { appCrashes(it) }
         ) { BootLog.default.appCrashes() }
     }
     StyledBlockCard(title = stringResource(R.string.boot_kernel), styles = styles) {
@@ -104,24 +107,35 @@ internal fun BootLogCards(report: BootLog.Report, styles: InfoCardStyles = infoC
             return@StyledBlockCard
         }
         if (report.hasCrashLog) {
-            LogRow(stringResource(R.string.boot_crash_log), stringResource(R.string.boot_crash_log_text), "craftforge-kernel-crash.txt", styles) { BootLog.default.crash() }
+            LogRow(stringResource(R.string.boot_crash_log), stringResource(R.string.boot_crash_log_text), "craftforge-kernel-crash.txt", styles,
+                explain = { restart(it, report.cause) }) { BootLog.default.crash() }
             SettingsDivider(styles)
         }
         LogRow(stringResource(R.string.boot_dmesg), stringResource(R.string.boot_dmesg_text), "craftforge-kernel-log.txt", styles) { BootLog.default.kernel() }
     }
 }
 
-/** @param fromStart показати початок: у записі про збій причина стоїть першою, а в журналі — останньою. */
+/**
+ * @param fromStart показати початок: у записі про збій причина стоїть першою, а в журналі — останньою.
+ * @param explain що цей журнал означає; порожньо, якщо сказати напевно нічого не можна.
+ */
 @Composable
-private fun LogRow(title: String, subtitle: String, file: String, styles: InfoCardStyles, fromStart: Boolean = false, read: () -> String) {
+private fun LogRow(
+    title: String, subtitle: String, file: String, styles: InfoCardStyles, fromStart: Boolean = false,
+    explain: LogNotes.(String) -> List<String> = { emptyList() }, read: () -> String
+) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var isReading by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf<String?>(null) }
+    var notes by remember { mutableStateOf(emptyList<String>()) }
     SettingsNavigationRow(title, subtitle, styles, AppIcons.Code, enabled = !isReading) {
         isReading = true
         scope.launch {
-            text = CrashLog.loadOrNull("KernelLog") { read() }.orEmpty()
+            val log = CrashLog.loadOrNull("KernelLog") { read() }.orEmpty()
+            notes = CrashLog.loadOrNull("LogNotes") { LogNotes(resources, context.packageName).explain(log) }.orEmpty()
+            text = log
             isReading = false
         }
     }
@@ -134,7 +148,10 @@ private fun LogRow(title: String, subtitle: String, file: String, styles: InfoCa
                 val lines = remember(log) { log.lines().run { if (fromStart) take(SHOWN_LINES) else takeLast(SHOWN_LINES) } }
                 if (log.isBlank()) Text(stringResource(R.string.boot_log_empty))
                 else SelectionContainer {
-                    LazyColumn { items(lines) { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) } }
+                    LazyColumn {
+                        items(notes) { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp)) }
+                        items(lines) { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { text = null }) { Text(stringResource(R.string.common_close)) } },
@@ -142,7 +159,7 @@ private fun LogRow(title: String, subtitle: String, file: String, styles: InfoCa
                 TextButton(
                     onClick = {
                         scope.launch {
-                            val intent = withContext(Dispatchers.IO) { runCatching { DiagnosticsReport.shareText(context, file, log) }.getOrNull() }
+                            val intent = withContext(Dispatchers.IO) { runCatching { DiagnosticsReport.shareText(context, file, (notes + "" + log).joinToString("\n").trimStart()) }.getOrNull() }
                             if (intent == null || runCatching { context.startActivity(intent) }.isFailure) {
                                 Toast.makeText(context.applicationContext, R.string.common_unavailable, Toast.LENGTH_LONG).show()
                             }
