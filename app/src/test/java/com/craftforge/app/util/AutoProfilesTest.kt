@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.BatteryManager
 import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import androidx.core.content.edit
@@ -378,11 +379,46 @@ class AutoProfilesTest {
             }
         }
         shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
-        val state = withTimeout(10_000) { DeviceStateWatcher(context, auto.rules).states().first() }
+        suspend fun state(rules: AutoRules): DeviceState {
+            auto.setRules(rules)
+            return withTimeout(10_000) { DeviceStateWatcher(context, auto.rules).states().first() }
+        }
+        val screenOnly = DeviceState(isScreenOn = false, isCharging = false, batteryPercent = null)
+        assertEquals("no rule needs the battery", screenOnly, state(AutoRules(true, screenOff = night)))
+        assertEquals("rules are off", screenOnly, state(AutoRules(false, hot = night)))
+        assertNull(state(AutoRules(true, lowBattery = night)).temperatureC)
+        registrations = 0
+        releases = 0
+        val state = state(AutoRules(true, hot = night))
         assertEquals(DeviceState(isScreenOn = false, isCharging = true, batteryPercent = 15, temperatureC = 41.5f), state)
         assertEquals(1, registrations)
         assertEquals(1, releases)
         assertNull("history would grow", withTimeout(10_000) { DeviceStateWatcher(context, auto.rules).powerStates().first() }.temperatureC)
+    }
+
+    @Test
+    fun `battery is listened to only while a rule depends on it`() = runBlocking {
+        fun listeners(action: String) = shadowOf(app).registeredReceivers.count { it.intentFilter.hasAction(action) }
+        suspend fun await(battery: Int, screen: Int) = withTimeout(10_000) {
+            while (listeners(Intent.ACTION_BATTERY_CHANGED) != battery || listeners(Intent.ACTION_SCREEN_OFF) != screen) {
+                shadowOf(Looper.getMainLooper()).idle()
+                delay(10)
+            }
+        }
+        val batteryBefore = listeners(Intent.ACTION_BATTERY_CHANGED)
+        val screenBefore = listeners(Intent.ACTION_SCREEN_OFF)
+        auto.setRules(AutoRules(true, screenOff = night))
+        val seen = MutableStateFlow<DeviceState?>(null)
+        val job = scope.launch { DeviceStateWatcher(app, auto.rules).states().collect { seen.value = it } }
+        await(batteryBefore, screenBefore + 1)
+        auto.setRules(AutoRules(true, screenOff = night, charging = game))
+        await(batteryBefore + 1, screenBefore + 1)
+        app.sendBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, 1))
+        shadowOf(Looper.getMainLooper()).idle()
+        withTimeout(10_000) { seen.first { it?.isCharging == true } }
+        auto.setRules(AutoRules(false, screenOff = night, charging = game))
+        await(batteryBefore, screenBefore)
+        job.cancelAndJoin()
     }
 
     @Test

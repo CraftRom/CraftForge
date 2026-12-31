@@ -51,6 +51,16 @@ class SystemModesTest {
     private fun state(screen: Boolean = true, charging: Boolean = false, percent: Int = 80) = DeviceState(screen, charging, percent)
 
     @Test
+    fun `battery matters only to the rules that depend on it`() {
+        fun needs(mode: SystemMode, trigger: AutoTrigger, enabled: Boolean = true) = ModeRules(enabled, mapOf(mode to trigger)).needsBattery
+        assertFalse(needs(SystemMode.DARK_THEME, AutoTrigger.SCREEN_OFF))
+        assertTrue(needs(SystemMode.DARK_THEME, AutoTrigger.LOW_BATTERY))
+        assertTrue(needs(SystemMode.NO_ANIMATIONS, AutoTrigger.CHARGING))
+        assertTrue("a cable turns battery saver off", needs(SystemMode.POWER_SAVE, AutoTrigger.SCREEN_OFF))
+        assertFalse(needs(SystemMode.POWER_SAVE, AutoTrigger.LOW_BATTERY, enabled = false))
+    }
+
+    @Test
     fun `every mode follows its own condition`() {
         val rules = ModeRules(true, mapOf(SystemMode.POWER_SAVE to AutoTrigger.SCREEN_OFF, SystemMode.DARK_THEME to AutoTrigger.LOW_BATTERY, SystemMode.NO_ANIMATIONS to AutoTrigger.CHARGING))
         assertTrue(rules.wanted(state()).isEmpty())

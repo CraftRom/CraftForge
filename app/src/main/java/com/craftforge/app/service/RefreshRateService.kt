@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Змінює частоту екрана під застосунок, який зараз на ньому. Root не потрібен, досить Shizuku. */
@@ -139,7 +138,7 @@ class RefreshRateService : Service() {
 
     /** З вимкненим екраном не питаємо: лишається останній застосунок. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun apps(): Flow<String?> = DeviceStateWatcher(this, flowOf()).powerStates().map { it.isScreenOn }.distinctUntilChanged()
+    private fun apps(): Flow<String?> = DeviceStateWatcher(this, flowOf()).screenStates()
         .flatMapLatest { if (it) ForegroundApp.watch(this) else emptyFlow() }
 
     @Synchronized

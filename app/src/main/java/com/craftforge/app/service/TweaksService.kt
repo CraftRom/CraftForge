@@ -50,7 +50,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -268,7 +267,7 @@ class TweaksService : Service() {
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun whileScreenOn(firstMs: Long, everyMs: Long, check: suspend () -> Boolean) {
-        DeviceStateWatcher(this, flowOf()).powerStates().map { it.isScreenOn }.distinctUntilChanged()
+        DeviceStateWatcher(this, flowOf()).screenStates()
             .transformLatest { isOn ->
                 if (!isOn) return@transformLatest
                 delay(firstMs)

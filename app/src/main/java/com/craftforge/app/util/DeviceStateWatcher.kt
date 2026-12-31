@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.take
 
 /** Стан, від якого залежать автоматичні профілі. Самі по собі ці спостереження пристрій не будять. */
 class DeviceStateWatcher(
@@ -44,7 +45,10 @@ class DeviceStateWatcher(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun states(): Flow<DeviceState> = channelFlow {
         // Обидві гілки мають отримувати події з одного приймача, особливо ACTION_SCREEN_OFF.
-        val power = powerStates(withTemperature = true).shareIn(this, SharingStarted.Eagerly, replay = 1)
+        val power = rules.map(::needsOf).distinctUntilChanged()
+            // Без таких правил вистачить одного стану: чекати на події, які нічого не змінять, — марно витрачати заряд.
+            .flatMapLatest { if (it.power) powerStates(it.temperature, it.battery) else powerStates(withBattery = false).take(1) }
+            .shareIn(this, SharingStarted.Eagerly, replay = 1)
         val needsApp = combine(rules, power) { rules, state -> rules.enabled && rules.apps.isNotEmpty() && state.isScreenOn }
         val app = needsApp.distinctUntilChanged()
             // Порожній потік лишає останнє значення: після вмикання екрана профіль не блимає.
@@ -55,6 +59,17 @@ class DeviceStateWatcher(
         combine(power, app.distinctUntilChanged(), minutes) { state, name, minute -> state.copy(app = name, minute = minute) }
             .distinctUntilChanged().collect { send(it) }
     }
+
+    private data class Needs(val power: Boolean, val battery: Boolean, val temperature: Boolean)
+
+    private fun needsOf(rules: AutoRules): Needs {
+        val temperature = rules.enabled && rules.hot != null
+        val battery = temperature || (rules.enabled && (rules.lowBattery != null || rules.charging != null))
+        return Needs(battery || (rules.enabled && (rules.screenOff != null || rules.apps.isNotEmpty())), battery, temperature)
+    }
+
+    /** Лише вмикання й вимикання екрана. */
+    fun screenStates(): Flow<Boolean> = powerStates(withBattery = false).map { it.isScreenOn }.distinctUntilChanged()
 
     /** Телефон, що спить, це не будить: пропущену хвилину система надішле, щойно він прокинеться. */
     private fun minutes(): Flow<Int> = callbackFlow {
@@ -72,8 +87,11 @@ class DeviceStateWatcher(
         awaitClose { context.unregisterReceiver(receiver) }
     }.conflate()
 
-    /** @param withTemperature вона змінюється часто, а історія батареї записує кожну зміну стану. */
-    fun powerStates(withTemperature: Boolean = false): Flow<DeviceState> = callbackFlow {
+    /**
+     * @param withTemperature вона змінюється часто, а історія батареї записує кожну зміну стану.
+     * @param withBattery false — лише екран: про батарею система повідомляє щокілька секунд, навіть коли змінилася сама напруга.
+     */
+    fun powerStates(withTemperature: Boolean = false, withBattery: Boolean = true): Flow<DeviceState> = callbackFlow {
         val power = context.getSystemService(PowerManager::class.java)
         var battery: Intent? = null
         fun send() {
@@ -95,11 +113,11 @@ class DeviceStateWatcher(
                 send()
             }
         }
-        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
-            addAction(Intent.ACTION_SCREEN_ON)
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply {
             addAction(Intent.ACTION_SCREEN_OFF)
+            if (withBattery) addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        battery = ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        battery = ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED).takeIf { withBattery }
         send()
         awaitClose { context.unregisterReceiver(receiver) }
     }.conflate()
@@ -124,8 +142,9 @@ class ForegroundApp(private val context: Context) {
             reset()
             return null
         }
-        if (now < checkedAt) reset()
-        // Годинник могли перевести назад; події ж система записує з невеликим запізненням.
+        // Годинник могли перевести назад, а давніх подій система вже не зберігає.
+        if (now < checkedAt || now - checkedAt > KEEP_MS) reset()
+        // Події ж система записує з невеликим запізненням.
         val from = if (checkedAt > 0) checkedAt - OVERLAP_MS else now - FIRST_LOOK_MS
         val events = runCatching { usage.queryEvents(from, now) }.getOrNull() ?: return last
         val event = UsageEvents.Event()
@@ -153,6 +172,7 @@ class ForegroundApp(private val context: Context) {
         private const val NO_ACCESS_POLL_MS = 10_000L
         private const val OVERLAP_MS = 5_000L
         private const val FIRST_LOOK_MS = 3_600_000L
+        private const val KEEP_MS = 24 * 3_600_000L
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private var shared: Pair<Context, Flow<String?>>? = null
@@ -162,8 +182,9 @@ class ForegroundApp(private val context: Context) {
         fun watch(context: Context): Flow<String?> {
             val app = context.applicationContext
             shared?.takeIf { it.first === app }?.let { return it.second }
+            // Один на всі запуски: інакше після кожного вмикання екрана довелося б знову читати події за годину.
+            val reader = ForegroundApp(app)
             val apps = flow {
-                val reader = ForegroundApp(app)
                 while (true) {
                     // Помилка зупинила б спільне опитування, і слухачі більше нічого не отримали б.
                     val hasAccess = runCatching { hasAccess(app) }.getOrDefault(false)

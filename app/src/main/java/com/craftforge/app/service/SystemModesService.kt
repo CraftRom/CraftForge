@@ -26,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -35,7 +36,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -122,14 +125,17 @@ class SystemModesService : Service() {
         return START_STICKY
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun keepSwitching() {
         while (true) {
             try {
-                val states = DeviceStateWatcher(this, flowOf(), onScreenOff = {
+                val modes = SystemModes.get(this)
+                val watcher = DeviceStateWatcher(this, flowOf(), onScreenOff = {
                     // Решта умов від екрана не залежить, і тримати процесор щоразу було б марно.
-                    if (AutoTrigger.SCREEN_OFF in SystemModes.get(this).rules.value.modes.values) wakeLock.acquire(AWAKE_MS)
-                }).powerStates()
-                ModeEngine(SystemModes.get(this), states, ShizukuAccess.state) { wanted, ok ->
+                    if (AutoTrigger.SCREEN_OFF in modes.rules.value.modes.values) wakeLock.acquire(AWAKE_MS)
+                })
+                val states = modes.rules.map { it.needsBattery }.distinctUntilChanged().flatMapLatest { watcher.powerStates(withBattery = it) }
+                ModeEngine(modes, states, ShizukuAccess.state) { wanted, ok ->
                     show(getString(if (!ok) R.string.modes_no_access else if (wanted.isEmpty()) R.string.modes_waiting else R.string.modes_working))
                 }.run()
             } catch (e: CancellationException) {
