@@ -244,7 +244,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
             "Scheduler" to listOf(
                 "/proc/sys/kernel/sched_*", "/proc/sys/walt/*", "/proc/sys/walt/input_boost/*",
                 "/sys/module/msm_performance/parameters/*", "/sys/module/cpu_boost/parameters/*", "$CPU/cpu_boost/*",
-                "/sys/module/cpu_input_boost/parameters/*", "/sys/module/msm_thermal/parameters/*"
+                "/sys/module/cpu_input_boost/parameters/*", "/proc/touch_boost/*",
+                "/sys/kernel/ems/ego/coregroup*/*", "/sys/kernel/ems/energy_step/coregroup*/*", "/sys/module/msm_thermal/parameters/*"
             ),
             "GPU" to listOf(
                 "/sys/class/devfreq/*/governor", "/sys/class/devfreq/*/available_*",

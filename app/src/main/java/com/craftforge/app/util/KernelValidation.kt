@@ -40,7 +40,7 @@ internal object KernelValidation {
         val dir = path.substringBeforeLast('/')
         val n = value.toIntOrNull()
         ranges[leaf]?.let { if (n == null || n !in it) return null }
-        val option = kernelOptions.firstOrNull { it.allPaths.any(path::endsWith) || (it.path.startsWith("zram/") && leaf == it.leaf) }
+        val option = kernelOptions.firstOrNull { it.covers(path) }
         fun tokens(file: String) = NodeValues.options(read(file).orEmpty())
         if (option != null && value !in (option.table?.let { tokens("$dir/$it") } ?: option.values)) return null
         when (leaf) {

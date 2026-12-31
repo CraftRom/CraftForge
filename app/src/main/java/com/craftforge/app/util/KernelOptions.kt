@@ -23,6 +23,11 @@ internal data class KernelOption(
 ) {
     val allPaths = listOf(path) + otherPaths
 
+    /** `*` у [path] — номер ядра, з якого починається кластер. */
+    private val clusterNode = if ('*' in path) Regex(".*" + path.split('*').joinToString("\\d+", transform = Regex::escape)) else null
+
+    fun covers(node: String) = clusterNode?.matches(node) ?: (allPaths.any(node::endsWith) || (path.startsWith("zram/") && node.endsWith("/$leaf")))
+
     val leaf = path.substringAfterLast('/')
     val key = "saved_probe_" + (keyName ?: if (group == "Tasks") path.removePrefix("/dev/cpuctl/").removePrefix("/dev/stune/").replace('/', '_') else leaf).replace('.', '_')
     val values = choices.map { it.toString() } + words
@@ -52,6 +57,7 @@ internal data class KernelOption(
         path.startsWith("queue/") -> DataDisk.detect(root)?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/$path" }
         path == CORE_CTL -> RootManager.execRoot("ls -d ${RootManager.shellQuote("$root/sys/devices/system/cpu")}/cpu[0-9]*/$path").out
             .lines().filter { it.endsWith("/$path") }
+        clusterNode != null -> RootManager.execRoot("ls -d ${RootManager.shellQuote(root)}$path").out.lines().filter(::covers)
         path == WRITE_BOOSTER -> listOfNotNull(DataDisk.detect(root)?.ufsHost(root)?.let { "$it/$path" })
         path.startsWith("zram/") -> listOfNotNull(ZramManager.sysPath(root)?.let { "$it/$leaf" })
         else -> allPaths.map { root + it }.let { all -> listOf(all.firstOrNull { RootManager.nodeExists(it) } ?: all.first()) }
@@ -141,6 +147,11 @@ internal val kernelOptions = listOf(
         listOf(0L, 40L, 80L, 120L, 200L), otherPaths = listOf(
             "/sys/devices/system/cpu/cpu_boost/input_boost_ms", "/proc/sys/walt/input_boost/input_boost_ms"
         )),
+    // Exynos: governor шукає частоту з найменшими витратами, не нижчу за потрібну, а частка в тисячних каже, наскільки до неї піднятися.
+    KernelOption("Cpu", "/sys/kernel/ems/ego/coregroup*/ratio", R.string.probe_ego_ratio, R.string.probe_ego_ratio_help,
+        listOf(0L, 250L, 500L, 750L, 1000L), keyName = "ego_ratio"),
+    KernelOption("Cpu", "/sys/kernel/ems/energy_step/coregroup*/no_work_press_ratio", R.string.probe_esg_idle, R.string.probe_esg_idle_help,
+        listOf(25L, 50L, 75L, 100L), keyName = "esg_no_work_press_ratio"),
     KernelOption("Tasks", "/dev/cpuctl/dex2oat/cpu.uclamp.min", R.string.probe_dex_min, R.string.probe_dex_min_help,
         listOf(0L, 5L, 10L, 15L)),
     KernelOption("Tasks", "/dev/cpuctl/dex2oat/cpu.uclamp.max", R.string.probe_dex_max, R.string.probe_dex_max_help,

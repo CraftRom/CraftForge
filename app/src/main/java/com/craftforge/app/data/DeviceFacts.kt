@@ -39,12 +39,24 @@ object DeviceFacts {
         RomRule("Xtended", "Xtended", "ro.xtended.version"),
         RomRule("SparkOS", "SparkOS", "ro.spark.version"),
         RomRule("RisingOS", "RisingOS", "ro.rising.version"),
+        RomRule("AxionOS", "AxionOS", "ro.axion.build.version", "ro.axion.version"),
+        RomRule("Infinity X", "Project Infinity X", "ro.infinity.version"),
+        RomRule("VoltageOS", "VoltageOS", "ro.voltage.version"),
+        RomRule("YAAP", "YAAP", "ro.yaap.build.version", "ro.yaap.version"),
+        RomRule("Matrixx", "Project Matrixx", "ro.matrixx.build.version", "ro.matrixx.version"),
+        RomRule("Lunaris", "Lunaris AOSP", "ro.lunaris.build.version", "ro.lunaris.version"),
+        RomRule("AlphaDroid", "AlphaDroid", "ro.alpha.build.version", "ro.alpha.version"),
+        RomRule("Clover", "The Clover Project", "ro.clover.build.version", "ro.clover.version"),
+        RomRule("BlissRoms", "BlissRoms", "ro.bliss.version"),
         RomRule("LineageOS", "LineageOS", "ro.lineage.version")
     )
 
     /** Загальна назва, яку може взяти й інша прошивка, тож дивимося на значення: `PixelOS_husky-17.2-20261010`. */
     private const val PIXEL_OS_BUILD = "ro.custom.version"
     private val PIXEL_OS_VERSION = Regex("^PixelOS_.*?-(\\d+(?:\\.\\d+)*)-")
+
+    /** Мітки, де версія стоїть посеред назви збірки: `VoltageOS-6.4-OFFICIAL`, `Matrixx-v11.9.0-Official-…`. */
+    private val VERSION_IN_NAME = Regex("^(?:VoltageOS|Matrixx[^-]*)-v?(\\d+(?:\\.\\d+)*)-")
 
     val CUSTOM_ROM_PROPS: List<String> = CUSTOM_RULES.flatMap { it.props.toList() }
 
@@ -79,7 +91,8 @@ object DeviceFacts {
         fun first(keys: Array<out String>): String? =
             keys.firstNotNullOfOrNull { key ->
                 val value = HardwareFacts.valid(prop(key))
-                if (key == PIXEL_OS_BUILD) value?.let(PIXEL_OS_VERSION::find)?.groupValues?.get(1) else value
+                if (key == PIXEL_OS_BUILD) value?.let(PIXEL_OS_VERSION::find)?.groupValues?.get(1)
+                else value?.let(VERSION_IN_NAME::find)?.groupValues?.get(1) ?: value
             }
 
         for (rule in CUSTOM_RULES) {

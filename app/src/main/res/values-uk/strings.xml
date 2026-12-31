@@ -212,6 +212,8 @@
     <string name="cpu_sched_boost_subtitle">Пришвидшує реакцію системи. Рівень 1 найсильніший і найбільше витрачає батарею; сам він не вимикається.</string>
     <string name="cpu_migrate">Пороги міграції (Up/Down)</string>
     <string name="cpu_migrate_subtitle">Навантаження, за якого задачі переходять на потужні ядра й назад. Нижчі пороги — вища продуктивність.</string>
+    <string name="cpu_early_migrate">Ранні пороги міграції (Up/Down)</string>
+    <string name="cpu_early_migrate_subtitle">Окремі пороги для пов’язаних потоків застосунку. На новіших ядрах діють, лише коли нижчі за загальні.</string>
     <string name="cpu_init_util">Початкова вага задачі</string>
     <string name="cpu_init_util_subtitle">Наскільки «важкою» вважається нова задача. Вище — CPU швидше розганяється.</string>
     <string name="cpu_autogroup_subtitle">Групує процеси, щоб інтерфейс лишався чуйним під навантаженням.</string>
@@ -234,6 +236,8 @@
     <string name="cpu_migrate_default">85 75 (Типово)</string>
     <string name="cpu_migrate_performance">75 65 (Продуктивність)</string>
     <string name="cpu_migrate_gaming">60 50 (Ігри)</string>
+    <string name="cpu_early_migrate_default">95 85 (Типово)</string>
+    <string name="cpu_early_migrate_sooner">85 75 (Раніше)</string>
     <string name="cpu_init_util_0">0 (Макс. економія)</string>
     <string name="cpu_init_util_15">15 (Баланс)</string>
     <string name="cpu_init_util_30">30 (Продуктивність)</string>
@@ -1657,6 +1661,10 @@
     <string name="probe_wb_help">Швидкий буфер запису накопичувача. 1 пришвидшує великі записи, 0 вимикає буфер.</string>
     <string name="probe_input_boost">Тривалість прискорення від дотику</string>
     <string name="probe_input_boost_help">Скільки мілісекунд процесор тримає вищу частоту після дотику. 0 вимикає прискорення й економить батарею.</string>
+    <string name="probe_ego_ratio">Найощадніша частота</string>
+    <string name="probe_ego_ratio_help">Діє з governor-ом energy_aware. 1000 — піднімати частоту до тієї, що витрачає найменше енергії на ту саму роботу, 0 — тримати лише потрібну навантаженню. Вплив на батарею залежить від телефона.</string>
+    <string name="probe_esg_idle">Навантаження вільних ядер</string>
+    <string name="probe_esg_idle_help">Діє з governor-ом energy_step. Скільки відсотків недавнього навантаження враховувати, коли ядру нічого виконувати. Менше число швидше знижує частоту й економить батарею.</string>
     <string name="probe_dex_min">Нижня межа CPU для компілятора</string>
     <string name="probe_dex_min_help">Мінімальне завантаження CPU у відсотках для dex2oat. Вищі значення можуть посилити нагрів під час встановлення.</string>
     <string name="probe_swap_recovery_failed">Не вдалося підтвердити роботу swap. Збережіть дані та перезавантажте пристрій.</string>

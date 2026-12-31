@@ -116,13 +116,24 @@ class FeatureSupportTest {
         val root = tmp.newFolder("fs")
         RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
         fun node(path: String) = File(root, path).apply { parentFile!!.mkdirs(); writeText("90") }
-        fun support() = runBlocking { FeatureSupport(root.path).check() }.flatMap { it.features }.single { it.title == R.string.cpu_migrate }.support
+        fun support() = runBlocking { FeatureSupport(root.path).check() }.flatMap { it.features }.filter { it.title == R.string.cpu_migrate || it.title == R.string.cpu_early_migrate }.map { it.support }
         node("proc/sys/walt/sched_upmigrate")
-        assertEquals(Support.AVAILABLE, support())
+        node("proc/sys/walt/sched_early_upmigrate")
+        assertEquals(listOf(Support.AVAILABLE, Support.AVAILABLE), support())
         node("proc/sys/walt/cluster0/sched_topapp_updownmigrate")
         RootManager.clearNodeCaches()
-        assertEquals(Support.MISSING, support())
+        assertEquals(listOf(Support.MISSING, Support.MISSING), support())
         assertTrue(CpuTweak.DOWN_MIGRATE.usableNodes(root.path).isEmpty())
+        assertTrue(CpuTweak.EARLY_DOWN_MIGRATE.usableNodes(root.path).isEmpty())
+    }
+
+    @Test
+    fun `touch boost of mediatek is found`() {
+        val root = tmp.newFolder("fs")
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        File(root, "proc/touch_boost/enable").apply { parentFile!!.mkdirs(); writeText("1") }
+        val found = runBlocking { FeatureSupport(root.path).check() }.flatMap { it.features }.single { it.title == R.string.cpu_touchboost }
+        assertEquals(Feature(R.string.cpu_touchboost, Support.AVAILABLE, "/proc/touch_boost/enable"), found)
     }
 
     @Test
@@ -153,7 +164,7 @@ class FeatureSupportTest {
     @Test
     fun `every tweak of the app is listed`() {
         // Пороги міграції в застосунку — один рядок.
-        assertEquals(CpuTweak.entries.toSet() - CpuTweak.DOWN_MIGRATE, FeatureSupport.CPU_TITLES.keys)
+        assertEquals(CpuTweak.entries.toSet() - CpuTweak.DOWN_MIGRATE - CpuTweak.EARLY_DOWN_MIGRATE, FeatureSupport.CPU_TITLES.keys)
         val listed = FeatureSupport.TASK_TITLES.keys + FeatureSupport.STORAGE_TITLES.keys + FeatureSupport.NETWORK_TITLES.keys
         assertEquals(SavedNodeTweaks.nodeKeys, listed)
         assertTrue(listed.all { SavedNodeTweaks.nodesOf(it).isNotEmpty() })

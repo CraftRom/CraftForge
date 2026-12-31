@@ -59,6 +59,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_eas, R.string.cpu_eas_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_sched_boost, R.string.cpu_sched_boost_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_migrate, R.string.cpu_migrate_subtitle),
+    SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_early_migrate, R.string.cpu_early_migrate_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_init_util, R.string.cpu_init_util_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_autogroup, R.string.cpu_autogroup_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_capacity_margin, R.string.cpu_capacity_margin_subtitle),

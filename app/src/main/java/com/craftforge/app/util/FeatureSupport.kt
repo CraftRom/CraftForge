@@ -121,6 +121,7 @@ class FeatureSupport internal constructor(private val root: String) {
             CpuTweak.EAS to R.string.cpu_eas,
             CpuTweak.SCHED_BOOST to R.string.cpu_sched_boost,
             CpuTweak.UP_MIGRATE to R.string.cpu_migrate,
+            CpuTweak.EARLY_UP_MIGRATE to R.string.cpu_early_migrate,
             CpuTweak.INIT_TASK_UTIL to R.string.cpu_init_util,
             CpuTweak.AUTOGROUP to R.string.cpu_autogroup,
             CpuTweak.CAPACITY_MARGIN to R.string.cpu_capacity_margin,

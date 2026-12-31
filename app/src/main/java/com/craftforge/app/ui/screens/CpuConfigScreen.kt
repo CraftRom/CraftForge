@@ -26,6 +26,7 @@ import com.craftforge.app.util.FrequencyLimits
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.KernelValidation
 import com.craftforge.app.util.NodeValues
+import com.craftforge.app.util.ThresholdPair
 import com.craftforge.app.util.TweakPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -69,6 +70,12 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         stringResource(R.string.cpu_migrate_performance),
         stringResource(R.string.cpu_migrate_gaming)
     )
+    val earlyMigrateLevels = listOf(
+        stringResource(R.string.cpu_early_migrate_default),
+        stringResource(R.string.cpu_early_migrate_sooner),
+        stringResource(R.string.cpu_migrate_performance),
+        stringResource(R.string.cpu_migrate_gaming)
+    )
     val initUtilLevels = listOf(
         stringResource(R.string.cpu_init_util_0),
         stringResource(R.string.cpu_init_util_15),
@@ -86,7 +93,6 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     // Твіки планувальника: лише ті, що є в цьому ядрі
     // ----------------------------
     val tweaks = remember { mutableStateMapOf<CpuTweak, String>() }
-    val hasMigrate = CpuTweak.UP_MIGRATE in tweaks && CpuTweak.DOWN_MIGRATE in tweaks
 
     // ----------------------------
     // Per-cluster state maps
@@ -482,25 +488,32 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 if (CpuTweak.SCHED_BOOST in tweaks) add {
                     LevelTweak(CpuTweak.SCHED_BOOST, R.string.cpu_sched_boost, R.string.cpu_sched_boost_subtitle, schedBoostLevels, tweaks, ::labelFor, styles, ::setTweak)
                 }
-                if (hasMigrate) add {
-                    val title = stringResource(R.string.cpu_migrate)
-                    val current = listOf(CpuTweak.UP_MIGRATE, CpuTweak.DOWN_MIGRATE).joinToString(" ") { NodeValues.collapse(tweaks[it].orEmpty()) }
+                for (pair in ThresholdPair.entries) if (pair.low in tweaks && pair.high in tweaks) add {
+                    val isEarly = pair == ThresholdPair.EARLY
+                    val levels = if (isEarly) earlyMigrateLevels else migrateLevels
+                    val title = stringResource(if (isEarly) R.string.cpu_early_migrate else R.string.cpu_migrate)
+                    // Спершу поріг переходу вгору, потім униз.
+                    val current = (if (isEarly) listOf(pair.low, pair.high) else listOf(pair.high, pair.low)).joinToString(" ") {
+                        val raw = tweaks[it].orEmpty()
+                        NodeValues.collapse(if (isEarly) ThresholdPair.percents(raw) else raw)
+                    }
                     SettingsDropdownRow(
                         title = title,
-                        subtitle = stringResource(R.string.cpu_migrate_subtitle),
-                        currentValue = labelFor(current, migrateLevels),
-                        availableValues = migrateLevels,
+                        subtitle = stringResource(if (isEarly) R.string.cpu_early_migrate_subtitle else R.string.cpu_migrate_subtitle),
+                        currentValue = labelFor(current, levels),
+                        availableValues = levels,
                         isRooted = true,
                         styles = styles,
                         onValueSelected = { selected ->
                             val parts = selected.substringBefore(" (").trim().split(" ").filter { it.isNotBlank() }
                             if (parts.size < 2) return@SettingsDropdownRow
                             val (up, down) = parts
-                            tweaks[CpuTweak.UP_MIGRATE] = up
-                            tweaks[CpuTweak.DOWN_MIGRATE] = down
+                            val (low, high) = if (isEarly) parts.map { ThresholdPair.margin(it.toInt()) } else listOf(down, up)
+                            tweaks[pair.low] = low
+                            tweaks[pair.high] = high
                             launchTweak {
-                                val failed = KernelControlEngine.setMigrateThresholds(up, down).firstOrNull { !it.ok }
-                                if (failed == null) prefs.edit { CpuTweak.UP_MIGRATE.save(this, up); CpuTweak.DOWN_MIGRATE.save(this, down) }
+                                val failed = KernelControlEngine.setThresholds(pair, low, high).firstOrNull { !it.ok }
+                                if (failed == null) prefs.edit { pair.low.save(this, low); pair.high.save(this, high) }
                                 refreshTweaks()
                                 if (failed != null) reportFailure(title, failed)
                             }
