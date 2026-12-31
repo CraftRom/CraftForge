@@ -149,7 +149,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
     private fun readNodes(patterns: List<String>): String {
         val globs = patterns.joinToString(" ") { "$root$it" }
         return nodes(
-            "for f in $globs; do [ -f \"\$f\" ] || { " +
+            // Саме читання загальних порогів закрило б групові: див. CpuTweak.usableNodes.
+            "for f in $globs; do case \$f in */sched_*migrate*) [ -e $root${CpuTweak.GROUP_THRESHOLDS} ] && { echo \"- \$f: skipped\"; continue; };; esac; [ -f \"\$f\" ] || { " +
                 // Заборонений вузол не можна сплутати з відсутнім: від цього залежить, чи потрібна його підтримка.
                 "case \"\$(LC_ALL=C stat \"\$f\" 2>&1)\" in *'ermission denied'*) echo \"- \$f: denied\"; continue;; esac; " +
                 // Зірочка лишилася б і тоді, коли каталог є, але переглянути його не дозволено.
@@ -223,7 +224,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
         val default = DiagnosticsReport(root = "")
 
         /** Режим, шлях, а далі значення або відмова. */
-        private val NODE = Regex("^\\S+ (/.+?)(?: = |: denied$|: not listed$)")
+        private val NODE = Regex("^\\S+ (/.+?)(?: = |: denied$|: not listed$|: skipped$)")
 
         private const val MAX_VALUE = 600
         private const val SECTION_TIMEOUT_SEC = 40L
@@ -237,7 +238,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "$CPU/possible", "$CPU/online", "$CPU/cpu[0-9]*/online", "$CPU/cpu[0-9]*/cpu_capacity",
                 "$CPU/cpufreq/policy*/related_cpus", "$CPU/cpufreq/policy*/cpuinfo_m*_freq",
                 "$CPU/cpufreq/policy*/scaling_*", "$CPU/cpufreq/policy*/*/*rate_limit_us",
-                "$CPU/cpufreq/policy*/*/hispeed*", "$CPU/cpufreq/boost"
+                "$CPU/cpufreq/policy*/*/hispeed*", "$CPU/cpufreq/boost",
+                "/proc/ppm/enabled", "/proc/ppm/policy_status", "/proc/ppm/policy/hard_userlimit_max_cpu_freq", "/proc/ppm/dump_cluster_*_dvfs_table"
             ),
             "Scheduler" to listOf(
                 "/proc/sys/kernel/sched_*", "/proc/sys/walt/*", "/proc/sys/walt/input_boost/*",

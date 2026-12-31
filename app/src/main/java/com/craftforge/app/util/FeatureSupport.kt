@@ -38,7 +38,7 @@ class FeatureSupport internal constructor(private val root: String) {
                     else Feature(title, Support.READ_ONLY, shown(path))
             }
             if (tweak.dependsOnGovernor) return@map feature(title, tweak.activePaths(clusters, root), needsGovernor = true)
-            feature(title, tweak.nodes.map { root + it }).let {
+            feature(title, tweak.usableNodes(root).map { root + it }).let {
                 // Від 6.7 цей вузол порожній і нічого не приймає, поки якийсь кластер працює не на schedutil.
                 val isEmpty = tweak == CpuTweak.EAS && it.support == Support.AVAILABLE && RootManager.readNode(root + it.node) == null
                 if (isEmpty) it.copy(support = Support.UNVERIFIED) else it

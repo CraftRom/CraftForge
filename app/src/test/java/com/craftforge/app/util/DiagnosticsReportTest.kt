@@ -70,6 +70,18 @@ class DiagnosticsReportTest {
     }
 
     @Test
+    fun `report does not touch thresholds that lock the ones of task groups`() {
+        node("proc/sys/walt/sched_upmigrate", "95\n")
+        node("proc/sys/walt/sched_early_upmigrate", "90\n")
+        node("proc/sys/walt/sched_boost", "0\n")
+        node("proc/sys/walt/cluster0/sched_topapp_updownmigrate", "80\t70\n")
+        val report = DiagnosticsReport(root.path).build(app)
+        assertTrue(report, "/proc/sys/walt/sched_upmigrate: skipped" in report)
+        assertTrue(report, "/proc/sys/walt/sched_early_upmigrate: skipped" in report)
+        assertTrue(report, "/proc/sys/walt/sched_boost = 0" in report)
+    }
+
+    @Test
     fun `report without root says why and still lists readable nodes`() {
         val su = File(folder.root, "denied").apply { writeText("#!/bin/sh\necho 'Permission denied' >&2\nexit 1\n"); setExecutable(true) }
         RootManager.resetForTests(listOf(su.path))

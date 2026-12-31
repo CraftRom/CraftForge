@@ -308,7 +308,7 @@ object KernelControlEngine {
             tweak.nodes.firstOrNull { RootManager.readNode(it, true) != null }
         )
         resolved[tweak]?.let { return@withContext listOf(it).filter(String::isNotEmpty) }
-        for (node in tweak.nodes) {
+        for (node in tweak.usableNodes()) {
             if (RootManager.nodeWritableOrNull(node) ?: return@withContext null) {
                 resolved[tweak] = node
                 return@withContext listOf(node)

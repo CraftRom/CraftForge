@@ -66,6 +66,27 @@ class ChargeLimiterTest {
         assertEquals("100", threshold.readText())
     }
 
+    /** Ядра Samsung: 0 після завантаження означає «без межі». */
+    @Test
+    fun `samsung charging stops by its own limit`() {
+        val limit = node("batt_full_capacity", "0")
+        val slate = node("batt_slate_mode", "0")
+        val limiter = limiter()
+        assertTrue(limiter.update(50, 80))
+        assertEquals("80", limit.readText())
+        assertTrue(limiter.release())
+        assertEquals("0", limit.readText())
+
+        assertTrue(limiter.update(50, 100))
+        assertEquals("0", limit.readText())
+        // Захист батареї в налаштуваннях телефона суворіший за межу застосунку.
+        limit.writeText("80")
+        assertTrue(limiter.update(50, 90))
+        assertEquals("80", limit.readText())
+        assertEquals("0", slate.readText())
+        assertFalse(limiter.isActive)
+    }
+
     @Test
     fun `older kernels and other makers have their own nodes`() {
         val nodes = mapOf(

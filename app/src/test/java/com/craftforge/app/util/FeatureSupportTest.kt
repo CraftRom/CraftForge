@@ -112,6 +112,20 @@ class FeatureSupportTest {
     }
 
     @Test
+    fun `global migration thresholds are not offered next to the ones of task groups`() {
+        val root = tmp.newFolder("fs")
+        RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
+        fun node(path: String) = File(root, path).apply { parentFile!!.mkdirs(); writeText("90") }
+        fun support() = runBlocking { FeatureSupport(root.path).check() }.flatMap { it.features }.single { it.title == R.string.cpu_migrate }.support
+        node("proc/sys/walt/sched_upmigrate")
+        assertEquals(Support.AVAILABLE, support())
+        node("proc/sys/walt/cluster0/sched_topapp_updownmigrate")
+        RootManager.clearNodeCaches()
+        assertEquals(Support.MISSING, support())
+        assertTrue(CpuTweak.DOWN_MIGRATE.usableNodes(root.path).isEmpty())
+    }
+
+    @Test
     fun `schedtune is listed only where the kernel has it`() {
         val root = tmp.newFolder("fs")
         RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
