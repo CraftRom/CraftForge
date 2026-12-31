@@ -11,6 +11,9 @@ Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` with JDK 21 and Androi
 | Multi-cluster device with only BIG, LITTLE or cluster sensors | Compare the displayed temperature with the hottest valid cluster reading. A disabled sensor reporting −273 must be ignored. |
 | MediaTek GED | Compare the current limit with the explicit OPP index in the driver table. Test missing rows, duplicate indices and writes using GpuDriversTest and MediaTekOppTest, without changing hardware limits. |
 | Dimensity 9400 | The GED limit node returns a journal line after the OPP index. Set a GPU limit and confirm that it is reported as applied and survives a refresh. |
+| MediaTek with PPM (Helio G95, Dimensity 1100) | `/proc/ppm` overwrites `scaling_max_freq`. Set a CPU limit, load the CPU for a minute and confirm that the limit stays. Then return to Stock and check that `hard_userlimit_max_cpu_freq` shows `-1`. |
+| Snapdragon 8 Elite Gen 5 | The kernel accepts either global or per-group migration thresholds until reboot, and even a read picks one. The app must not offer or read the global ones. |
+| Samsung | `batt_full_capacity` holds the charge limit. Compare it with battery protection in the phone settings, which stays in force when it is stricter. Its mode label cannot be read, so set the protection again after using a stricter limit. |
 | Exynos 2200 or newer (Xclipse) | The GPU table is in kHz, while Mali on Exynos uses MHz. Compare the listed clocks with the chip’s specification. |
 | OnePlus, OPPO or realme | The charge switch is in `/sys/class/oplus_chg/battery`. Set a limit just above the current level, check that charging stops there and resumes 5% lower. |
 | Narrow phone or split screen | At 320 dp and 150% font size, check that the confirmation question, countdown and both actions fit. TrialUiTest shows the banner without applying a tweak. |

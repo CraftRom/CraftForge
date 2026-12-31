@@ -95,7 +95,7 @@ class ChargeLimiter internal constructor(
         val saved = savedThreshold()?.takeIf { current in it.ours }
         // Не наше значення задала прошивка, тож тепер початкове саме воно.
         val original = saved?.original ?: current
-        val target = minOf(limit, original)
+        val target = if (limit < (original.takeIf { it > 0 } ?: 100)) limit else original
         if (current != target) {
             val boot = boot() ?: return false
             // Зберігаємо до запису: застосунок можуть завершити між ними.
@@ -168,7 +168,8 @@ class ChargeLimiter internal constructor(
     private fun value(node: Node) = RootManager.readNode(root + node.path, forceRefresh = true)?.trim()
 
     /** null — значення невідоме, а отже, його не можна й змінювати: повернути було б нічого. */
-    private fun threshold(node: Node): Int? = value(node)?.toIntOrNull()?.takeIf { it in 1..100 }
+    private fun threshold(node: Node): Int? =
+        value(node)?.toIntOrNull()?.takeIf { it in 1..100 || (it == 0 && node.path == SAMSUNG_LIMIT) }
 
     private fun boot(): String? = RootManager.readNode("$root/proc/sys/kernel/random/boot_id")
 
@@ -230,12 +231,16 @@ class ChargeLimiter internal constructor(
         private const val BATTERY = "/sys/class/power_supply/battery"
         private const val CAPACITY = "$BATTERY/capacity"
 
+        /** Драйвер сам зупиняє заряджання на цьому рівні; 0 тут, як і 100, означає «без межі». */
+        private const val SAMSUNG_LIMIT = "$BATTERY/batt_full_capacity"
+
         /** Від найнадійнішого до найгрубішого: `input_suspend` відключає весь кабель, і телефон живиться від батареї. */
         private val NODES = listOf(
             Node("$BATTERY/charge_control_end_threshold", run = "100", stop = null),
             Node("/sys/devices/platform/google,charger/charge_stop_level", run = "100", stop = null),
             // Pixel із ядрами 4.9–4.19.
             Node("/sys/devices/platform/soc/soc:google,charger/charge_stop_level", run = "100", stop = null),
+            Node(SAMSUNG_LIMIT, run = "100", stop = null),
             Node("$BATTERY/charging_enabled", run = "1", stop = "0"),
             Node("$BATTERY/battery_charging_enabled", run = "1", stop = "0"),
             Node("$BATTERY/mmi_charging_enable", run = "1", stop = "0"),

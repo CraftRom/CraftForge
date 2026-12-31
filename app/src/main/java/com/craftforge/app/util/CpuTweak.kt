@@ -97,6 +97,13 @@ enum class CpuTweak(
     /** Поріг переходу між кластерами: вузол має по стовпчику на кожен перехід. */
     val isThreshold: Boolean get() = this == UP_MIGRATE || this == DOWN_MIGRATE
 
+    /**
+     * Ядро 6.12 (Snapdragon 8 Elite Gen 5) має або загальні пороги, або окремі для груп задач: перше ж звернення до
+     * одних, навіть читання, закриває інші до перезавантаження. Тому загальних там не чіпаємо взагалі.
+     */
+    internal fun usableNodes(root: String = ""): List<String> =
+        if (isThreshold && RootManager.nodeExists(root + GROUP_THRESHOLDS)) emptyList() else nodes
+
     /** Існує, лише поки активний відповідний governor. */
     val dependsOnGovernor: Boolean get() = governorNodes.isNotEmpty() || this == INTERACTIVE_HISPEED
 
@@ -120,5 +127,9 @@ enum class CpuTweak(
 
     fun save(editor: SharedPreferences.Editor, value: String) {
         editor.putString(prefKeys.first(), value)
+    }
+
+    companion object {
+        internal const val GROUP_THRESHOLDS = "/proc/sys/walt/cluster0/sched_topapp_updownmigrate"
     }
 }

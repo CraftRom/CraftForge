@@ -430,7 +430,9 @@ object RootManager {
         // Old trial journals can still contain thermal switch changes.
         if (CpuTweak.THERMAL.nodes.any { path.endsWith(it) }) return "false"
         val reset = if (path.endsWith("/sched_boost") && value != "0") "printf %s 0 > ${shQuote(path)} && " else ""
-        return "${reset}printf %s ${shQuote(value)} > ${shQuote(path)}"
+        // PPM першим: інакше він одразу переписав би межу попередньою. На оновлення йому потрібна мить.
+        val ppm = PpmLimits.command(path, value)?.let { "$it; sleep 0.1; " }.orEmpty()
+        return "$ppm${reset}printf %s ${shQuote(value)} > ${shQuote(path)}"
     }
 
     /**
@@ -527,7 +529,8 @@ object RootManager {
                 val node = path(writes[i])
                 val original = if (writes[i].isMax) currentMax else currentMin
                 val now = readNode(node, forceRefresh = true)?.toLongOrNull()
-                if (now == original && !results[i].limited) continue
+                // У PPM могла лишитися нова межа, навіть якщо сам вузол її не показує.
+                if (now == original && !results[i].limited && !PpmLimits.controls(node)) continue
                 if (now == null || now != results[i].out.toLongOrNull() ||
                     !writeNode(node, original.toString(), skipIfSame = false).ok) restored = false
             }
