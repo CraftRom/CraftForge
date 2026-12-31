@@ -23,6 +23,23 @@ class BootLogTest {
         expected.forEach { (reason, cause) -> assertEquals(reason, cause, BootLog.causeOf(reason)) }
     }
 
+    /** Назви з bootstat: коли Android причини не впізнає, він ставить `reboot,` перед назвою від завантажувача. */
+    @Test
+    fun `a fault is not called a normal restart`() {
+        val expected = mapOf(
+            "reboot,undervoltage" to BootCause.POWER_LOSS, "reboot,uvlo,pmic,main" to BootCause.POWER_LOSS,
+            "reboot,powerloss" to BootCause.POWER_LOSS, "reboot,smpl_timeout,pmic,main" to BootCause.POWER_LOSS,
+            "reboot,tsd,pmic,sub" to BootCause.HEAT,
+            "reboot,ocp,pmic,if" to BootCause.UNKNOWN, "reboot,rescueparty" to BootCause.UNKNOWN,
+            "reboot,dm-verity_device_corrupted" to BootCause.UNKNOWN, "reboot,userspace_failed,shutdown_aborted" to BootCause.UNKNOWN,
+            "reboot,unknown12" to BootCause.UNKNOWN, "reboot,kernel_power_off_charging__reboot_system" to BootCause.UNKNOWN,
+            "reboot,changed" to BootCause.UNKNOWN,
+            "reboot,bootloader" to BootCause.USER, "reboot,factory_reset" to BootCause.USER, "shutdown,userrequested" to BootCause.USER,
+            "reboot,userspace_failed,watchdog_triggered" to BootCause.WATCHDOG, "reboot,unattended,ota" to BootCause.UPDATE
+        )
+        expected.forEach { (reason, cause) -> assertEquals(reason, cause, BootLog.causeOf(reason)) }
+    }
+
     @Test
     fun `only system failures are listed, newest first`() {
         val out = """

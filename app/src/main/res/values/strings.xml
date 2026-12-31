@@ -1418,6 +1418,7 @@
     <string name="boot_watchdog">The system froze</string>
     <string name="boot_heat">Overheating</string>
     <string name="boot_low_battery">Battery was empty</string>
+    <string name="boot_power_loss">Power was lost</string>
     <string name="boot_hard_reset">Forced restart</string>
     <string name="boot_unknown">Unknown reason</string>
     <string name="boot_events">Recent system failures</string>

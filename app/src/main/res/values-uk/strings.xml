@@ -1363,6 +1363,7 @@
     <string name="boot_watchdog">Система зависла</string>
     <string name="boot_heat">Перегрів</string>
     <string name="boot_low_battery">Розрядилася батарея</string>
+    <string name="boot_power_loss">Зникло живлення</string>
     <string name="boot_hard_reset">Примусове перезавантаження</string>
     <string name="boot_unknown">Причина невідома</string>
     <string name="boot_events">Останні збої системи</string>
