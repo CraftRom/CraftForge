@@ -1,6 +1,7 @@
 package com.craftforge.app.ui.screens
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
@@ -8,11 +9,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.craftforge.app.service.StartFailure
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.theme.infoCardStyles
@@ -25,8 +32,13 @@ import com.craftforge.app.util.Night
 import com.craftforge.app.util.Reading
 import com.craftforge.app.util.ScreenUse
 import com.craftforge.app.util.TweakProfiles
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +63,30 @@ class ResultsScreensTest {
             }
             assertEquals(2, starts)
         }
+    }
+
+    /** Інакше згорнутий застосунок замерз би з чужим профілем, а числа були б із фонових ядер. */
+    @Test
+    fun `leaving the app stops the measurement but a rotation does not`() {
+        val scenario = compose.activityRule.scenario
+        lateinit var model: MeasureModel
+        fun show(activity: ComponentActivity) = activity.setContent { DeviceTheme { MeasureScreen(isRooted = false, onBack = {}) } }
+        scenario.onActivity { activity ->
+            val factory = viewModelFactory { initializer { MeasureModel(activity.application, measure = { _, _ -> awaitCancellation() }) } }
+            model = ViewModelProvider(activity, factory)[MeasureModel::class.java]
+            show(activity)
+            model.start()
+        }
+        compose.waitForIdle()
+        scenario.recreate()
+        scenario.onActivity(::show)
+        compose.waitForIdle()
+        assertTrue(model.isRunning)
+        scenario.moveToState(Lifecycle.State.CREATED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertFalse(model.isRunning)
+        compose.onNodeWithText("Зупинено, бо CraftForge згорнули", substring = true).assertExists()
     }
 
     @Test
@@ -112,6 +148,26 @@ class ResultsScreensTest {
         compose.waitForIdle()
         compose.onNodeWithText("за годину менше", substring = true).assertDoesNotExist()
         compose.onNodeWithText("щонайменше 2 години без заряджання", substring = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rEG-ldrtl")
+    fun `profiles are compared on phones with other digits`() {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+        try {
+            assertEquals("\u0662", "%d".format(2))
+            val hour = 3_600_000L
+            fun sample(hours: Int, percent: Int, profile: String) = BatterySample(hours * hour, percent, false, false, profile)
+            val samples = listOf(sample(0, 95, TweakProfiles.STOCK), sample(5, 75, "economy"), sample(10, 65, "economy"))
+            compose.setContent { DeviceTheme { androidx.compose.foundation.layout.Column { BatteryPeriodCards(BatteryHistory.period(samples, 0, 10 * hour, isRecording = false)) } } }
+            compose.onNodeWithText("per hour less", substring = true).assertExists()
+            // Початок графіка ліворуч і там, де решта екрана віддзеркалена.
+            fun left(time: Long) = compose.onAllNodesWithText(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(time)))[0].getBoundsInRoot().left
+            assertTrue(left(0) < left(10 * hour))
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     @Test

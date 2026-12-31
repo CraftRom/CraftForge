@@ -650,6 +650,7 @@
     <string name="measure_running">Вимірювання. Не торкайтеся телефона…</string>
     <string name="measure_how">Виміряйте, змініть твіки чи профіль і виміряйте ще раз. Триває близько 15 секунд. Числа придатні лише для порівняння цього телефона із самим собою.</string>
     <string name="measure_changed">Під час вимірювання змінилися твіки, тому результат не збережено.</string>
+    <string name="measure_left">Зупинено, бо CraftForge згорнули. Виміряйте ще раз і не згортайте його до кінця.</string>
     <string name="measure_failed">Не вдалося виміряти.</string>
     <string name="measure_before">До</string>
     <string name="measure_after">Після</string>

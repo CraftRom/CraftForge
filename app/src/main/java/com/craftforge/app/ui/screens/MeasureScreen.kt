@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.widget.Toast
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.craftforge.app.R
@@ -107,6 +109,11 @@ fun MeasureScreen(isRooted: Boolean, onBack: () -> Unit) {
         view.keepScreenOn = isRunning
         onDispose { view.keepScreenOn = false }
     }
+    // Згорнутий застосунок працює на слабших ядрах, а за мить Android його заморожує — разом із чужим профілем, якщо триває порівняння.
+    val activity = LocalActivity.current
+    LifecycleStartEffect(model) {
+        onStopOrDispose { if (activity?.isChangingConfigurations != true) model.leave() }
+    }
 
     var isClearing by rememberSaveable { mutableStateOf(false) }
     if (isClearing) {
@@ -121,7 +128,7 @@ fun MeasureScreen(isRooted: Boolean, onBack: () -> Unit) {
             StyledBlockCard(title = "", styles = styles) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
-                        stringResource(if (model.isComparing) R.string.compare_running else if (isRunning) R.string.measure_running else R.string.measure_how),
+                        stringResource(if (model.isComparing) R.string.compare_running else if (isRunning) R.string.measure_running else if (model.wasLeft) R.string.measure_left else R.string.measure_how),
                         color = styles.mutedTextColor,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -176,6 +183,10 @@ internal class MeasureModel(
     var isComparing by mutableStateOf(false)
         private set
 
+    /** Останнє вимірювання зупинилося, бо застосунок згорнули. */
+    var wasLeft by mutableStateOf(false)
+        private set
+
     fun start() = launch {
         val done = measure(app) { progress = it }
         if (done == null) toast(app, R.string.measure_changed) else all = withContext(Dispatchers.IO) { store.add(done) }
@@ -196,6 +207,7 @@ internal class MeasureModel(
     private fun launch(comparing: Boolean = false, work: suspend () -> Unit) {
         if (isRunning) return
         progress = 0f
+        wasLeft = false
         isComparing = comparing
         val measurement = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -216,6 +228,12 @@ internal class MeasureModel(
     }
 
     fun stop() { job?.cancel() }
+
+    fun leave() {
+        if (!isRunning) return
+        wasLeft = true
+        stop()
+    }
 
     fun clear() {
         all = emptyList()

@@ -60,6 +60,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.craftforge.app.R
 import com.craftforge.app.service.BatteryHistoryService
 import com.craftforge.app.ui.components.FadeSwitch
+import com.craftforge.app.ui.components.LeftToRight
 import com.craftforge.app.ui.components.LevelBar
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.components.ShareBar
@@ -116,7 +117,7 @@ internal fun NightsList(nights: List<Night>, styles: InfoCardStyles = infoCardSt
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "summary") { SummaryCard(stats, nights.size, styles) }
         if (nights.size > 1) item(key = "chart") {
-            StyledBlockCard(title = stringResource(R.string.nights_chart), styles = styles) { NightsChart(nights, stats.average, styles) }
+            StyledBlockCard(title = stringResource(R.string.nights_chart), styles = styles) { LeftToRight { NightsChart(nights, stats.average, styles) } }
         }
         stats.trend?.let { item(key = "trend") { TrendCard(it, styles) } }
         if (stats.profiles.isNotEmpty()) item(key = "profiles") { ProfilesCard(stats.profiles, styles) }
