@@ -247,7 +247,7 @@ private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: 
             }
             states[flag] = state
             if (!result.ok) {
-                val text = resources.getString(R.string.tweak_apply_failed, resources.getString(flag.title), result.err)
+                val text = resources.getString(R.string.tweak_apply_failed, resources.getString(flag.title), context.kernelFailure(result.err))
                 Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
             }
         }

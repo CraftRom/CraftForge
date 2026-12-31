@@ -86,7 +86,7 @@ fun RecommendationsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () ->
             isBusy = false
             changes++
             val text = failure?.let { (advice, error) ->
-                val reason = error.ifBlank { resources.getString(R.string.common_unknown) }
+                val reason = app.kernelFailure(error)
                 if (error == Recommendations.STALE) resources.getString(R.string.advice_stale, resources.getString(advice.title))
                 else resources.getString(R.string.tweak_apply_failed, resources.getString(advice.title), reason)
             } ?: resources.getString(R.string.advice_done)
