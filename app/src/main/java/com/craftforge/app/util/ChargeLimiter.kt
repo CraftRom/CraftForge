@@ -239,6 +239,8 @@ class ChargeLimiter internal constructor(
             Node("$BATTERY/charging_enabled", run = "1", stop = "0"),
             Node("$BATTERY/battery_charging_enabled", run = "1", stop = "0"),
             Node("$BATTERY/mmi_charging_enable", run = "1", stop = "0"),
+            // OnePlus, OPPO та realme тримають керування заряджанням у власному класі.
+            Node("/sys/class/oplus_chg/battery/mmi_charging_enable", run = "1", stop = "0"),
             Node("$BATTERY/input_suspend", run = "0", stop = "1"),
             Node("/sys/class/qcom-battery/input_suspend", run = "0", stop = "1"),
             Node("$BATTERY/batt_slate_mode", run = "0", stop = "1"),

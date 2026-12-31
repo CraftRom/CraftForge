@@ -122,6 +122,41 @@ class GpuDriversTest {
         assertEquals("1000 MHz", FrequencyLimits.label(state.frequencies[1], state.unitsPerMhz))
     }
 
+    /** Формат драйвера sgpu з ядра Exynos 2200. */
+    @Test
+    fun `exynos xclipse counts in kilohertz`() = runBlocking {
+        val base = "sys/kernel/gpu"
+        node("$base/gpu_governor", "conservative")
+        node("$base/gpu_freq_table", "303000 605000 1306000 ")
+        node("$base/gpu_min_clock", "0")
+        val max = node("$base/gpu_max_clock", "2147483647")
+        node("$base/gpu_clock", "605000")
+
+        val state = gpu.read()!!
+        assertEquals("1306 MHz", FrequencyLimits.label(state.maxFreq, state.unitsPerMhz))
+        assertEquals(605, gpu.readLoad(state.device).mhz)
+        assertTrue(gpu.setFrequencies(state.device, newMax = 605_000).all { it.ok })
+        assertEquals("605000", max.readText())
+        assertEquals(605_000L, gpu.read()!!.maxFreq)
+    }
+
+    /** На Dimensity 9400 драйвер після межі показує, хто її змінив. */
+    @Test
+    fun `mediatek limit is read apart from its journal`() = runBlocking {
+        val base = "sys/kernel/ged/hal"
+        val limit = node("$base/custom_upbound_gpu_freq", "1\n81234567:pid:123 ori:1 value:1 user_id:0() \n")
+        node("proc/gpufreqv2/stack_working_opp_table", "[00] freq: 1612000, volt: 90000\n[01] freq: 900000, volt: 70000")
+
+        val state = gpu.read()!!
+        assertEquals(900_000L, state.maxFreq)
+        assertEquals("1", RootManager.readNodes(listOf(limit.path))[limit.path])
+        // Те саме значення не переписуємо: отже, рядок журналу порівнянню не заважає.
+        val same = gpu.setFrequencies(state.device, newMax = 900_000).single()
+        assertEquals("noop_same_value" to "1", same.err to same.out)
+        assertTrue(gpu.setFrequencies(state.device, newMax = 1_612_000).single().ok)
+        assertEquals("0", limit.readText())
+    }
+
     @Test
     fun `mediatek reads and writes explicit indices when the table has gaps`() = runBlocking {
         val base = "sys/kernel/ged/hal"

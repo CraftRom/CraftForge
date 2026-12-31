@@ -32,6 +32,15 @@ class DeviceFactsTest {
     }
 
     @Test
+    fun `current pixel os and derpfest builds are recognised`() {
+        val pixelOs = rom("ro.custom.version" to "PixelOS_a52q-17.2-20261010")
+        assertEquals("PixelOS" to "17.2", pixelOs?.name to pixelOs?.version)
+        assertNull(rom("ro.custom.version" to "OtherRom_husky-17.2-20261010"))
+        val derp = rom("ro.lineage.version" to "22.2", "ro.derpfest.build.version" to "15.1")
+        assertEquals("DerpFest" to "15.1", derp?.name to derp?.version)
+    }
+
+    @Test
     fun `xiaomi versions are read from the full build number`() {
         val hyper = rom(
             "ro.miui.ui.version.name" to "V816",

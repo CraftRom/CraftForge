@@ -71,6 +71,7 @@ class ChargeLimiterTest {
         val nodes = mapOf(
             "sys/devices/platform/soc/soc:google,charger/charge_stop_level" to listOf("100", "80"),
             "sys/class/power_supply/battery/mmi_charging_enable" to listOf("1", "0"),
+            "sys/class/oplus_chg/battery/mmi_charging_enable" to listOf("1", "0"),
             "sys/class/qcom-battery/input_suspend" to listOf("0", "1"),
             "sys/class/power_supply/battery/batt_slate_mode" to listOf("0", "1")
         )

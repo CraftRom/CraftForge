@@ -10,6 +10,9 @@ Run `./gradlew :app:testDebugUnitTest :app:assembleDebug` with JDK 21 and Androi
 | Mid-range Snapdragon or Exynos with offline cores | Compare the core count with `/sys/devices/system/cpu/present` when readable. Missing frequencies must not shift the next core’s graph. Repeat after the cores come online. |
 | Multi-cluster device with only BIG, LITTLE or cluster sensors | Compare the displayed temperature with the hottest valid cluster reading. A disabled sensor reporting −273 must be ignored. |
 | MediaTek GED | Compare the current limit with the explicit OPP index in the driver table. Test missing rows, duplicate indices and writes using GpuDriversTest and MediaTekOppTest, without changing hardware limits. |
+| Dimensity 9400 | The GED limit node returns a journal line after the OPP index. Set a GPU limit and confirm that it is reported as applied and survives a refresh. |
+| Exynos 2200 or newer (Xclipse) | The GPU table is in kHz, while Mali on Exynos uses MHz. Compare the listed clocks with the chip’s specification. |
+| OnePlus, OPPO or realme | The charge switch is in `/sys/class/oplus_chg/battery`. Set a limit just above the current level, check that charging stops there and resumes 5% lower. |
 | Narrow phone or split screen | At 320 dp and 150% font size, check that the confirmation question, countdown and both actions fit. TrialUiTest shows the banner without applying a tweak. |
 | Tablet or unfolded phone | Resize the window and rotate. Verify centered content, accessible navigation and no overlap with system bars or cutouts. |
 | Widgets at the smallest and a wide size | Check both themes, a 150% font and TalkBack. No label may be cut. Switch the phone theme without refreshing the widget: the chart must stay readable. WidgetLookTest covers the layout, not the launcher. |

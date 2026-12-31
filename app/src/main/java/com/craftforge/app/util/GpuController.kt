@@ -99,18 +99,20 @@ class GpuController internal constructor(private val root: String) {
         )
     }
 
+    /** Mali тут рахує в МГц, а Xclipse (Exynos 2200 і новіші) — у кГц, хоча файли ті самі. */
     private fun exynos(): GpuDevice? {
         val base = "$root/sys/kernel/gpu"
         if (!RootManager.nodeExists("$base/gpu_max_clock")) return null
+        val table = "$base/gpu_freq_table"
         return GpuDevice(
             driver = "Exynos",
             path = base,
             governorPath = "$base/gpu_governor",
             governorsPath = "$base/gpu_available_governor",
-            frequenciesPaths = listOf("$base/gpu_freq_table"),
+            frequenciesPaths = listOf(table),
             minPath = "$base/gpu_min_clock",
             maxPath = "$base/gpu_max_clock",
-            unitsPerMhz = 1L,
+            unitsPerMhz = if ((parseFrequencies(RootManager.readNode(table).orEmpty(), false).maxOrNull() ?: 0L) >= MIN_KHZ) 1_000L else 1L,
             loadPath = "$base/gpu_busy",
             clockPath = "$base/gpu_clock"
         )
@@ -192,7 +194,9 @@ class GpuController internal constructor(private val root: String) {
             frequencies = table.distinct().sorted(),
             unitsPerMhz = device.unitsPerMhz ?: FrequencyLimits.devfreqUnitsPerMhz(table),
             minFreq = device.minPath?.let(::readLong) ?: 0L,
-            maxFreq = if (opp != null) limit?.toIntOrNull()?.let(opp::get) ?: 0L else limit?.toLongOrNull() ?: 0L,
+            // Поки межі ніхто не ставив, Xclipse показує найбільше 32-бітне число замість частоти.
+            maxFreq = if (opp != null) limit?.toIntOrNull()?.let(opp::get) ?: 0L
+                else (limit?.toLongOrNull() ?: 0L).let { max -> table.maxOrNull()?.takeIf { max == NO_LIMIT } ?: max },
             adrenoBoost = optional(device.adrenoBoostPath),
             adrenoIdler = NodeValues.toBooleanOrNull(optional(device.adrenoIdlerPath)),
             idleTimerMs = optional(device.idleTimerPath),
@@ -343,6 +347,10 @@ class GpuController internal constructor(private val root: String) {
         const val KEY_IDLE_TIMER = "saved_gpu_idle_timer"
         const val KEY_POWER_POLICY = "saved_gpu_power_policy"
         private val KEYS = listOf(KEY_GOVERNOR, KEY_MIN, KEY_MAX, KEY_BOOST, KEY_IDLER, KEY_IDLE_TIMER, KEY_POWER_POLICY)
+
+        /** Жоден GPU не працює на 10 ГГц, тож більше число — це кГц. */
+        private const val MIN_KHZ = 10_000L
+        private const val NO_LIMIT = Int.MAX_VALUE.toLong()
 
         private val NUMBER = Regex("\\d+")
         private val GPU_NAME = Regex("gpu|mali|kgsl|pvr", RegexOption.IGNORE_CASE)
