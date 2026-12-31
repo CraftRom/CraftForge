@@ -1,5 +1,6 @@
 package com.craftforge.app.util
 
+import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -50,7 +51,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [31, 35])
 class AutoProfilesTest {
 
     @get:Rule
@@ -72,6 +73,7 @@ class AutoProfilesTest {
 
     @Before
     fun setUp() {
+        grantReceiverPermission()
         RootManager.resetForTests(listOf(createFakeSu(tmp.root)))
         profiles.save(TweakProfile("Гра", mapOf("saved_test_a" to "9", "saved_zram_comp" to "zstd")))
         profiles.save(TweakProfile("Ніч", mapOf("saved_test_a" to "1", "saved_test_b" to "1")))
@@ -375,6 +377,13 @@ class AutoProfilesTest {
             override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter, permission: String?, scheduler: Handler?, flags: Int): Intent {
                 registrations++
                 super.registerReceiver(receiver, filter, permission, scheduler, flags)
+                return battery
+            }
+            // До Android 13 той самий виклик іде без прапорців.
+            @SuppressLint("UnspecifiedRegisterReceiverFlag")
+            override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter, permission: String?, scheduler: Handler?): Intent {
+                registrations++
+                super.registerReceiver(receiver, filter, permission, scheduler)
                 return battery
             }
         }

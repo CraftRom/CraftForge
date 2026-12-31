@@ -18,6 +18,7 @@ import com.craftforge.app.util.ChargeLimiter
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.createFakeSu
+import com.craftforge.app.util.grantReceiverPermission
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,7 +36,7 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [31, 35])
 class BatteryHistoryServiceTest {
 
     private val app = RuntimeEnvironment.getApplication()
@@ -49,6 +50,7 @@ class BatteryHistoryServiceTest {
 
     @Before
     fun setUp() {
+        grantReceiverPermission()
         history.clear()
         BatteryHistoryService.prefs(app).edit(commit = true) { clear() }
     }
