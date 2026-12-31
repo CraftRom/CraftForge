@@ -29,9 +29,9 @@ object DeviceFacts {
         RomRule("PixelExperience", "PixelExperience", "org.pixelexperience.version.display"),
         RomRule("Evolution X", "Evolution X", "ro.evolution.version"),
         RomRule("crDroid", "crDroid", "ro.crdroid.version"),
-        RomRule("PixelOS", "PixelOS", "ro.pixelos.version"),
+        RomRule("PixelOS", "PixelOS", "ro.pixelos.version", PIXEL_OS_BUILD),
         RomRule("Project Elixir", "Project Elixir", "ro.project.elixir.version"),
-        RomRule("DerpFest", "DerpFest", "ro.derp.version"),
+        RomRule("DerpFest", "DerpFest", "ro.derpfest.build.version", "ro.derp.version"),
         RomRule("Paranoid Android", "Paranoid Android", "ro.aospa.version"),
         RomRule("ArrowOS", "ArrowOS", "ro.arrow.version"),
         RomRule("Havoc-OS", "Havoc-OS", "ro.havoc.version"),
@@ -41,6 +41,10 @@ object DeviceFacts {
         RomRule("RisingOS", "RisingOS", "ro.rising.version"),
         RomRule("LineageOS", "LineageOS", "ro.lineage.version")
     )
+
+    /** Загальна назва, яку може взяти й інша прошивка, тож дивимося на значення: `PixelOS_husky-17.2-20261010`. */
+    private const val PIXEL_OS_BUILD = "ro.custom.version"
+    private val PIXEL_OS_VERSION = Regex("^PixelOS_.*?-(\\d+(?:\\.\\d+)*)-")
 
     val CUSTOM_ROM_PROPS: List<String> = CUSTOM_RULES.flatMap { it.props.toList() }
 
@@ -73,7 +77,10 @@ object DeviceFacts {
 
     fun detectRom(prop: (String) -> String): RomMatch? {
         fun first(keys: Array<out String>): String? =
-            keys.firstNotNullOfOrNull { key -> HardwareFacts.valid(prop(key)) }
+            keys.firstNotNullOfOrNull { key ->
+                val value = HardwareFacts.valid(prop(key))
+                if (key == PIXEL_OS_BUILD) value?.let(PIXEL_OS_VERSION::find)?.groupValues?.get(1) else value
+            }
 
         for (rule in CUSTOM_RULES) {
             // 24.0-20261010-UNOFFICIAL-...: далі йдуть дата й назва збірки.

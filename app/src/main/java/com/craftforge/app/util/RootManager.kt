@@ -396,10 +396,11 @@ object RootManager {
             readNode(path.substringBeforeLast('/') + "/mm_stat", forceRefresh)
                 ?.let(NodeValues::options)?.getOrNull(3)?.toLongOrNull()?.let { return it.toString() }
         }
-        val value = runCatching {
+        val value = (runCatching {
             val file = File(path)
             if (readsDirectly && file.canRead()) file.readText().trim().ifEmpty { null } else null
-        }.getOrNull() ?: execRoot("cat ${shQuote(path)}").let { r -> if (r.ok) r.out.ifEmpty { null } else null }
+        }.getOrNull() ?: execRoot("cat ${shQuote(path)}").let { r -> if (r.ok) r.out.ifEmpty { null } else null })
+            ?.let { NodeValues.withoutJournal(path, it) }
 
         cachePut(readCache, path, CachedRead(value, System.nanoTime()))
         return value
@@ -416,7 +417,7 @@ object RootManager {
         return out.split(NODE_MARK).drop(1).mapNotNull { chunk ->
             val path = chunk.substringBefore('\n').trim().toIntOrNull()?.let(paths::getOrNull)
             val value = chunk.substringAfter('\n', "").trim()
-            if (path != null && value.isNotEmpty()) path to value else null
+            if (path != null && value.isNotEmpty()) path to NodeValues.withoutJournal(path, value) else null
         }.toMap().toMutableMap().also { values ->
             paths.filter { it.endsWith("/mem_limit") && "/block/zram" in it }.forEach { path ->
                 readNode(path, true)?.let { values[path] = it }

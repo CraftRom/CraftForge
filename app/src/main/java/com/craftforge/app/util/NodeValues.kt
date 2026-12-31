@@ -26,6 +26,15 @@ object NodeValues {
         return first < major || (first == major && second < minor)
     }
 
+    private val DIGITS_LINE = Regex("(?m)^\\s*(\\d+)\\s*$")
+
+    /**
+     * На Dimensity 9400 після межі GPU драйвер ged дописує рядок журналу: хто й коли її змінив. Лишаємо саму
+     * межу: інакше перевірка запису не збіглася б, а у вузол повернули б разом із нею й журнал.
+     */
+    fun withoutJournal(path: String, raw: String): String =
+        if (path.endsWith("/custom_upbound_gpu_freq")) DIGITS_LINE.find(raw)?.groupValues?.get(1) ?: raw else raw
+
     fun normalize(value: String): String = value.trim().replace(WHITESPACE, " ")
 
     /** `"mq-deadline [none] bfq"` -> `"none"`; рядок без дужок повертається як є. */
