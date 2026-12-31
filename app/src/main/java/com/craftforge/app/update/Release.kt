@@ -28,13 +28,13 @@ data class Release(
         /** Відповідь GitHub, від нового до старого. Випуски без APK пропускаємо. */
         fun parse(json: String, downloads: String = "https://github.com/"): List<Release> {
             val array = JSONArray(json)
-            return (0 until array.length()).mapNotNull { fromJson(array.getJSONObject(it), downloads) }.sortedByDescending { it.versionCode }
+            return (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { fromJson(it, downloads) } }.sortedByDescending { it.versionCode }
         }
 
         private fun fromJson(json: JSONObject, downloads: String): Release? {
             if (json.optBoolean("draft")) return null
             val assets = json.optJSONArray("assets") ?: return null
-            return (0 until assets.length()).map(assets::getJSONObject).firstNotNullOfOrNull { asset ->
+            return (0 until assets.length()).mapNotNull(assets::optJSONObject).firstNotNullOfOrNull { asset ->
                 val code = versionCode(asset.optString("name")) ?: return@firstNotNullOfOrNull null
                 val url = asset.optString("browser_download_url").takeIf { it.startsWith(downloads) } ?: return@firstNotNullOfOrNull null
                 Release(
