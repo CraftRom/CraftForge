@@ -27,6 +27,10 @@ private const val NIGHT = "night"
 data class ModeRules(val enabled: Boolean = false, val modes: Map<SystemMode, AutoTrigger> = emptyMap(), val lowLevel: Int = 20) {
     val isActive: Boolean get() = enabled && modes.isNotEmpty()
 
+    /** Режим економії залежить від кабелю за будь-якої умови. */
+    val needsBattery: Boolean
+        get() = enabled && modes.any { (mode, trigger) -> mode == SystemMode.POWER_SAVE || trigger != AutoTrigger.SCREEN_OFF }
+
     fun wanted(state: DeviceState): Set<SystemMode> = if (!enabled) emptySet() else modes.filter { (mode, trigger) ->
         if (mode == SystemMode.POWER_SAVE && state.isCharging) return@filter false
         when (trigger) {
