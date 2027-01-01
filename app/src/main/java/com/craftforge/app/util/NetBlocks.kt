@@ -19,7 +19,11 @@ enum class BlockSupport { READY, UNSUPPORTED, REFUSED }
  * Повна заборона інтернету через брандмауер самого Android, без VPN. Після перезавантаження система її забуває, тож
  * [apply] ставить її знову. Викликати поза головним потоком.
  */
-class NetBlocks internal constructor(private val app: Context, private val exec: (String) -> RootManager.CmdResult) {
+class NetBlocks internal constructor(
+    private val app: Context,
+    private val isArchived: (String) -> Boolean = { isArchived(app, it) },
+    private val exec: (String) -> RootManager.CmdResult
+) {
     private val prefs = app.getSharedPreferences("NetBlocks", Context.MODE_PRIVATE)
     private val packages = app.packageManager
 
@@ -57,10 +61,11 @@ class NetBlocks internal constructor(private val app: Context, private val exec:
 
     /** Повертає заборони після перезавантаження. @return false, якщо хоч одна не діє. */
     fun apply(): Boolean = synchronized(Companion) {
-        val gone = blocked().filterTo(mutableSetOf()) { uid(it) == null }
+        // Архівований повернеться тим самим, а до того забороняти нічого.
+        val (archived, gone) = blocked().filter { uid(it) == null }.partition(isArchived)
         // Встановлений знову застосунок — уже новий, і заборони для нього ніхто не просив.
-        if (gone.isNotEmpty()) save(blocked() - gone)
-        return blocked().map { write(it, true) == null }.all { it }.also { if (it) prefs.edit { putInt(KEY_BOOT, bootCount()) } }
+        if (gone.isNotEmpty()) save(blocked() - gone.toSet())
+        return (blocked() - archived.toSet()).map { write(it, true) == null }.all { it }.also { if (it) prefs.edit { putInt(KEY_BOOT, bootCount()) } }
     }
 
     /** Система пам'ятає заборони до перезавантаження, а процес застосунку створює щоразу заради віджета. */
@@ -96,6 +101,11 @@ class NetBlocks internal constructor(private val app: Context, private val exec:
         private const val KEY = "blocked"
         private const val KEY_BOOT = "applied_boot"
         private val CHAIN = Regex("chain:(enabled|disabled)")
+
+        /** Від Android 15 застосунок можна архівувати: файлів уже немає, а дані й сам він для користувача лишаються. */
+        private fun isArchived(app: Context, name: String): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && runCatching {
+            app.packageManager.getPackageInfo(name, PackageManager.PackageInfoFlags.of(PackageManager.MATCH_ARCHIVED_PACKAGES)).archiveTimeMillis > 0
+        }.getOrDefault(false)
 
         fun get(context: Context) = NetBlocks(context.applicationContext) { Privileged.exec(it) }
 

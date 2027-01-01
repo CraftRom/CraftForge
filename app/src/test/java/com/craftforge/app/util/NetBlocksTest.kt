@@ -26,7 +26,9 @@ class NetBlocksTest {
     private val denied = mutableSetOf<String>()
     private var works = true
 
-    private val blocks = NetBlocks(app) { command ->
+    private var archived = emptySet<String>()
+
+    private val blocks = NetBlocks(app, { it in archived }) { command ->
         val out = command.replace(" 2>&1", "").split("; ").mapNotNull { part ->
             val words = part.split(' ')
             val name = words.last().trim('\'')
@@ -68,6 +70,24 @@ class NetBlocksTest {
         assertTrue(isChainOn && "x.game" in denied)
         assertNull(blocks.set("x.game", false))
         assertTrue(denied.isEmpty() && blocks.blocked().isEmpty())
+    }
+
+    @Test
+    fun `archived app keeps its block and a removed one does not`() {
+        install("x.game")
+        install("x.other", id = 10_101)
+        blocks.set("x.game", true)
+        blocks.set("x.other", true)
+        packages.removePackage("x.game")
+        packages.removePackage("x.other")
+        archived = setOf("x.game")
+        denied.clear()
+        assertTrue(blocks.apply())
+        assertEquals(setOf("x.game"), blocks.blocked())
+        assertTrue("there is nothing to block yet", denied.isEmpty())
+        install("x.game")
+        assertTrue(blocks.apply())
+        assertEquals(setOf("x.game"), denied)
     }
 
     @Test
