@@ -9,8 +9,13 @@ import com.craftforge.app.service.RefreshRateService
 import com.craftforge.app.service.SystemModesService
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.util.BootGuard
+import com.craftforge.app.util.CrashLog
 import com.craftforge.app.util.KernelOperationNotifier
+import com.craftforge.app.util.ShizukuNeeds
 import com.craftforge.app.util.TweakPrefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class BootReceiver : BroadcastReceiver() {
 
@@ -27,6 +32,9 @@ class BootReceiver : BroadcastReceiver() {
             return
         }
         if (TweakPrefs.open(context).getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) applyOnBoot(context)
+        val app = context.applicationContext
+        // Якщо система тим часом заморозить процес, те саме покаже головний екран.
+        CoroutineScope(Dispatchers.IO + CrashLog.handler(TAG)).launch { ShizukuNeeds.remindAfterBoot(app) }
     }
 
     companion object {
