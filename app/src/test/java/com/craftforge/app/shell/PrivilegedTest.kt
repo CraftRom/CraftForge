@@ -7,6 +7,7 @@ import android.content.pm.PermissionInfo
 import androidx.test.core.app.ApplicationProvider
 import com.craftforge.app.R
 import com.craftforge.app.util.AutoTrigger
+import com.craftforge.app.util.BootLog
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.ModeRules
 import com.craftforge.app.util.RootManager
@@ -84,6 +85,7 @@ class PrivilegedTest {
         assertFalse(RootManager.hasRoot())
         startShizuku(0, ::rootShell)
         assertTrue(RootManager.adoptShizukuRoot())
+        assertEquals("a longer answer would lose its end", BootLog.SHIZUKU_BYTES, BootLog.answerLimit())
         assertEquals(PrivilegeLevel.ROOT, Privileged.level())
         assertTrue(RootManager.writeNode(node.path, "5").ok)
         assertEquals("5", node.readText())
@@ -108,6 +110,7 @@ class PrivilegedTest {
         startShizuku(0, ::rootShell)
         assertTrue(RootManager.hasRoot())
         assertFalse(RootManager.adoptShizukuRoot())
+        assertEquals(BootLog.ROOT_BYTES, BootLog.answerLimit())
 
         RootManager.resetForTests(emptyList())
         startShizuku(0, ::rootShell)

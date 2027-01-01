@@ -129,6 +129,9 @@ object RootManager {
     @Volatile
     internal var shizukuRoot: ((command: String, timeoutSec: Long) -> CmdResult?)? = null
 
+    /** Відповіді йдуть через [com.craftforge.app.shell.ShellService], а він довгі обрізає з кінця. */
+    internal val isRootFromShizuku: Boolean get() = cachedSu == SHIZUKU
+
     /** Підставляється замість шляху до su. */
     internal const val SHIZUKU = "shizuku"
 
