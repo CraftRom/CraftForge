@@ -2,10 +2,12 @@ package com.craftforge.app.shell
 
 import android.Manifest
 import android.app.Application
+import android.app.NotificationManager
 import android.content.pm.PermissionInfo
 import androidx.test.core.app.ApplicationProvider
 import com.craftforge.app.R
 import com.craftforge.app.util.AutoTrigger
+import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.ModeRules
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.ShizukuNeeds
@@ -15,6 +17,7 @@ import com.craftforge.app.util.createFakeSu
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -140,9 +143,15 @@ class PrivilegedTest {
         val modes = SystemModes.get(app)
         try {
             assertEquals(emptyList<Int>(), ShizukuNeeds.missing(app))
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
             modes.setRules(ModeRules(true, mapOf(SystemMode.POWER_SAVE to AutoTrigger.SCREEN_OFF)))
             assertEquals(listOf(R.string.modes_title), ShizukuNeeds.missing(app))
             assertTrue(ShizukuNeeds.isNeededAfterBoot(app))
+            val notifications = app.getSystemService(NotificationManager::class.java)
+            runBlocking { ShizukuNeeds.remindAfterBoot(app, waitMs = 0) }
+            assertEquals(1, notifications.activeNotifications.size)
+            KernelOperationNotifier.hideShizukuNeeded(app)
+            assertEquals(0, notifications.activeNotifications.size)
             // Із цим дозволом енергозбереження працює й саме, а темна тема — ні.
             shadowOf(app).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
             assertEquals(emptyList<Int>(), ShizukuNeeds.missing(app))

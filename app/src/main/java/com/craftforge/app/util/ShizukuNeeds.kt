@@ -7,6 +7,7 @@ import com.craftforge.app.shell.PrivilegeLevel
 import com.craftforge.app.shell.Privileged
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import kotlinx.coroutines.delay
 
 /**
  * Увімкнене користувачем, що без Shizuku чи root зараз не діє. Без root Shizuku зупиняється з кожним перезавантаженням,
@@ -34,5 +35,11 @@ object ShizukuNeeds {
         if (RootManager.rootState != false || ShizukuAccess.state.value == ShizukuState.READY) emptyList() else wanted(context)
 
     /** Root питаємо, лише якщо він справді для чогось потрібен. */
-    fun isNeededAfterBoot(context: Context): Boolean = wanted(context).isNotEmpty() && Privileged.level() == PrivilegeLevel.NONE
+    internal fun isNeededAfterBoot(context: Context): Boolean = wanted(context).isNotEmpty() && Privileged.level() == PrivilegeLevel.NONE
+
+    /** Нові версії Shizuku запускаються самі, щойно з'явиться Wi-Fi, тож спершу даємо їм час. */
+    suspend fun remindAfterBoot(context: Context, waitMs: Long = 60_000) {
+        delay(waitMs)
+        if (isNeededAfterBoot(context)) KernelOperationNotifier.showShizukuNeeded(context)
+    }
 }
