@@ -69,7 +69,7 @@ import kotlinx.coroutines.withContext
 internal enum class AppFilter(@param:StringRes val title: Int, val matches: (SystemApp) -> Boolean) {
     HIDDEN(R.string.apps_hidden, { it.isHidden && it.isSystem && it.state == AppState.ENABLED }),
     USER(R.string.apps_user, { !it.isSystem }),
-    OFF(R.string.apps_off, { it.state != AppState.ENABLED }),
+    OFF(R.string.apps_off, { it.state != AppState.ENABLED || it.isQuiet }),
     ALL(R.string.apps_all, { true })
 }
 
@@ -86,14 +86,19 @@ private fun AppAction.text() = when (this) {
     AppAction.ENABLE -> R.string.apps_enable
     AppAction.REMOVE -> R.string.apps_remove
     AppAction.RESTORE -> R.string.apps_restore
+    AppAction.QUIET -> R.string.apps_quiet
+    AppAction.LOUD -> R.string.apps_loud
 }
+
+@StringRes
+private fun SystemApp.stateText() = if (state == AppState.ENABLED && isQuiet) R.string.apps_state_quiet else state.text()
 
 private fun SystemApp.actions(): List<AppAction> = when {
     state == AppState.DISABLED -> listOf(AppAction.ENABLE)
     state == AppState.REMOVED -> listOf(AppAction.RESTORE)
     isProtected -> emptyList()
     !isSystem -> listOf(AppAction.DISABLE)
-    else -> listOf(AppAction.DISABLE, AppAction.REMOVE)
+    else -> listOf(AppAction.DISABLE, AppAction.REMOVE, if (isQuiet) AppAction.LOUD else AppAction.QUIET)
 }
 
 @Composable
@@ -198,8 +203,8 @@ internal fun SystemAppsList(
                     Text(item.packageName, style = MaterialTheme.typography.bodySmall, color = styles.mutedTextColor)
                 }
                 if (item.isProtected) Icon(AppIcons.Lock, stringResource(R.string.apps_protected), tint = styles.mutedTextColor)
-                else if (item.state != AppState.ENABLED || busy == item.packageName) Text(
-                    stringResource(if (busy == item.packageName) R.string.profile_applying else item.state.text()),
+                else if (item.state != AppState.ENABLED || item.isQuiet || busy == item.packageName) Text(
+                    stringResource(if (busy == item.packageName) R.string.profile_applying else item.stateText()),
                     style = MaterialTheme.typography.labelMedium, color = styles.accentColor
                 )
             }
@@ -226,7 +231,7 @@ private val AppSet.title: Int
 private fun AppSetsCard(apps: List<SystemApp>, changedHere: Set<String>, isBusy: Boolean, styles: InfoCardStyles, onMany: (List<SystemApp>, Boolean) -> Unit) {
     var chosen by rememberSaveable { mutableStateOf<AppSet?>(null) }
     val sets = AppSet.entries.associateWith { it.activeIn(apps) }.filterValues { it.isNotEmpty() }
-    val toRestore = apps.filter { it.packageName in changedHere && it.state != AppState.ENABLED }
+    val toRestore = apps.filter { it.isQuiet || (it.packageName in changedHere && it.state != AppState.ENABLED) }
     if (sets.isNotEmpty() || toRestore.isNotEmpty()) {
         StyledBlockCard(title = stringResource(R.string.apps_sets), styles = styles) {
             sets.entries.forEachIndexed { index, (set, members) ->
@@ -262,7 +267,7 @@ private fun AppDialog(item: SystemApp, canChange: Boolean, onDismiss: () -> Unit
         title = { Text(item.name) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${item.packageName}\n${stringResource(item.state.text())}", style = MaterialTheme.typography.bodySmall)
+                Text("${item.packageName}\n${stringResource(item.stateText())}", style = MaterialTheme.typography.bodySmall)
                 Text(
                     stringResource(
                         when {

@@ -285,6 +285,12 @@ object HiddenSettingsCatalog {
             )
         ),
         HiddenSetting(
+            "system_ads", HiddenOrigin.XIAOMI, HiddenCategory.PRIVACY, R.string.hidden_system_ads, R.string.hidden_system_ads_desc,
+            listOf(
+                HiddenTarget.Component("com.xiaomi.account", "com.xiaomi.account.settings.SystemAdActivity")
+            )
+        ),
+        HiddenSetting(
             "shutdown_password", HiddenOrigin.XIAOMI, HiddenCategory.PRIVACY, R.string.hidden_shutdown_password, R.string.hidden_shutdown_password_desc,
             listOf(
                 HiddenTarget.Component("com.miui.securitycenter", "com.miui.permcenter.shutdown.ShutDownPasswordActivity"),

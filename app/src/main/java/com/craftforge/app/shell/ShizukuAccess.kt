@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import com.craftforge.app.BuildConfig
@@ -49,6 +50,17 @@ object ShizukuAccess {
     private val bindLock = Any()
 
     private var testShell: ((String) -> RootManager.CmdResult)? = null
+
+    /** Shizuku 13.6.0 на Android 17 працює, але показує порожній список застосунків: новий доступ у ній не дати. */
+    fun cannotAuthorize(context: Context): Boolean = Build.VERSION.SDK_INT >= 37 && managerPackage(context) == PACKAGE &&
+        runCatching { isBefore17(context.packageManager.getPackageInfo(PACKAGE, 0).versionName.orEmpty()) }.getOrDefault(false)
+
+    /** Версія виглядає як `13.6.0.r1086.2650830c`. */
+    internal fun isBefore17(version: String): Boolean {
+        val parts = version.split('.').take(3).map { it.toIntOrNull() ?: return false }
+        if (parts.size < 3) return false
+        return compareValuesBy(parts, listOf(13, 6, 0), { it[0] }, { it[1] }, { it[2] }) <= 0
+    }
 
     fun init(context: Context) {
         val app = context.applicationContext

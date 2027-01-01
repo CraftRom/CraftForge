@@ -139,6 +139,12 @@ class PrivilegedTest {
     }
 
     @Test
+    fun `only old Shizuku cannot grant access on Android 17`() {
+        assertTrue(listOf("13.6.0.r1086.2650830c", "13.5.4", "12.9.9").all(ShizukuAccess::isBefore17))
+        assertFalse(listOf("13.6.1", "13.7.0.r11", "14.0.0", "", "debug").any(ShizukuAccess::isBefore17))
+    }
+
+    @Test
     fun `features that stopped with Shizuku are named`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         RootManager.resetForTests(emptyList())

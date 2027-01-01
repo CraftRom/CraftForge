@@ -115,6 +115,9 @@ fun AccessScreen(isRooted: Boolean, onRetry: () -> Unit, onBack: () -> Unit) {
                     else -> openPage(context, SHIZUKU_PAGE)
                 }
             }
+            if (shizuku != ShizukuState.READY && remember { ShizukuAccess.cannotAuthorize(context) }) {
+                TextCard(R.string.shizuku_android17, listOf(R.string.shizuku_android17_text), styles)
+            }
             PermissionsCard(isRooted, styles)
             ShizukuGuide(styles)
         }

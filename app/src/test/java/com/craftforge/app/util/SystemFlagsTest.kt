@@ -88,6 +88,18 @@ class SystemFlagsTest {
     }
 
     @Test
+    fun `visual level matches the version of HyperOS`() {
+        fun enable(major: Int): String? {
+            val prefs = TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>())
+            val flags = SystemFlagController(prefs, BootRescue(folder.newFolder().path), major)
+            assertTrue(flags.enable(SystemFlag.ADVANCED_TEXTURES).ok)
+            return value("persist.sys.advanced_visual_release").also { assertTrue(flags.disable(SystemFlag.ADVANCED_TEXTURES).ok) }
+        }
+        assertEquals("4", enable(3))
+        assertEquals("6", enable(4))
+    }
+
+    @Test
     fun `android flags are offered on every phone that reads them`() {
         assertEquals(listOf(SystemFlag.MOBILE_DATA_ON_DEMAND), SystemFlag.availableOn(null, sdk = 31))
         assertEquals(listOf(SystemFlag.MOBILE_DATA_ON_DEMAND, SystemFlag.KEEP_CHILD_PROCESSES), SystemFlag.availableOn(null, sdk = 32))
