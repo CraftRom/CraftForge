@@ -46,4 +46,12 @@ class SearchTest {
             assertFalse(text, "%1" in text)
         }
     }
+
+    @Test
+    fun `trim is found where it works without root`() {
+        val resources = org.robolectric.RuntimeEnvironment.getApplication().resources
+        fun route(isRooted: Boolean) = ownSettings(resources, isRooted).single { it.title == resources.getString(com.craftforge.app.R.string.care_trim) }.route
+        assertEquals(TweaksRoute.IO_CONFIG, route(isRooted = true))
+        assertEquals(TweaksRoute.SYSTEM, route(isRooted = false))
+    }
 }
