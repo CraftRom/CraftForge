@@ -1,5 +1,6 @@
 package com.craftforge.app.util
 
+import com.craftforge.app.shell.PrivilegeLevel
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -52,6 +53,20 @@ class StorageCareTest {
         node("sys/fs/f2fs/dm-48/lifetime_write_kbytes", "2048\n")
         node("data/system/last-fstrim", "").setLastModified(1_700_000_000_000)
         assertEquals(StorageState("f2fs", 2L shl 30, 20L shl 20, 2048, 1_700_000_000_000), StorageCare(tmp.root.path).read())
+    }
+
+    @Test
+    fun `without root the last maintenance comes from the storage service`() {
+        RootManager.resetForTests(emptyList())
+        node("proc/mounts", "/dev/block/dm-48 /data f2fs rw 0 0")
+        node("sys/fs/f2fs/dm-48/free_segments", "1024\n")
+        fun read(answer: String) = StorageCare(tmp.root.path, { PrivilegeLevel.SHELL }) { command, _ ->
+            assertTrue("dumpsys mount" in command)
+            RootManager.CmdResult(0, answer, "")
+        }.read()
+        val time = java.time.LocalDateTime.of(2026, 12, 30, 3, 0, 5).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        assertEquals(StorageState("f2fs", null, null, null, time), read("Last maintenance: 2026-12-30 03:00:05"))
+        assertNull(read("Last maintenance: unknown")?.maintainedMs)
     }
 
     @Test

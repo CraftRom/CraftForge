@@ -146,6 +146,7 @@ class SystemApps(context: Context) {
     private fun requiredNow(): Set<String> = buildSet {
         add(app.packageName)
         add(ShizukuAccess.PACKAGE)
+        ShizukuAccess.managerPackage(app)?.let(::add)
         fun secure(name: String) = Settings.Secure.getString(app.contentResolver, name)?.substringBefore('/')?.let(::add)
         secure(Settings.Secure.DEFAULT_INPUT_METHOD)
         // Коли дзвонилок кілька, намір веде до вікна вибору, а не до жодної з них.

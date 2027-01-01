@@ -50,10 +50,10 @@
 | Access | What you can do |
 | --- | --- |
 | Standard Android access | Inspect hardware and live readings, record battery history, compare performance, see app screen time and traffic, customize the interface and open public [hidden settings](docs/HIDDEN_SETTINGS.md). |
-| [Shizuku](https://shizuku.rikka.app/) or root | Disable apps, take away their camera, microphone, location and other access, block their internet (usually Android 14+), choose a private DNS server, change the screen density, inspect app battery use, adjust background restrictions and per-app refresh rates, change supported HyperOS flags, stop apps, limit their background mobile data, optimize used apps, see what keeps the phone awake, switch battery saver, animations and dark theme by condition, install updates without the system window, and read thermal sensors, system failures and app crashes. A one-time **System settings** permission keeps simple HyperOS flags, battery saver and animation rules, private DNS, and Xiaomi refresh rates working without Shizuku after a restart. |
+| [Shizuku](https://shizuku.rikka.app/) or root | Disable apps, take away their camera, microphone, location and other access, block their internet (usually Android 14+), choose a private DNS server, change the screen density, inspect app battery use, adjust background restrictions and per-app refresh rates, change supported HyperOS and Android flags, TRIM free storage blocks, stop apps, limit their background mobile data, optimize used apps, see what keeps the phone awake, switch battery saver, animations and dark theme by condition, install updates without the system window, and read thermal sensors, system failures and app crashes. A one-time **System settings** permission keeps simple system flags, battery saver and animation rules, private DNS, and Xiaomi refresh rates working without Shizuku after a restart. |
 | Root | Tune CPU, GPU, memory, storage, task groups and networking. Apply kernel profiles, set a supported charge limit and read the kernel log. |
 
-Availability varies by device, firmware and permissions. The app includes a Shizuku connection guide. Automatic rules for the foreground app and **App activity** also need Android usage access.
+Availability varies by device, firmware and permissions. The app includes a Shizuku connection guide and tells you which enabled features stopped because Shizuku is not running. If Shizuku or Sui itself runs as root, kernel tweaks work through it too. Automatic rules for the foreground app and **App activity** also need Android usage access.
 
 ## Explore your device
 
@@ -106,7 +106,7 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 - **Tweak Keeper** checks for changed settings once a minute while the screen is on and stops retrying after three attempts.
 - **Risky Change Timer** rolls back selected changes unless you confirm within 15 seconds. **Bootloop Guard** disables automatic boot application after repeated early restarts.
 - **Quick access** covers a second Quick Settings tile that toggles one chosen profile, the app icon menu and home screen shortcuts.
-- **Storage care** shows the F2FS state of the data partition and asks Android to TRIM free blocks on demand.
+- **Storage care** shows the F2FS state of the data partition and asks Android to TRIM free blocks on demand. TRIM also works through Shizuku.
 
 CraftForge probes live controls and checks readable values after writes. If a paired frequency change fails, it attempts to restore the previous limits. See the [kernel audit and device checks](docs/KERNEL_AUDIT.md) for driver differences and recovery limits.
 

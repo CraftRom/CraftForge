@@ -18,13 +18,13 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class HyperOsFlagsTest {
+class SystemFlagsTest {
 
     @get:Rule
     val folder = TemporaryFolder()
 
     private lateinit var store: File
-    private lateinit var controller: HyperOsFlagController
+    private lateinit var controller: SystemFlagController
 
     @Before
     fun setUp() {
@@ -43,7 +43,7 @@ class HyperOsFlagsTest {
             export -f getprop setprop settings
         """.trimIndent()
         RootManager.resetForTests(listOf(createFakeSu(folder.root, prelude)))
-        controller = HyperOsFlagController(TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()), BootRescue(folder.newFolder("adb").path))
+        controller = SystemFlagController(TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()), BootRescue(folder.newFolder("adb").path))
     }
 
     @After
@@ -54,21 +54,21 @@ class HyperOsFlagsTest {
     @Test
     fun `turning a flag off restores what was there before`() {
         File(store, "persist.sys.computility.cpulevel").writeText("3")
-        assertTrue(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertTrue(controller.enable(SystemFlag.FLAGSHIP_LEVEL).ok)
         assertEquals("6", value("persist.sys.computility.cpulevel"))
-        assertEquals(FlagState.ON, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+        assertEquals(FlagState.ON, controller.state(SystemFlag.FLAGSHIP_LEVEL))
 
-        assertTrue(controller.disable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertTrue(controller.disable(SystemFlag.FLAGSHIP_LEVEL).ok)
         assertEquals("3", value("persist.sys.computility.cpulevel"))
         assertEquals("", value("persist.sys.computility.gpulevel"))
-        assertEquals(FlagState.OFF, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+        assertEquals(FlagState.OFF, controller.state(SystemFlag.FLAGSHIP_LEVEL))
     }
 
     @Test
     fun `an unset system setting is deleted again`() {
-        assertTrue(controller.enable(HyperOsFlag.GESTURE_LINE).ok)
+        assertTrue(controller.enable(SystemFlag.GESTURE_LINE).ok)
         assertEquals("1", value("hide_gesture_line"))
-        assertTrue(controller.disable(HyperOsFlag.GESTURE_LINE).ok)
+        assertTrue(controller.disable(SystemFlag.GESTURE_LINE).ok)
         assertEquals(null, value("hide_gesture_line"))
     }
 
@@ -76,22 +76,38 @@ class HyperOsFlagsTest {
     fun `a rejected value rolls back the whole flag`() {
         File(store, "persist.sys.computility.cpulevel").writeText("3")
         File(store, "deny_persist.sys.computility.gpulevel").createNewFile()
-        assertFalse(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertFalse(controller.enable(SystemFlag.FLAGSHIP_LEVEL).ok)
         assertEquals("3", value("persist.sys.computility.cpulevel"))
-        assertEquals(FlagState.OFF, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+        assertEquals(FlagState.OFF, controller.state(SystemFlag.FLAGSHIP_LEVEL))
     }
 
     @Test
     fun `a flag enabled by the firmware is left alone`() {
         File(store, "hide_gesture_line").writeText("1")
-        assertEquals(FlagState.NATIVE, controller.state(HyperOsFlag.GESTURE_LINE))
+        assertEquals(FlagState.NATIVE, controller.state(SystemFlag.GESTURE_LINE))
+    }
+
+    @Test
+    fun `android flags are offered on every phone that reads them`() {
+        assertEquals(listOf(SystemFlag.MOBILE_DATA_ON_DEMAND), SystemFlag.availableOn(null, sdk = 31))
+        assertEquals(listOf(SystemFlag.MOBILE_DATA_ON_DEMAND, SystemFlag.KEEP_CHILD_PROCESSES), SystemFlag.availableOn(null, sdk = 32))
+    }
+
+    /** На відміну від прапорців прошивки, типове значення тут відоме. */
+    @Test
+    fun `android flag turned on in developer options can be turned off`() {
+        File(store, "mobile_data_always_on").writeText("0")
+        assertEquals(FlagState.ON, controller.state(SystemFlag.MOBILE_DATA_ON_DEMAND))
+        assertTrue(controller.disable(SystemFlag.MOBILE_DATA_ON_DEMAND).ok)
+        assertEquals(null, value("mobile_data_always_on"))
+        assertEquals(FlagState.OFF, controller.state(SystemFlag.MOBILE_DATA_ON_DEMAND))
     }
 
     @Test
     fun `settings flags work through a shell without root`() {
         RootManager.resetForTests(emptyList())
         val values = mutableMapOf<String, String>()
-        val shell = HyperOsFlagController(TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()), BootRescue(folder.root.path), exec = {
+        val shell = SystemFlagController(TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()), BootRescue(folder.root.path), exec = {
             val words = it.split(" ")
             when (words[1]) {
                 "put" -> values[words[3]] = words[4].trim('\'')
@@ -99,10 +115,10 @@ class HyperOsFlagsTest {
             }
             RootManager.CmdResult(0, if (words[1] == "get") values[words[3]] ?: "null" else "", "")
         })
-        assertEquals(listOf(HyperOsFlag.GESTURE_LINE, HyperOsFlag.STACKED_RECENTS), HyperOsFlag.entries.filter { it.worksWithShell })
-        assertTrue(shell.enable(HyperOsFlag.GESTURE_LINE).ok)
+        assertEquals(SystemFlag.entries - SystemFlag.ADVANCED_TEXTURES - SystemFlag.FLAGSHIP_LEVEL, SystemFlag.entries.filter { it.worksWithShell })
+        assertTrue(shell.enable(SystemFlag.GESTURE_LINE).ok)
         assertEquals("1", values["hide_gesture_line"])
-        assertTrue(shell.disable(HyperOsFlag.GESTURE_LINE).ok)
+        assertTrue(shell.disable(SystemFlag.GESTURE_LINE).ok)
         assertTrue(values.isEmpty())
     }
 
@@ -128,17 +144,17 @@ class HyperOsFlagsTest {
     fun `phone that does not start gets its values back`() {
         for (crashing in listOf(false, true)) {
             File(store, "persist.sys.computility.cpulevel").writeText("3")
-            assertTrue(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+            assertTrue(controller.enable(SystemFlag.FLAGSHIP_LEVEL).ok)
             assertTrue(boot(completed = crashing, crashing = crashing))
             assertEquals("3", value("persist.sys.computility.cpulevel"))
             assertFalse(rescueInstalled())
-            assertEquals(FlagState.OFF, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
+            assertEquals(FlagState.OFF, controller.state(SystemFlag.FLAGSHIP_LEVEL))
         }
     }
 
     @Test
     fun `repeated restarts before the end of boot restore the values`() {
-        assertTrue(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertTrue(controller.enable(SystemFlag.FLAGSHIP_LEVEL).ok)
         File(folder.root, "adb/craftforge-boots").writeText("2")
         assertTrue(boot(completed = true))
         assertEquals("", value("persist.sys.computility.cpulevel"))
@@ -146,31 +162,31 @@ class HyperOsFlagsTest {
 
     @Test
     fun `successful boot keeps the flag and removes the script`() {
-        assertTrue(controller.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertTrue(controller.enable(SystemFlag.FLAGSHIP_LEVEL).ok)
         assertTrue(rescueInstalled())
         assertFalse(boot(completed = true))
         assertFalse(rescueInstalled())
-        assertEquals(FlagState.ON, controller.state(HyperOsFlag.FLAGSHIP_LEVEL))
-        assertTrue(controller.disable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertEquals(FlagState.ON, controller.state(SystemFlag.FLAGSHIP_LEVEL))
+        assertTrue(controller.disable(SystemFlag.FLAGSHIP_LEVEL).ok)
         assertFalse(rescueInstalled())
     }
 
     @Test
     fun `flags depend on the hyper os version`() {
-        fun flags(name: String, version: String) = HyperOsFlag.availableOn(RomMatch(name, name, version))
-        assertEquals(emptyList<HyperOsFlag>(), flags("MIUI", "14.0.6.0"))
-        assertEquals(listOf(HyperOsFlag.GESTURE_LINE), flags("HyperOS", "1.0.5.0"))
-        assertEquals(HyperOsFlag.entries, flags("HyperOS", "4.0.1.0"))
+        fun flags(name: String, version: String) = SystemFlag.availableOn(RomMatch(name, name, version)).filter { !it.isAndroid }
+        assertEquals(emptyList<SystemFlag>(), flags("MIUI", "14.0.6.0"))
+        assertEquals(listOf(SystemFlag.GESTURE_LINE), flags("HyperOS", "1.0.5.0"))
+        assertEquals(SystemFlag.entries.filter { !it.isAndroid }, flags("HyperOS", "4.0.1.0"))
     }
 
     @Test
     fun `properties are not changed when the boot protection cannot be installed`() {
-        val unprotected = HyperOsFlagController(
+        val unprotected = SystemFlagController(
             TweakPrefs.open(ApplicationProvider.getApplicationContext<Application>()), BootRescue(File(folder.root, "missing").path)
         )
-        assertFalse(unprotected.enable(HyperOsFlag.FLAGSHIP_LEVEL).ok)
+        assertFalse(unprotected.enable(SystemFlag.FLAGSHIP_LEVEL).ok)
         assertEquals(null, value("persist.sys.computility.cpulevel"))
-        assertEquals(FlagState.OFF, unprotected.state(HyperOsFlag.FLAGSHIP_LEVEL))
-        assertTrue(unprotected.enable(HyperOsFlag.GESTURE_LINE).ok)
+        assertEquals(FlagState.OFF, unprotected.state(SystemFlag.FLAGSHIP_LEVEL))
+        assertTrue(unprotected.enable(SystemFlag.GESTURE_LINE).ok)
     }
 }

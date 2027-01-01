@@ -48,6 +48,7 @@ import com.craftforge.app.util.Recommendations
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.RootProblem
 import com.craftforge.app.util.RootTool
+import com.craftforge.app.util.ShizukuNeeds
 import com.craftforge.app.util.SystemProps
 import com.craftforge.app.util.TweakPrefs
 import com.craftforge.app.util.TweakProfiles
@@ -114,6 +115,16 @@ fun HomeScreen(
                     styles = styles,
                     onClick = onAccess
                 )
+                if (status.paused.isNotEmpty() && shizuku != ShizukuState.READY) {
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.shizuku_needed_title),
+                        subtitle = stringResource(R.string.home_paused, status.paused.map { stringResource(it) }.joinToString()),
+                        icon = AppIcons.Warning,
+                        styles = styles,
+                        onClick = onAccess
+                    )
+                }
                 SettingsDivider(styles)
                 SettingsNavigationRow(
                     title = stringResource(R.string.home_profile, context.profileTitle(status.profile)),
@@ -227,7 +238,9 @@ private data class TweakStatus(
     val profile: String = TweakProfiles.STOCK,
     val tweakCount: Int = 0,
     val isWatched: Boolean = false,
-    @param:StringRes val trigger: Int? = null
+    @param:StringRes val trigger: Int? = null,
+    /** Увімкнене, що без Shizuku не діє. */
+    val paused: List<Int> = emptyList()
 )
 
 private fun readStatus(context: Context): TweakStatus {
@@ -241,7 +254,8 @@ private fun readStatus(context: Context): TweakStatus {
         profile = TweakProfiles.open(context).activeRef(prefs, auto),
         tweakCount = count,
         isWatched = TweaksService.isRunning && count > 0,
-        trigger = auto.active.value?.choice?.trigger?.label
+        trigger = auto.active.value?.choice?.trigger?.label,
+        paused = ShizukuNeeds.missing(context)
     )
 }
 

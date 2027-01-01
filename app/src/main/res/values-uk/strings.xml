@@ -824,9 +824,10 @@
     <string name="access_can">Що доступно</string>
     <string name="access_can_apps">Вимикати й повертати застосунки, забирати в них дозволи та інтернет</string>
     <string name="access_can_background">Дозволяти роботу у фоні та автозапуск</string>
-    <string name="access_can_flags">Змінювати прості прапорці HyperOS</string>
+    <string name="access_can_flags">Змінювати прості системні прапорці</string>
     <string name="access_can_control">Зупиняти застосунки й обмежувати їм мобільні дані</string>
     <string name="access_can_failures">Бачити подробиці збоїв системи й падінь застосунків</string>
+    <string name="access_can_trim">Очищати вільні блоки сховища</string>
     <string name="access_can_kernel">Твіки ядра та профілі</string>
     <string name="access_can_screens">Відкривати захищені екрани системи</string>
     <string name="access_by_any">Root або Shizuku</string>
@@ -841,7 +842,7 @@
     <string name="shizuku_denied_text">Натисніть, щоб відкрити Shizuku й дозволити CraftForge у списку авторизованих застосунків.</string>
     <string name="shizuku_ready">Підключено</string>
     <string name="shizuku_ready_shell">Команди виконуються від імені adb (shell). Змінити ядро так не можна.</string>
-    <string name="shizuku_ready_root">Shizuku запущено через root.</string>
+    <string name="shizuku_ready_root">Shizuku запущено через root, тож через неї працюють і твіки ядра.</string>
     <string name="shizuku_guide">Як підключити Shizuku без комп\'ютера</string>
     <string name="shizuku_step_1">Встановіть Shizuku з Google Play або її сайту й підключіть телефон до Wi-Fi.</string>
     <string name="shizuku_step_2">Відкрийте параметри розробника. Якщо їх немає, сім разів натисніть версію ОС у розділі «Про телефон». Увімкніть налагодження USB і бездротове налагодження.</string>
@@ -864,6 +865,9 @@
     <string name="shizuku_xiaomi_3">Якщо команди відхиляються, увімкніть у параметрах розробника «Налагодження USB (Налаштування безпеки)».</string>
     <string name="shizuku_reboot">Без root Shizuku треба запускати знову після кожного перезавантаження. Парування потрібне лише один раз.</string>
     <string name="home_shizuku">Root немає, Shizuku підключено</string>
+    <string name="home_paused">Зараз не діє: %1$s. Запустіть Shizuku або надайте root.</string>
+    <string name="shizuku_needed_title">Shizuku не запущено</string>
+    <string name="shizuku_needed_text">Без неї не діє частина увімкнених вами можливостей. Запустіть Shizuku, і CraftForge поверне їх сам.</string>
     <string name="hidden_use_shizuku">Скористатися Shizuku</string>
     <string name="hidden_use_shizuku_text">Частина прапорців працює і без root.</string>
     <string name="hidden_shizuku_note">Shizuku підключено. Показано лише те, що працює без root.</string>
@@ -993,6 +997,11 @@
     <string name="hidden_flag_textures_desc">Додає пункт у налаштування екрана. Більше навантажує GPU. Потрібне перезавантаження.</string>
     <string name="hidden_flag_flagship">Візуальний рівень флагмана</string>
     <string name="hidden_flag_flagship_desc">Піднімає клас CPU і GPU до 6. Слабкі телефони можуть грітися й гальмувати. Потрібне перезавантаження.</string>
+    <string name="flags_android">Системні прапорці Android</string>
+    <string name="flag_mobile_data">Мобільний інтернет лише за потреби</string>
+    <string name="flag_mobile_data_desc">Зазвичай Android тримає мобільне з\'єднання готовим, навіть коли працює Wi-Fi. Увімкнення може заощадити заряд, але перехід із Wi-Fi на мобільний інтернет триватиме довше.</string>
+    <string name="flag_child_processes">Не обмежувати дочірні процеси</string>
+    <string name="flag_child_processes_desc">Android завершує зайві дочірні процеси, через що ламаються Termux і подібні застосунки. Увімкнення може витрачати більше заряду.</string>
     <string name="hidden_flag_confirm_title">Змінити системний прапорець?</string>
     <string name="hidden_flag_confirm_text">Xiaomi не підтримує цього офіційно на вашому пристрої. CraftForge запам\'ятає поточне значення й поверне його, коли ви вимкнете перемикач. Якщо після перезавантаження телефон не зможе запуститися, значення поверне скрипт завантаження (Magisk, KernelSU чи APatch).</string>
     <string name="hidden_flag_confirm">Змінити</string>
@@ -1521,7 +1530,7 @@
     <string name="perm_usage">Доступ до статистики використання</string>
     <string name="perm_usage_text">Показує, який застосунок відкрито: для автоматичних профілів, частоти екрана й активності застосунків.</string>
     <string name="perm_settings">Системні налаштування</string>
-    <string name="perm_settings_text">Надається один раз через Shizuku або root. Після цього на Xiaomi частота екрана для застосунків працює після перезавантаження без Shizuku, а також прості прапорці HyperOS.</string>
+    <string name="perm_settings_text">Надається один раз через Shizuku або root. Після цього на Xiaomi частота екрана для застосунків працює після перезавантаження без Shizuku, а також прості системні прапорці.</string>
     <string name="perm_settings_access">Спершу підключіть Shizuku або надайте root: цей дозвіл можуть дати лише вони.</string>
     <string name="perm_settings_failed">Система відмовила: %1$s. На Xiaomi увімкніть у параметрах розробника «Налагодження USB (Налаштування безпеки)».</string>
     <string name="perm_battery">Стан батареї</string>

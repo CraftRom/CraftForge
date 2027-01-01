@@ -1,5 +1,9 @@
 package com.craftforge.app.util
 
+import com.craftforge.app.shell.PrivilegeLevel
+import com.craftforge.app.shell.Privileged
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -33,11 +37,12 @@ sealed interface TrimResult {
 
 /**
  * Обслуговування сховища. Окремої команди `fstrim` в Android немає: `sm fstrim` просить про це vold,
- * який обходить усі розділи так само, як під час нічного обслуговування.
+ * який обходить усі розділи так само, як під час нічного обслуговування. Для цього вистачає прав shell.
  */
 class StorageCare internal constructor(
     private val root: String,
-    private val exec: (command: String, timeoutSec: Long) -> RootManager.CmdResult = RootManager::execRootIsolated
+    private val level: () -> PrivilegeLevel = Privileged::level,
+    private val exec: (command: String, timeoutSec: Long) -> RootManager.CmdResult = Privileged::execLong
 ) {
     private val running = MutableStateFlow(false)
 
@@ -51,17 +56,25 @@ class StorageCare internal constructor(
             .lastOrNull()?.let { it[0] to it[2] } ?: return null
         val folder = "$root/sys/fs/f2fs/${device.substringAfterLast('/')}"
         val names = listOf("free_segments", "dirty_segments", "lifetime_write_kbytes")
-        val nodes = if (type == "f2fs") RootManager.readNodes(names.map { "$folder/$it" }) else emptyMap()
+        val isRooted = level() == PrivilegeLevel.ROOT
+        val nodes = if (type == "f2fs" && isRooted) RootManager.readNodes(names.map { "$folder/$it" }) else emptyMap()
         fun number(name: String) = nodes["$folder/$name"]?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
-        val maintained = RootManager.execRoot("stat -c %Y ${RootManager.shellQuote("$root/data/system/last-fstrim")}")
         return StorageState(
             fileSystem = type,
             freeBytes = number(names[0])?.times(SEGMENT_BYTES),
             dirtyBytes = number(names[1])?.times(SEGMENT_BYTES),
             writtenKb = number(names[2]),
-            maintainedMs = maintained.out.trim().toLongOrNull()?.takeIf { maintained.ok && it > 0 }?.times(1000)
+            maintainedMs = if (isRooted) fileTime("$root/data/system/last-fstrim") else reportedTime()
         )
     }
+
+    private fun fileTime(path: String): Long? = RootManager.execRoot("stat -c %Y ${RootManager.shellQuote(path)}")
+        .let { result -> result.out.trim().toLongOrNull()?.takeIf { result.ok && it > 0 }?.times(1000) }
+
+    /** Самого файлу shell не бачить, але час із нього показує служба сховища. */
+    private fun reportedTime(): Long? = exec("dumpsys mount | grep 'Last maintenance'", 20).out.let(MAINTAINED::find)?.let { found ->
+        runCatching { LocalDateTime.parse(found.groupValues[1].replace(' ', 'T')).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
+    }?.takeIf { it > 0 }
 
     /** @return null, якщо очищення вже триває. */
     fun trim(): TrimResult? {
@@ -92,6 +105,9 @@ class StorageCare internal constructor(
         private const val LIMIT_SEC = 540L
         private const val TIMEOUT_CODE = 124
         private val REPORT = Regex("^internal (\\d+) (\\d+)\\s*$", RegexOption.MULTILINE)
+
+        /** Рядок дати за часом самого телефона. */
+        private val MAINTAINED = Regex("Last maintenance: (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})")
 
         val default = StorageCare(root = "")
     }

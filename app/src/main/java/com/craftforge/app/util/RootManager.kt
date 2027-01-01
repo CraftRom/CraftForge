@@ -69,8 +69,10 @@ object RootManager {
 
     const val ERR_TIMEOUT = "timeout"
     const val ERR_READBACK_MISMATCH = "readback_mismatch"
+    internal const val ERR_NO_SU = "no_su"
+    internal const val ERR_SHELL_DEAD = "shell_dead"
 
-    private val TEMPORARY_ERRORS = setOf(ERR_TIMEOUT, "no_su", "shell_dead", "node_missing", "node_unreadable", "storage_changed")
+    private val TEMPORARY_ERRORS = setOf(ERR_TIMEOUT, ERR_NO_SU, ERR_SHELL_DEAD, "node_missing", "node_unreadable", "storage_changed")
     private val TEMPORARY_TEXTS = listOf("resource busy", "broken pipe", "stream closed")
 
     /**
@@ -120,6 +122,38 @@ object RootManager {
     internal var readsDirectly = true
         private set
 
+    /**
+     * Root від Shizuku чи Sui, запущеної з root: su застосункові тоді можуть і не дозволити. Відповідає null, коли її немає.
+     * Постійної сесії там немає, тож su пробуємо першим.
+     */
+    @Volatile
+    internal var shizukuRoot: ((command: String, timeoutSec: Long) -> CmdResult?)? = null
+
+    /** Підставляється замість шляху до su. */
+    internal const val SHIZUKU = "shizuku"
+
+    /**
+     * Shizuku з'явилася вже після того, як su відмовив. Сам su вдруге не питаємо. Викликати поза головним потоком.
+     *
+     * @return true, якщо тепер root дає саме вона.
+     */
+    fun adoptShizukuRoot(): Boolean = synchronized(suLock) {
+        if (cachedSu == null && lastSuFailureNanos != null && testSu(SHIZUKU).ok) useSu(SHIZUKU)
+        cachedSu == SHIZUKU
+    }
+
+    /** Shizuku зупинилася: інакше до наступної команди застосунок вважав би, що root досі є. */
+    internal fun forgetShizukuRoot() = synchronized(suLock) { if (cachedSu == SHIZUKU) loseRoot("$SHIZUKU: stopped") }
+
+    private fun useSu(path: String) {
+        cachedSu = path
+        lastSuFailureNanos = null
+        suFailures = emptyList()
+        // До отримання root недоступні вузли могли закешуватись як відсутні.
+        clearNodeCaches()
+        Log.i(TAG, "resolveSu: using $path")
+    }
+
     internal fun resetForTests(candidates: List<String>, readsDirectly: Boolean = true) {
         this.readsDirectly = readsDirectly
         synchronized(shellLock) {
@@ -131,6 +165,7 @@ object RootManager {
         cachedSu = null
         lastSuFailureNanos = null
         suCandidates = candidates
+        shizukuRoot = null
         clearNodeCaches()
     }
 
@@ -143,6 +178,7 @@ object RootManager {
      * каналу (~64 КБ), блокується назавжди, а виклик завершується хибним тайм-аутом.
      */
     private fun runProcess(cmd: List<String>, timeoutSec: Long = 12): CmdResult {
+        if (cmd.first() == SHIZUKU) return shizukuRoot?.invoke(cmd.last(), timeoutSec) ?: CmdResult(-1, "", ERR_NO_SU, used = SHIZUKU)
         return try {
             val p = ProcessBuilder(cmd).start()
             runCatching { p.outputStream.close() }
@@ -207,14 +243,13 @@ object RootManager {
             // Запит без відповіді: інші шляхи ведуть до того самого менеджера і чекали б іще стільки ж.
             if (result.err == ERR_TIMEOUT) break
             if (result.ok) {
-                cachedSu = candidate
-                lastSuFailureNanos = null
-                suFailures = emptyList()
-                // До отримання root недоступні вузли могли закешуватись як відсутні.
-                clearNodeCaches()
-                Log.i(TAG, "resolveSu: using $candidate")
+                useSu(candidate)
                 return candidate
             }
+        }
+        if (shizukuRoot != null && testSu(SHIZUKU).ok) {
+            useSu(SHIZUKU)
+            return SHIZUKU
         }
 
         suFailures = failures
@@ -233,6 +268,7 @@ object RootManager {
 
     /** Повертає робочу постійну оболонку або null, якщо менеджер root її не підтримує. */
     private fun obtainShell(su: String): RootShell? = synchronized(shellLock) {
+        if (su == SHIZUKU) return null
         if (persistentShellUnsupported) return null
         shell?.takeIf { it.isAlive }?.let { return it }
         shell?.close()
@@ -296,7 +332,7 @@ object RootManager {
     }
 
     /** Самого `su` більше немає чи його заборонено запускати: KernelSU так ховає його після відкликання. */
-    private val CmdResult.isNotStarted: Boolean get() = code == -1 && Regex("error[=:] ?(2|13)\\b").containsMatchIn(err)
+    private val CmdResult.isNotStarted: Boolean get() = code == -1 && (err == ERR_NO_SU || Regex("error[=:] ?(2|13)\\b").containsMatchIn(err))
 
     /**
      * Запускає скрипт, що переживе застосунок. Android заморожує й завершує всю групу процесів

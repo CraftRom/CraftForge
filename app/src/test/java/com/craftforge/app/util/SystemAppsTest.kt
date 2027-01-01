@@ -31,7 +31,7 @@ class SystemAppsTest {
     fun setUp() = RootManager.resetForTests(emptyList())
 
     @After
-    fun tearDown() = ShizukuAccess.resetForTests(null)
+    fun tearDown() = ShizukuAccess.resetForTests(shell = null)
 
     private fun install(name: String, uid: Int = 10_100, flags: Int = 0, isEnabled: Boolean = true, isSystem: Boolean = true) = packages.installPackage(PackageInfo().apply {
         packageName = name
