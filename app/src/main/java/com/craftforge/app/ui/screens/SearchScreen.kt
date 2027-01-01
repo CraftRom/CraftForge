@@ -164,9 +164,11 @@ internal fun search(items: List<Found>, query: String): List<Found> {
     }.sortedBy { it.second }.map { it.first }
 }
 
-private fun ownSettings(resources: Resources): List<Found> {
+internal fun ownSettings(resources: Resources, isRooted: Boolean): List<Found> {
     val flags = SystemFlag.availableOn(DeviceFacts.detectRom(SystemProps::get)).map { SettingEntry(TweaksRoute.HIDDEN_ROOT, it.title, it.description) }
-    return (SETTINGS + flags).map { Found(resources.getString(it.title), resources.getString(it.subtitle), it.route) }
+    // Без root картка сховища стоїть у системному меню: екран твіків там закритий.
+    val settings = if (isRooted) SETTINGS else SETTINGS.map { if (it.title == R.string.care_trim) it.copy(route = TweaksRoute.SYSTEM) else it }
+    return (settings + flags).map { Found(resources.getString(it.title), resources.getString(it.subtitle), it.route) }
 }
 
 @Composable
@@ -183,7 +185,7 @@ fun SearchScreen(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(shizuku) {
         items = withContext(Dispatchers.IO) {
             val isRooted = RootManager.hasRoot()
-            ownSettings(resources) + resolver.resolve()
+            ownSettings(resources, isRooted) + resolver.resolve()
                 .filter { it.access == HiddenAccess.DIRECT || isRooted || (it.worksWithShell && shizuku == ShizukuState.READY) }
                 .map { Found(resources.getString(it.setting.title), resources.getString(it.setting.description), TweaksRoute.HIDDEN, it) }
         }
