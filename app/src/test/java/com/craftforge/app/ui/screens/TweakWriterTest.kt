@@ -49,6 +49,8 @@ class TweakWriterTest {
         val writes = mutableListOf<Pair<Advice, Boolean>>()
         val result = CompletableDeferred<Pair<Advice, String>?>()
         val onMain = CompletableDeferred<Boolean>()
+        // Без вмісту Compose щоразу дві секунди чекав би на нього, і на повільному сервері часу могло не вистачити.
+        compose.setContent { }
         compose.runOnUiThread {
             applyRecommendations(advice.map { Recommendation(it, "1", "10") }, { item ->
                 writes += item.advice to (Looper.myLooper() == Looper.getMainLooper())
@@ -138,6 +140,7 @@ class TweakWriterTest {
     fun `an exception in one recommendation does not stop the others`() {
         val written = Collections.synchronizedList(mutableListOf<Advice>())
         var error: Pair<Advice, String>? = null
+        compose.setContent { }
         compose.runOnUiThread {
             applyRecommendations(listOf(Advice.WATERMARK, Advice.DIRTY_RATIO).map { Recommendation(it, "1", "10") }, { item ->
                 if (item.advice == Advice.WATERMARK) error("boom")
