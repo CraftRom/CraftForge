@@ -77,9 +77,11 @@ class BootLog internal constructor(
         SystemProps.get(name).ifBlank { if (level == PrivilegeLevel.NONE) "" else exec("getprop $name").out }.trim()
 
     companion object {
-        val default = BootLog({ Privileged.exec(it) }, Privileged::level, maxBytes = { if (RootManager.rootState == true) ROOT_BYTES else SHIZUKU_BYTES })
+        val default = BootLog({ Privileged.exec(it) }, Privileged::level, maxBytes = ::answerLimit)
 
-        private const val ROOT_BYTES = 2 * 1024 * 1024
+        internal fun answerLimit(): Int = if (RootManager.rootState == true && !RootManager.isRootFromShizuku) ROOT_BYTES else SHIZUKU_BYTES
+
+        internal const val ROOT_BYTES = 2 * 1024 * 1024
 
         /** Довшу відповідь [ShellService] обріже з кінця, а найважливіше в журналі саме там. Запас — на заголовки файлів. */
         internal const val SHIZUKU_BYTES = ShellService.MAX_CHARS - 4096
