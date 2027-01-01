@@ -14,11 +14,22 @@ mkdir -p "$LOGS"
 
 fail() { echo "::error::$*"; exit 1; }
 
+# The artifact holds the screenshot, but the log alone should already say what was on the screen.
+describe_screen() {
+  echo "== What was on the screen"
+  adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+  adb shell uiautomator dump /sdcard/window.xml || true
+  adb shell cat /sdcard/window.xml | grep -oE '(package|text|content-desc)="[^"]+"' | uniq | head -60 || true
+  echo "model: $(adb shell getprop ro.product.model)"
+  adb logcat -b crash -d | tail -40 || true
+}
+
 collect() {
   local status=$?
   if (( status != 0 )); then
     adb logcat -d > "$LOGS/logcat.txt" 2>&1 || true
     adb exec-out screencap -p > "$LOGS/screen.png" 2>/dev/null || true
+    describe_screen || true
   fi
   exit "$status"
 }
