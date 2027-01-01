@@ -22,8 +22,15 @@ enum class AppState { ENABLED, DISABLED, REMOVED }
  * @param isHidden застосунку немає на робочому столі.
  * @param isProtected без нього телефон може не запуститися, тож змінювати його не даємо.
  * @param isSystem передвстановлений; інакше його встановив користувач, і прибрати його так, щоб потім повернути, не можна.
+ * @param isQuiet через CraftForge заборонено працювати у фоні.
  */
-data class SystemApp(val packageName: String, val name: String, val state: AppState, val isHidden: Boolean, val isProtected: Boolean, val isSystem: Boolean = true)
+data class SystemApp(
+    val packageName: String, val name: String, val state: AppState, val isHidden: Boolean, val isProtected: Boolean, val isSystem: Boolean = true, val isQuiet: Boolean = false
+)
+
+/** Дозволи роботи у фоні. Діють на сам пакет, а не на номер, який він може ділити з потрібним. */
+private fun background(mode: String) = listOf("RUN_IN_BACKGROUND", "RUN_ANY_IN_BACKGROUND", "START_FOREGROUND", "WAKE_LOCK")
+    .joinToString("; ") { "cmd appops set --user %1\$d %2\$s $it $mode 2>&1" }
 
 enum class AppAction(internal val result: AppState, private val command: String) {
     DISABLE(AppState.DISABLED, "pm disable-user --user %d %s"),
@@ -31,7 +38,11 @@ enum class AppAction(internal val result: AppState, private val command: String)
 
     /** Файл лишається в системі, а дані — у користувача, тож [RESTORE] повертає застосунок без інтернету. */
     REMOVE(AppState.REMOVED, "pm uninstall -k --user %d %s"),
-    RESTORE(AppState.ENABLED, "cmd package install-existing --user %d %s");
+    RESTORE(AppState.ENABLED, "cmd package install-existing --user %d %s"),
+
+    /** HyperOS 4 не дає ні вимкнути, ні прибрати застосунки із системного розділу, а це дозволяє. */
+    QUIET(AppState.ENABLED, background("ignore") + "; am force-stop --user %1\$d %2\$s"),
+    LOUD(AppState.ENABLED, background("default"));
 
     /** Не мовою телефону: арабською чи перською номер користувача записався б іншими цифрами. */
     internal fun commandFor(user: Int, packageName: String) = command.format(Locale.ROOT, user, RootManager.shellQuote(packageName))
@@ -45,7 +56,7 @@ enum class AppSet(val packages: Set<String>) {
     ADS(setOf("com.miui.msa.global", "com.miui.systemAdSolution", "com.miui.analytics", "com.miui.analytics.go", "com.miui.bugreport")),
     FACEBOOK(setOf("com.facebook.appmanager", "com.facebook.services", "com.facebook.system"));
 
-    fun activeIn(apps: List<SystemApp>) = apps.filter { it.packageName in packages && it.state == AppState.ENABLED && !it.isProtected && it.isSystem }
+    fun activeIn(apps: List<SystemApp>) = apps.filter { it.packageName in packages && it.state == AppState.ENABLED && !it.isQuiet && !it.isProtected && it.isSystem }
 }
 
 /** Усі застосунки, зокрема передвстановлені, яких HyperOS не показує. Викликати поза головним потоком. */
@@ -61,12 +72,12 @@ class SystemApps(context: Context) {
     fun turnOff(targets: List<SystemApp>): Map<String, String> = targets.mapNotNull { target ->
         // Новіші HyperOS забороняють вимикати частину застосунків, але дозволяють прибрати для користувача.
         if (change(target.packageName, AppAction.DISABLE) == null) null
-        else change(target.packageName, AppAction.REMOVE)?.let { target.name to it }
+        else change(target.packageName, AppAction.REMOVE)?.let { reason -> change(target.packageName, AppAction.QUIET)?.let { target.name to reason } }
     }.toMap()
 
     fun restore(targets: List<SystemApp>): Map<String, String> = targets.mapNotNull { target ->
         when (target.state) {
-            AppState.ENABLED -> null
+            AppState.ENABLED -> if (target.isQuiet) change(target.packageName, AppAction.LOUD) else null
             AppState.DISABLED -> change(target.packageName, AppAction.ENABLE)
             AppState.REMOVED -> change(target.packageName, AppAction.RESTORE)
         }?.let { target.name to it }
@@ -75,6 +86,7 @@ class SystemApps(context: Context) {
     fun list(): List<SystemApp> {
         val withIcon = launchable()
         val required = requiredNow()
+        val quiet = quiet()
         return installed()
             // Накладки без коду — це лише оформлення, вимикати їх окремо немає сенсу.
             .filter { it.flags and ApplicationInfo.FLAG_HAS_CODE != 0 }
@@ -84,7 +96,7 @@ class SystemApps(context: Context) {
                 SystemApp(
                     info.packageName, info.loadLabel(packages).toString(), stateOf(info),
                     isHidden = info.packageName !in withIcon,
-                    isProtected = isProtected(info, required), isSystem = isSystem(info)
+                    isProtected = isProtected(info, required), isSystem = isSystem(info), isQuiet = info.packageName in quiet
                 )
             }
             .sortedBy { it.name.lowercase() }
@@ -93,6 +105,7 @@ class SystemApps(context: Context) {
     /** @return null у разі успіху або причину відмови. */
     fun change(packageName: String, action: AppAction): String? {
         val before = info(packageName) ?: return "package not found"
+        if (action == AppAction.QUIET || action == AppAction.LOUD) return setQuiet(before, action)
         val isTakenAway = action == AppAction.DISABLE || action == AppAction.REMOVE
         if (isTakenAway && isProtected(before, requiredNow())) return "protected"
         // Файл такого застосунку система видалила б назавжди.
@@ -106,7 +119,26 @@ class SystemApps(context: Context) {
             }
             return null
         }
-        return result.out.lineSequence().firstOrNull { it.isNotBlank() }?.take(200) ?: result.err.ifBlank { "code ${result.code}" }
+        return reason(result)
+    }
+
+    private fun reason(result: RootManager.CmdResult) =
+        result.out.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(200) ?: result.err.ifBlank { "code ${result.code}" }
+
+    private fun quiet(): Set<String> = prefs.getStringSet(KEY_QUIET, null).orEmpty().toSet()
+
+    private fun setQuiet(info: ApplicationInfo, action: AppAction): String? {
+        val isOn = action == AppAction.QUIET
+        if (isOn && isProtected(info, requiredNow())) return "protected"
+        val user = Process.myUid() / USER_RANGE
+        val result = Privileged.exec(action.commandFor(user, info.packageName) + " 2>&1")
+        // Успіх видно лише з переліку: сама команда про відмову прошивки мовчить.
+        val now = Privileged.exec("cmd appops query-op --user $user START_FOREGROUND ignore")
+        if (!now.ok || (info.packageName in now.out.lines().map { it.trim() }) != isOn) return reason(result)
+        synchronized(Companion) {
+            prefs.edit(commit = true) { putStringSet(KEY_QUIET, if (isOn) quiet() + info.packageName else quiet() - info.packageName) }
+        }
+        return null
     }
 
     /** Ті з [names], без яких телефон не працює як слід. */
@@ -175,6 +207,7 @@ class SystemApps(context: Context) {
 
     internal companion object {
         private const val KEY_CHANGED = "changed"
+        private const val KEY_QUIET = "quiet"
         const val USER_RANGE = 100_000
         const val FLAGS = PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS
 

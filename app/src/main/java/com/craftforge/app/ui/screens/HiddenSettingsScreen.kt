@@ -221,7 +221,7 @@ private fun SystemFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: B
 
     val context = LocalContext.current
     val resources = LocalResources.current
-    val controller = remember(context) { SystemFlagController(TweakPrefs.open(context), exec = SettingsShell.open(context)) }
+    val controller = remember(context, rom) { SystemFlagController(TweakPrefs.open(context), major = SystemFlag.majorOf(rom), exec = SettingsShell.open(context)) }
     val states = remember { mutableStateMapOf<SystemFlag, FlagState>() }
     val busy = remember { mutableStateMapOf<SystemFlag, Boolean>() }
     var pending by rememberSaveable { mutableStateOf<SystemFlag?>(null) }

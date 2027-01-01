@@ -78,7 +78,8 @@
 | Віртуальний ID (OAID) | `com.miui.securitycenter/com.miui.idprovider.ui.OAIDSettingsActivity`<br>`com.miui.securitycenter/com.miui.idprovider.ui.legacy.OAIDAppsActivity`<br>`com.miui.securitycenter/com.miui.permcenter.permissions.OAIDAppsActivity` | MIUI 12+ – HyperOS 4 |
 | Перевірка приватності | `com.miui.securitycenter/com.miui.permcenter.detection.PrivacyRiskDetectionActivity` | MIUI 13 – HyperOS 4 |
 | Авторизація та відкликання | `com.miui.securitycenter/com.miui.permcenter.privacymanager.SpecialPermissionInterceptActivity` | HyperOS (Hyper120) |
-| Рекламні служби | `com.android.settings/com.android.settings.ad.AdServiceSettings` | HyperOS 1–3 |
+| Рекламні служби | `com.android.settings/com.android.settings.ad.AdServiceSettings` | HyperOS 1–4 |
+| Реклама в системних застосунках | `com.xiaomi.account/com.xiaomi.account.settings.SystemAdActivity` | HyperOS 4 |
 | Пароль для вимкнення | `com.miui.securitycenter/com.miui.permcenter.shutdown.ShutDownPasswordActivity`<br>`com.miui.securitycenter/com.miui.permcenter.settings.ShutDownPasswordActivity` | MIUI 12.5; HyperOS 4 |
 
 ## Система
@@ -221,7 +222,8 @@ Android 12 до 17. Пункти «параметрів розробника» �
 |---|---|---|
 | Сховати смужку жестів | `settings global hide_gesture_line = 1` | HyperOS 1+ (не працює на прошивках EEA) |
 | Недавні стосом | `settings global task_stack_view_layout_style = 2` | HyperOS 3+, залежить від робочого столу |
-| Розширені текстури | `persist.sys.background_blur_supported`, `…background_blur_status_default` = `true`, `…background_blur_version = 2`, `…advanced_visual_release = 4`, `…bionic_material_supported = true` | HyperOS 3+ |
+| Розширені текстури | `persist.sys.background_blur_supported`, `…background_blur_status_default` = `true`, `…background_blur_version = 2`, `…advanced_visual_release = 4` (на HyperOS 4 — `6`), `…bionic_material_supported = true` | HyperOS 3+ |
+| Без реклами за акаунтом Xiaomi | `settings global passport_ad_status = OFF` | HyperOS 4 |
 | Візуальний рівень флагмана | `persist.sys.computility.cpulevel`, `…gpulevel` = `6` | HyperOS 2+ |
 
 Перед зміною застосунок запам'ятовує попередні значення, а після — перечитує їх. Якщо прошивка не прийняла
@@ -240,7 +242,9 @@ Android 12 до 17. Пункти «параметрів розробника» �
 позначками Unsafe та Expert із [Universal Android Debloater](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation).
 
 Готові набори (`AppSet`) містять лише службу реклами, аналітику, звіти про помилки та фонові служби Facebook. Якщо
-HyperOS забороняє `pm disable-user`, застосунок прибирається через `pm uninstall -k`. «Повернути все» повертає те, що
+HyperOS забороняє `pm disable-user`, застосунок прибирається через `pm uninstall -k`. HyperOS 4 без root не дає зробити й цього із
+застосунками системного розділу, тож їм забороняється робота у фоні: `cmd appops set <пакет> RUN_IN_BACKGROUND | RUN_ANY_IN_BACKGROUND |
+START_FOREGROUND | WAKE_LOCK ignore`; повертає `default`. «Повернути все» повертає те, що
 вимкнено саме через CraftForge.
 
 Якщо щось пішло не так, застосунок можна повернути з комп'ютера:
@@ -264,3 +268,5 @@ HyperOS забороняє `pm disable-user`, застосунок прибир�
 - Прапорці: [Enki013/hyperosunfcker](https://github.com/Enki013/hyperosunfcker), [yudharn/Porting-HyperOS-Marble](https://github.com/yudharn/Porting-HyperOS-Marble),
   [xiaomifirmware.com](https://xiaomifirmware.com/guides-and-tips/hyperos-hidden-settings-gesture-bar-control-center/)
 - Визначення прошивок: [getActivity/DeviceCompat](https://github.com/getActivity/DeviceCompat)
+- HyperOS 4 (Android 17) без root на Xiaomi 15 Pro: [PopeYang/HyperOS4-Debloat-Guide](https://github.com/PopeYang/HyperOS4-Debloat-Guide)
+- Візуальні властивості HyperOS 4 на POCO X7 Pro: [como-cuando-que/POCO-X7-Pro-HyperOS4-KSU-Modules](https://github.com/como-cuando-que/POCO-X7-Pro-HyperOS4-KSU-Modules)

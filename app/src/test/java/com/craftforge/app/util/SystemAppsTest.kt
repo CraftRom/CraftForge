@@ -7,6 +7,7 @@ import com.craftforge.app.shell.ShizukuAccess
 import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -153,6 +154,37 @@ class SystemAppsTest {
         assertTrue(apps.restore(apps.list().filter { it.packageName in apps.changedHere() }).isEmpty())
         assertTrue(apps.changedHere().isEmpty())
         assertEquals(2, AppSet.ADS.activeIn(apps.list()).size)
+    }
+
+    /** Так поводиться HyperOS 4 із застосунками системного розділу. */
+    @Test
+    fun `app that can be neither disabled nor removed is kept out of the background`() {
+        install("com.miui.analytics")
+        val ignored = mutableSetOf<String>()
+        var works = true
+        ShizukuAccess.resetForTests { command ->
+            commands += command
+            val name = command.substringAfter('\'').substringBefore('\'')
+            when {
+                "query-op" in command -> return@resetForTests RootManager.CmdResult(0, ignored.joinToString("\n").ifEmpty { "No operations." }, "")
+                works && "START_FOREGROUND ignore" in command -> ignored += name
+                works && "START_FOREGROUND default" in command -> ignored -= name
+            }
+            RootManager.CmdResult(0, "Cannot disable system packages.", "")
+        }
+        works = false
+        assertEquals(1, apps.turnOff(AppSet.ADS.activeIn(apps.list())).size)
+        assertFalse(apps.list().single { it.packageName == "com.miui.analytics" }.isQuiet)
+        works = true
+        assertTrue(apps.turnOff(AppSet.ADS.activeIn(apps.list())).isEmpty())
+        assertTrue(commands.any { "am force-stop --user 0 'com.miui.analytics'" in it })
+        val quiet = apps.list().single { it.packageName == "com.miui.analytics" }
+        assertTrue(quiet.isQuiet && quiet.state == AppState.ENABLED)
+        assertTrue(AppSet.ADS.activeIn(apps.list()).isEmpty())
+
+        assertTrue(apps.restore(listOf(quiet)).isEmpty())
+        assertTrue(ignored.isEmpty())
+        assertFalse(apps.list().single { it.packageName == "com.miui.analytics" }.isQuiet)
     }
 
     @Test

@@ -840,6 +840,8 @@
     <string name="shizuku_needs_permission_text">Натисніть, щоб дозволити доступ для CraftForge.</string>
     <string name="shizuku_denied">Доступ заборонено</string>
     <string name="shizuku_denied_text">Натисніть, щоб відкрити Shizuku й дозволити CraftForge у списку авторизованих застосунків.</string>
+    <string name="shizuku_android17">Якщо список застосунків у Shizuku порожній</string>
+    <string name="shizuku_android17_text">На Android 17 Shizuku 13.6.0 і старіші можуть показувати порожній список, тож надати доступ там не вийде. Наданий раніше доступ працює далі. Оновіть Shizuku, коли вийде версія з підтримкою Android 17.</string>
     <string name="shizuku_ready">Підключено</string>
     <string name="shizuku_ready_shell">Команди виконуються від імені adb (shell). Змінити ядро так не можна.</string>
     <string name="shizuku_ready_root">Shizuku запущено через root, тож через неї працюють і твіки ядра.</string>
@@ -879,6 +881,9 @@
     <string name="apps_state_on">Увімкнено</string>
     <string name="apps_state_off">Вимкнено</string>
     <string name="apps_state_removed">Прибрано для вас</string>
+    <string name="apps_state_quiet">Фон заборонено</string>
+    <string name="apps_quiet">Заборонити роботу у фоні</string>
+    <string name="apps_loud">Дозволити роботу у фоні</string>
     <string name="apps_disable">Вимкнути</string>
     <string name="apps_enable">Увімкнути</string>
     <string name="apps_remove">Прибрати для цього користувача</string>
@@ -997,6 +1002,8 @@
     <string name="hidden_flag_textures_desc">Додає пункт у налаштування екрана. Більше навантажує GPU. Потрібне перезавантаження.</string>
     <string name="hidden_flag_flagship">Візуальний рівень флагмана</string>
     <string name="hidden_flag_flagship_desc">Піднімає клас CPU і GPU до 6. Слабкі телефони можуть грітися й гальмувати. Потрібне перезавантаження.</string>
+    <string name="flag_account_ads">Вимкнути рекламу за акаунтом Xiaomi</string>
+    <string name="flag_account_ads_desc">Реклама не зникне, але її перестануть добирати саме для вас. Саму рекламу вимикайте на екрані «Реклама в системних застосунках».</string>
     <string name="flags_android">Системні прапорці Android</string>
     <string name="flag_mobile_data">Мобільний інтернет лише за потреби</string>
     <string name="flag_mobile_data_desc">Зазвичай Android тримає мобільне з\'єднання готовим, навіть коли працює Wi-Fi. Увімкнення може заощадити заряд, але перехід із Wi-Fi на мобільний інтернет триватиме довше.</string>
@@ -1095,6 +1102,8 @@
     <string name="hidden_special_permissions_desc">Відкличте тут msa, щоб зменшити рекламу в системі.</string>
     <string name="hidden_ad_services">Рекламні служби</string>
     <string name="hidden_ad_services_desc">Вимикає персоналізовану рекламу в системі.</string>
+    <string name="hidden_system_ads">Реклама в системних застосунках</string>
+    <string name="hidden_system_ads_desc">Перемикач реклами у власних застосунках Xiaomi.</string>
     <string name="hidden_shutdown_password">Пароль для вимкнення</string>
     <string name="hidden_shutdown_password_desc">Просить пароль екрана перед вимкненням.</string>
     <string name="hidden_sidebar">Бічна панель</string>
@@ -1265,7 +1274,7 @@
     <string name="apps_set_ads">Реклама та збір даних</string>
     <string name="apps_set_facebook">Служби Facebook</string>
     <string name="apps_restore_all">Повернути все</string>
-    <string name="apps_set_text">Застосунки буде вимкнено. Якщо система це забороняє, їх буде прибрано лише для вас. Усе можна повернути тут одним дотиком.</string>
+    <string name="apps_set_text">Застосунки буде вимкнено. Якщо система це забороняє, їх буде прибрано лише для вас, а якщо заборонено й це, вони не зможуть працювати у фоні. Усе можна повернути тут одним дотиком.</string>
     <string name="apps_set_done">Готово: %1$d</string>
     <string name="battery_alerts">Сповіщення</string>
     <string name="battery_alert_charged">Заряджено до</string>

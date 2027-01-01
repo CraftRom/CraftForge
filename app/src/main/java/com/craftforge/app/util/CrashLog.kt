@@ -113,10 +113,16 @@ class CrashLog internal constructor(private val folder: File, private val system
         /** Чому система завершувала процес: без цього не видно, звідки перерви в роботі служб. Опис може містити чужі назви, тож беремо лише назву уточненої причини. */
         fun processExits(context: Context): List<String> = runCatching {
             context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, MAX_EXITS).map {
-                val reason = EXIT_REASONS[it.reason] ?: "reason ${it.reason}"
+                val reason = if (isMemoryLimit(it.reason, it.description)) "app memory limit" else EXIT_REASONS[it.reason] ?: "reason ${it.reason}"
                 "${Instant.ofEpochMilli(it.timestamp)} $reason${detail(it.toString())}, status ${it.status}, importance ${it.importance}${memory(it.pss, it.rss)}"
             }
         }.getOrDefault(emptyList())
+
+        /** З Android 17 система завершує застосунок, що зайняв забагато пам'яті. До 17 QPR2 це видно лише з опису. */
+        internal fun isMemoryLimit(reason: Int, description: String?): Boolean =
+            reason == REASON_MEMORY_LIMITER || (reason == ApplicationExitInfo.REASON_OTHER && "MemoryLimiter" in description.orEmpty())
+
+        private const val REASON_MEMORY_LIMITER = 17
 
         private val SUBREASON = Regex(" subreason=\\d+ \\(([A-Z_ ]+)\\)")
 
@@ -160,9 +166,10 @@ class CrashLog internal constructor(private val folder: File, private val system
                 .getHistoricalProcessExitReasons(null, 0, 0)
                 .filter { it.timestamp > since }
                 .mapNotNull { exit ->
-                    val kind = when (exit.reason) {
-                        ApplicationExitInfo.REASON_ANR -> "ANR"
-                        ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+                    val kind = when {
+                        exit.reason == ApplicationExitInfo.REASON_ANR -> "ANR"
+                        exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+                        isMemoryLimit(exit.reason, exit.description) -> "app memory limit${memory(exit.pss, exit.rss)}"
                         else -> return@mapNotNull null
                     }
                     val main = if (exit.reason == ApplicationExitInfo.REASON_ANR) mainThread(exit) else ""

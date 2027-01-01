@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -109,6 +110,10 @@ class CrashLogTest {
 
     @Test
     fun `memory that was not measured is not shown as zero`() {
+        // Android 17 до QPR2 називає причину лише в описі.
+        assertTrue(CrashLog.isMemoryLimit(17, null))
+        assertTrue(CrashLog.isMemoryLimit(android.app.ApplicationExitInfo.REASON_OTHER, "MemoryLimiter:AnonSwap limit"))
+        assertFalse(CrashLog.isMemoryLimit(android.app.ApplicationExitInfo.REASON_OTHER, "stop"))
         assertEquals(", pss 2 MB", CrashLog.memory(2_048, 4_096))
         assertEquals(", rss 4 MB", CrashLog.memory(0, 4_096))
         assertEquals("", CrashLog.memory(0, 0))

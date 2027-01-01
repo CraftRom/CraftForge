@@ -892,6 +892,8 @@
     <string name="shizuku_needs_permission_text">Tap to allow CraftForge.</string>
     <string name="shizuku_denied">Access denied</string>
     <string name="shizuku_denied_text">Tap to open Shizuku and allow CraftForge in the list of authorized apps.</string>
+    <string name="shizuku_android17">If the app list in Shizuku is empty</string>
+    <string name="shizuku_android17_text">On Android 17, Shizuku 13.6.0 and older may show an empty list, so access cannot be granted there. Access granted earlier keeps working. Update Shizuku once a version that supports Android 17 is released.</string>
     <string name="shizuku_ready">Connected</string>
     <string name="shizuku_ready_shell">Commands run as adb (shell). The kernel cannot be changed this way.</string>
     <string name="shizuku_ready_root">Shizuku was started with root, so kernel tweaks work through it too.</string>
@@ -931,6 +933,9 @@
     <string name="apps_state_on">Enabled</string>
     <string name="apps_state_off">Disabled</string>
     <string name="apps_state_removed">Removed for you</string>
+    <string name="apps_state_quiet">Background off</string>
+    <string name="apps_quiet">Forbid background work</string>
+    <string name="apps_loud">Allow background work</string>
     <string name="apps_disable">Disable</string>
     <string name="apps_enable">Enable</string>
     <string name="apps_remove">Remove for this user</string>
@@ -1049,6 +1054,8 @@
     <string name="hidden_flag_textures_desc">Adds the option to display settings. Uses more GPU power. Restart required.</string>
     <string name="hidden_flag_flagship">Flagship visual level</string>
     <string name="hidden_flag_flagship_desc">Raises CPU and GPU class to 6. Weak phones may heat up and lag. Restart required.</string>
+    <string name="flag_account_ads">Turn off ads based on the Xiaomi account</string>
+    <string name="flag_account_ads_desc">Ads do not disappear, but they stop being chosen for you. Turn off the ads themselves on the \"Ads in system apps\" screen.</string>
     <string name="flags_android">Android system flags</string>
     <string name="flag_mobile_data">Mobile data only when needed</string>
     <string name="flag_mobile_data_desc">Android normally keeps the mobile connection ready while Wi-Fi is on. Turning this on can save battery, but switching from Wi-Fi to mobile data takes longer.</string>
@@ -1149,6 +1156,8 @@
     <string name="hidden_special_permissions_desc">Revoke msa here to reduce system ads.</string>
     <string name="hidden_ad_services">Ad services</string>
     <string name="hidden_ad_services_desc">Turns off personalised system ads.</string>
+    <string name="hidden_system_ads">Ads in system apps</string>
+    <string name="hidden_system_ads_desc">A switch for ads in Xiaomi\'s own apps.</string>
     <string name="hidden_shutdown_password">Password to power off</string>
     <string name="hidden_shutdown_password_desc">Asks for the screen lock before powering off.</string>
     <string name="hidden_sidebar">Sidebar</string>
@@ -1319,7 +1328,7 @@
     <string name="apps_set_ads">Ads and data collection</string>
     <string name="apps_set_facebook">Facebook services</string>
     <string name="apps_restore_all">Bring everything back</string>
-    <string name="apps_set_text">The apps will be turned off. If the system forbids that, they will be removed for you only. Everything can be brought back here with one tap.</string>
+    <string name="apps_set_text">The apps will be turned off. If the system forbids that, they will be removed for you only, and if that is forbidden too, they will not be allowed to work in the background. Everything can be brought back here with one tap.</string>
     <string name="apps_set_done">Done: %1$d</string>
     <string name="battery_alerts">Alerts</string>
     <string name="battery_alert_charged">Charged to</string>

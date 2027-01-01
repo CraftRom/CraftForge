@@ -52,6 +52,10 @@ enum class SystemFlag(
         R.string.flag_mobile_data, R.string.flag_mobile_data_desc, 0,
         mapOf(FlagKey.GlobalSetting("mobile_data_always_on") to "0")
     ),
+    ACCOUNT_ADS(
+        R.string.flag_account_ads, R.string.flag_account_ads_desc, 4,
+        mapOf(FlagKey.GlobalSetting("passport_ad_status") to "OFF")
+    ),
 
     /** Android 12 цього ключа ще не читає, лише 12L. */
     KEEP_CHILD_PROCESSES(
@@ -62,12 +66,19 @@ enum class SystemFlag(
     /** Є й у параметрах розробника. Без ключа діє типове значення, тож вимкнути можна завжди. */
     val isAndroid: Boolean get() = minMajor == 0
 
+    /** Кожна HyperOS має свій набір ефектів: рівень від третьої на четвертій був би кроком назад. */
+    fun valuesOn(major: Int): Map<FlagKey, String> =
+        if (this == ADVANCED_TEXTURES && major >= 4) values + (FlagKey.Property("persist.sys.advanced_visual_release") to "6") else values
+
     /** Звичайні налаштування змінює й shell, а системні властивості — лише root. */
     val worksWithShell: Boolean get() = values.keys.all { it is FlagKey.GlobalSetting }
 
     companion object {
+        /** 0 — не HyperOS. */
+        fun majorOf(rom: RomMatch?): Int = if (rom?.name == "HyperOS") rom.version.substringBefore('.').toIntOrNull() ?: 1 else 0
+
         fun availableOn(rom: RomMatch?, sdk: Int = Build.VERSION.SDK_INT): List<SystemFlag> {
-            val major = if (rom?.name == "HyperOS") rom.version.substringBefore('.').toIntOrNull() ?: 1 else 0
+            val major = majorOf(rom)
             return entries.filter { major >= it.minMajor && sdk >= it.minSdk }
         }
     }
@@ -85,12 +96,13 @@ enum class FlagState {
 class SystemFlagController(
     private val prefs: SharedPreferences,
     private val rescue: BootRescue = BootRescue(),
+    private val major: Int = 0,
     private val exec: (String) -> RootManager.CmdResult = { RootManager.execRoot(it) }
 ) {
 
     fun state(flag: SystemFlag): FlagState = when {
         flag.values.any { prefs.contains(originalKey(it.key)) } -> if (isUndone(flag)) FlagState.OFF else FlagState.ON
-        flag.values.all { (key, value) -> read(key) == value } -> if (flag.isAndroid) FlagState.ON else FlagState.NATIVE
+        flag.valuesOn(major).all { (key, value) -> read(key) == value } -> if (flag.isAndroid) FlagState.ON else FlagState.NATIVE
         else -> FlagState.OFF
     }
 
@@ -125,7 +137,7 @@ class SystemFlagController(
             prefs.edit(commit = true) { fresh.keys.forEach { remove(originalKey(it)) } }
             return guard.copy(err = guard.err.ifBlank { "rescue_not_installed" })
         }
-        for ((key, value) in flag.values) {
+        for ((key, value) in flag.valuesOn(major)) {
             val result = write(key, value)
             if (!result.ok) {
                 disable(flag)
