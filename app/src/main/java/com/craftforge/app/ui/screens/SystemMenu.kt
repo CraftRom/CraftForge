@@ -6,20 +6,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.craftforge.app.R
+import com.craftforge.app.shell.ShizukuAccess
+import com.craftforge.app.shell.ShizukuState
 import com.craftforge.app.ui.theme.AppIcons
 import com.craftforge.app.ui.theme.SettingsDivider
 import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.RootManager
 
 /** Те, що стосується прошивки, а не ядра: більшість працює і без root. */
 @Composable
 internal fun SystemMenu(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
     val styles = infoCardStyles()
+    val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
     ConfigScreenLayout(title = stringResource(R.string.system_title), styles = styles, onBack = onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             StyledBlockCard(title = stringResource(R.string.system_access), styles = styles) {
@@ -84,6 +90,8 @@ internal fun SystemMenu(onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
                     onNavigate(TweaksRoute.DENSITY)
                 }
             }
+            // З root ця картка стоїть серед твіків пам'яті та сховища, а без нього той екран порожній.
+            if (shizuku == ShizukuState.READY && RootManager.rootState != true) StorageCareCard(styles)
             StyledBlockCard(title = stringResource(R.string.boot_section), styles = styles) {
                 SettingsNavigationRow(stringResource(R.string.boot_title), stringResource(R.string.boot_subtitle), styles, AppIcons.Crash) {
                     onNavigate(TweaksRoute.BOOT_LOG)

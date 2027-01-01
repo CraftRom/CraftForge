@@ -22,6 +22,7 @@ object KernelOperationNotifier {
     private const val AUTO_NOTIFICATION_ID = 2005
     private const val START_NOTIFICATION_ID = 2006
     private const val HISTORY_NOTIFICATION_ID = 2007
+    private const val SHIZUKU_NOTIFICATION_ID = 2008
     private const val ALERT_NOTIFICATION_ID = 2010
     private const val ALERT_CHANNEL_ID = "craftforge_battery_alerts"
 
@@ -91,6 +92,11 @@ object KernelOperationNotifier {
 
     fun showHistoryStopped(context: Context) =
         showWarning(context, HISTORY_NOTIFICATION_ID, R.string.start_failed_title, R.string.battery_start_failed)
+
+    fun showShizukuNeeded(context: Context) =
+        showWarning(context, SHIZUKU_NOTIFICATION_ID, R.string.shizuku_needed_title, R.string.shizuku_needed_text)
+
+    fun hideShizukuNeeded(context: Context) = manager(context).cancel(SHIZUKU_NOTIFICATION_ID)
 
     /** На відміну від решти, зі звуком: користувач сам просив його покликати. */
     fun showBatteryAlert(context: Context, alert: BatteryAlert, now: BatteryNow) {

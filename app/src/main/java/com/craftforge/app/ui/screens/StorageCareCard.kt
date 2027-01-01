@@ -28,7 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Стан файлової системи й ручне очищення вільних блоків. Лише для телефонів із root. */
+/** Стан файлової системи й ручне очищення вільних блоків. Потрібен root або Shizuku; сегменти видно лише з root. */
 @Composable
 internal fun StorageCareCard(styles: InfoCardStyles, care: StorageCare = StorageCare.default) {
     val app = LocalContext.current.applicationContext

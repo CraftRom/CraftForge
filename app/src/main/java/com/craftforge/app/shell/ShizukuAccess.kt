@@ -34,6 +34,16 @@ object ShizukuAccess {
 
     private var isInstalled: () -> Boolean = { false }
 
+    /** Цей дозвіл оголошує сам застосунок Shizuku, тож за ним видно й відгалуження з іншою назвою пакета. */
+    private const val PERMISSION = "moe.shizuku.manager.permission.API_V23"
+
+    /** @return null, якщо застосунку немає; Sui працює й без нього. */
+    fun managerPackage(context: Context): String? {
+        val packages = context.packageManager
+        return runCatching { packages.getPermissionInfo(PERMISSION, 0).packageName }.getOrNull()
+            ?: PACKAGE.takeIf { runCatching { packages.getPackageInfo(it, 0) }.isSuccess }
+    }
+
     @Volatile
     private var service: IShellService? = null
     private val bindLock = Any()
@@ -42,7 +52,8 @@ object ShizukuAccess {
 
     fun init(context: Context) {
         val app = context.applicationContext
-        isInstalled = { runCatching { app.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess }
+        isInstalled = { managerPackage(app) != null }
+        RootManager.shizukuRoot = ::execAsRoot
         Shizuku.addBinderReceivedListenerSticky(::refresh)
         Shizuku.addBinderDeadListener {
             service = null
@@ -100,6 +111,13 @@ object ShizukuAccess {
         }
     }
 
+    /** Для [RootManager.shizukuRoot]. Обрив з'єднання не повинен виглядати як відмова ядра: через неї твік забувається. */
+    internal fun execAsRoot(command: String, timeoutSec: Long): RootManager.CmdResult? {
+        if (_state.value != ShizukuState.READY || uid != 0) return null
+        val result = exec(command, timeoutSec)
+        return if (result.used == null) result.copy(err = RootManager.ERR_SHELL_DEAD) else result
+    }
+
     private fun failure(reason: String) = RootManager.CmdResult(-1, "", reason)
 
     private fun connect(): IShellService? = synchronized(bindLock) {
@@ -127,9 +145,9 @@ object ShizukuAccess {
         service
     }
 
-    internal fun resetForTests(shell: ((String) -> RootManager.CmdResult)?) {
+    internal fun resetForTests(uid: Int = 2000, shell: ((String) -> RootManager.CmdResult)?) {
         testShell = shell
-        uid = if (shell == null) null else 2000
+        this.uid = uid.takeIf { shell != null }
         _state.value = if (shell == null) ShizukuState.MISSING else ShizukuState.READY
     }
 }

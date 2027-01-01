@@ -54,8 +54,8 @@ import com.craftforge.app.ui.theme.SettingsSwitchRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.FlagState
-import com.craftforge.app.util.HyperOsFlag
-import com.craftforge.app.util.HyperOsFlagController
+import com.craftforge.app.util.SystemFlag
+import com.craftforge.app.util.SystemFlagController
 import com.craftforge.app.util.SettingsShell
 import com.craftforge.app.util.SystemProps
 import com.craftforge.app.util.TweakPrefs
@@ -88,7 +88,7 @@ fun HiddenRootSettingsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: ()
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 RootRequiredCard(styles)
                 // Прості прапорці з наданим дозволом працюють і без Shizuku.
-                if (hasSettings) HyperOsFlagsCard(remember { DeviceFacts.detectRom(SystemProps::get) }, styles, onlyShell = true)
+                if (hasSettings) SystemFlagsCard(remember { DeviceFacts.detectRom(SystemProps::get) }, styles, onlyShell = true)
                 StyledBlockCard(title = "", styles = styles) {
                     SettingsNavigationRow(stringResource(R.string.hidden_use_shizuku), stringResource(R.string.hidden_use_shizuku_text), styles, onClick = onAccess)
                 }
@@ -98,7 +98,7 @@ fun HiddenRootSettingsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: ()
             HiddenSettingsList(
                 HiddenAccess.ROOT, stringResource(if (isRooted) R.string.hidden_root_note else R.string.hidden_shizuku_note), styles, onlyShell = !isRooted
             ) {
-                item { HyperOsFlagsCard(rom, styles, onlyShell = !isRooted) }
+                item { SystemFlagsCard(rom, styles, onlyShell = !isRooted) }
             }
         }
     }
@@ -215,23 +215,23 @@ private fun dial(context: Context, code: String) {
 private val flagOrder = Mutex()
 
 @Composable
-private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: Boolean) {
-    val flags = remember(rom, onlyShell) { HyperOsFlag.availableOn(rom).filter { !onlyShell || it.worksWithShell } }
+private fun SystemFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: Boolean) {
+    val flags = remember(rom, onlyShell) { SystemFlag.availableOn(rom).filter { !onlyShell || it.worksWithShell } }
     if (flags.isEmpty()) return
 
     val context = LocalContext.current
     val resources = LocalResources.current
-    val controller = remember(context) { HyperOsFlagController(TweakPrefs.open(context), exec = SettingsShell.open(context)) }
-    val states = remember { mutableStateMapOf<HyperOsFlag, FlagState>() }
-    val busy = remember { mutableStateMapOf<HyperOsFlag, Boolean>() }
-    var pending by rememberSaveable { mutableStateOf<HyperOsFlag?>(null) }
+    val controller = remember(context) { SystemFlagController(TweakPrefs.open(context), exec = SettingsShell.open(context)) }
+    val states = remember { mutableStateMapOf<SystemFlag, FlagState>() }
+    val busy = remember { mutableStateMapOf<SystemFlag, Boolean>() }
+    var pending by rememberSaveable { mutableStateOf<SystemFlag?>(null) }
 
     LaunchedEffect(controller, flags) {
         val loaded = withContext(Dispatchers.IO) { flagOrder.withLock { flags.associateWith(controller::state) } }
         states.putAll(loaded)
     }
 
-    fun change(flag: HyperOsFlag, enable: Boolean) {
+    fun change(flag: SystemFlag, enable: Boolean) {
         busy[flag] = true
         // Перемикання має завершитися, навіть якщо вийти з екрана.
         tweakScope.launch {
@@ -253,8 +253,8 @@ private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: 
         }
     }
 
-    StyledBlockCard(title = stringResource(R.string.hidden_flags), styles = styles) {
-        flags.forEachIndexed { index, flag ->
+    flags.groupBy { it.isAndroid }.forEach { (isAndroid, group) -> StyledBlockCard(title = stringResource(if (isAndroid) R.string.flags_android else R.string.hidden_flags), styles = styles) {
+        group.forEachIndexed { index, flag ->
             if (index > 0) SettingsDivider(styles)
             val state = states[flag]
             SettingsSwitchRow(
@@ -263,9 +263,10 @@ private fun HyperOsFlagsCard(rom: RomMatch?, styles: InfoCardStyles, onlyShell: 
                 checked = state == FlagState.ON || state == FlagState.NATIVE,
                 enabled = state != null && state != FlagState.NATIVE && busy[flag] != true,
                 styles = styles
-            ) { enable -> if (enable) pending = flag else change(flag, enable = false) }
+            // Прапорці самого Android повертаються одним дотиком, тож питати про них зайве.
+            ) { enable -> if (enable && !flag.isAndroid) pending = flag else change(flag, enable) }
         }
-    }
+    } }
 
     pending?.let { flag ->
         AlertDialog(

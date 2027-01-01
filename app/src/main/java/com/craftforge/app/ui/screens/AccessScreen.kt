@@ -59,6 +59,7 @@ private val ABILITIES = listOf(
     R.string.access_can_flags to ANY,
     R.string.access_can_control to ANY,
     R.string.access_can_failures to ANY,
+    R.string.access_can_trim to ANY,
     R.string.access_can_kernel to ROOT_ONLY,
     R.string.access_can_screens to ROOT_ONLY
 )
@@ -107,7 +108,7 @@ fun AccessScreen(isRooted: Boolean, onRetry: () -> Unit, onBack: () -> Unit) {
             val problem = if (isRooted) RootProblem.NONE else RootProblem.of(RootManager.suFailures, manager != null)
             val openManager = manager?.let { context.packageManager.getLaunchIntentForPackage(it) }?.let { intent -> { openApp(context, intent) } }
             AccessCards(isRooted, tool, shizuku, ShizukuAccess.uid, styles, problem, onRetry, openManager) {
-                val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAccess.PACKAGE)
+                val launch = context.packageManager.getLaunchIntentForPackage(ShizukuAccess.managerPackage(context) ?: ShizukuAccess.PACKAGE)
                 when {
                     shizuku == ShizukuState.NEEDS_PERMISSION -> ShizukuAccess.requestPermission()
                     launch != null -> runCatching { context.startActivity(launch) }.onFailure { openPage(context, SHIZUKU_PAGE) }
@@ -160,7 +161,7 @@ internal fun AccessCards(
             SettingsDivider(styles)
             SettingsRow("${manager.name} ${manager.version}".trim(), stringResource(R.string.access_manager, manager.packageName), styles = styles)
         }
-        if (tool != null && tool.managers.isEmpty()) {
+        if (tool != null && tool.name != RootTool.SHIZUKU && tool.managers.isEmpty()) {
             SettingsDivider(styles)
             SettingsRow(stringResource(R.string.access_manager_unknown), stringResource(R.string.access_manager_unknown_text), styles = styles)
         }

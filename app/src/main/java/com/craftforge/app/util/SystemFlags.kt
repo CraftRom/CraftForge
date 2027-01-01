@@ -1,6 +1,7 @@
 package com.craftforge.app.util
 
 import android.content.SharedPreferences
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import com.craftforge.app.R
@@ -13,13 +14,14 @@ sealed interface FlagKey {
     data class Property(override val name: String) : FlagKey
 }
 
-/** Прапорець HyperOS: усі його ключі мають отримати свої значення разом. */
-enum class HyperOsFlag(
+/** Системний прапорець: усі його ключі мають отримати свої значення разом. */
+enum class SystemFlag(
     @param:StringRes val title: Int,
     @param:StringRes val description: Int,
-    /** Перша версія HyperOS, для якої прапорець описано в джерелах. */
+    /** Перша версія HyperOS, для якої прапорець описано в джерелах; 0 — прапорець самого Android. */
     val minMajor: Int,
-    val values: Map<FlagKey, String>
+    val values: Map<FlagKey, String>,
+    val minSdk: Int = 0
 ) {
     GESTURE_LINE(
         R.string.hidden_flag_gesture_line, R.string.hidden_flag_gesture_line_desc, 1,
@@ -45,16 +47,28 @@ enum class HyperOsFlag(
             FlagKey.Property("persist.sys.computility.cpulevel") to "6",
             FlagKey.Property("persist.sys.computility.gpulevel") to "6"
         )
+    ),
+    MOBILE_DATA_ON_DEMAND(
+        R.string.flag_mobile_data, R.string.flag_mobile_data_desc, 0,
+        mapOf(FlagKey.GlobalSetting("mobile_data_always_on") to "0")
+    ),
+
+    /** Android 12 цього ключа ще не читає, лише 12L. */
+    KEEP_CHILD_PROCESSES(
+        R.string.flag_child_processes, R.string.flag_child_processes_desc, 0,
+        mapOf(FlagKey.GlobalSetting("settings_enable_monitor_phantom_procs") to "false"), minSdk = Build.VERSION_CODES.S_V2
     );
+
+    /** Є й у параметрах розробника. Без ключа діє типове значення, тож вимкнути можна завжди. */
+    val isAndroid: Boolean get() = minMajor == 0
 
     /** Звичайні налаштування змінює й shell, а системні властивості — лише root. */
     val worksWithShell: Boolean get() = values.keys.all { it is FlagKey.GlobalSetting }
 
     companion object {
-        fun availableOn(rom: RomMatch?): List<HyperOsFlag> {
-            if (rom?.name != "HyperOS") return emptyList()
-            val major = rom.version.substringBefore('.').toIntOrNull() ?: 1
-            return entries.filter { major >= it.minMajor }
+        fun availableOn(rom: RomMatch?, sdk: Int = Build.VERSION.SDK_INT): List<SystemFlag> {
+            val major = if (rom?.name == "HyperOS") rom.version.substringBefore('.').toIntOrNull() ?: 1 else 0
+            return entries.filter { major >= it.minMajor && sdk >= it.minSdk }
         }
     }
 }
@@ -68,20 +82,20 @@ enum class FlagState {
 }
 
 /** Перемикає прапорці від root або, якщо вистачає, від shell. Викликати поза головним потоком. */
-class HyperOsFlagController(
+class SystemFlagController(
     private val prefs: SharedPreferences,
     private val rescue: BootRescue = BootRescue(),
     private val exec: (String) -> RootManager.CmdResult = { RootManager.execRoot(it) }
 ) {
 
-    fun state(flag: HyperOsFlag): FlagState = when {
+    fun state(flag: SystemFlag): FlagState = when {
         flag.values.any { prefs.contains(originalKey(it.key)) } -> if (isUndone(flag)) FlagState.OFF else FlagState.ON
-        flag.values.all { (key, value) -> read(key) == value } -> FlagState.NATIVE
+        flag.values.all { (key, value) -> read(key) == value } -> if (flag.isAndroid) FlagState.ON else FlagState.NATIVE
         else -> FlagState.OFF
     }
 
     /** Значення вже повернув [BootRescue] чи оновлення прошивки. */
-    private fun isUndone(flag: HyperOsFlag): Boolean {
+    private fun isUndone(flag: SystemFlag): Boolean {
         val saved = flag.values.keys.filter { prefs.contains(originalKey(it)) }
         if (saved.any { read(it) != prefs.getString(originalKey(it), null) }) return false
         prefs.edit(commit = true) { saved.forEach { remove(originalKey(it)) } }
@@ -90,14 +104,14 @@ class HyperOsFlagController(
 
     /** Команди, що повернуть початкові значення всіх змінених прапорців. */
     private fun updateRescue(): RootManager.CmdResult {
-        val commands = HyperOsFlag.entries.flatMap { it.values.keys }.mapNotNull { key ->
+        val commands = SystemFlag.entries.flatMap { it.values.keys }.mapNotNull { key ->
             prefs.getString(originalKey(key), null)?.let { writeCommand(key, it) }
         }
         return if (commands.isEmpty()) rescue.remove() else rescue.install(commands)
     }
 
     /** Або застосовує всі значення, або повертає попередні. */
-    fun enable(flag: HyperOsFlag): RootManager.CmdResult {
+    fun enable(flag: SystemFlag): RootManager.CmdResult {
         val originals = flag.values.keys.associateWith { key ->
             read(key) ?: return RootManager.CmdResult(-1, "", "read_failed", used = key.name)
         }
@@ -122,10 +136,10 @@ class HyperOsFlagController(
     }
 
     /** Повертає значення, що були до [enable]. Те, що повернути не вдалося, лишається збереженим для повтору. */
-    fun disable(flag: HyperOsFlag): RootManager.CmdResult {
+    fun disable(flag: SystemFlag): RootManager.CmdResult {
         var failure: RootManager.CmdResult? = null
         for (key in flag.values.keys) {
-            val original = prefs.getString(originalKey(key), null) ?: continue
+            val original = prefs.getString(originalKey(key), null) ?: if (flag.isAndroid) "" else continue
             val result = if (read(key) == original) RootManager.CmdResult(0, "", "") else write(key, original)
             if (result.ok) prefs.edit(commit = true) { remove(originalKey(key)) } else failure = failure ?: result
         }

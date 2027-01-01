@@ -65,6 +65,12 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
         if (rootState == true) withContext(Dispatchers.IO) { runCatching { KernelControlEngine.warmUpBackgroundScan() } }
     }
 
+    val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
+    LaunchedEffect(shizuku) {
+        // Shizuku могла запуститися з root, поки екран уже відкрито.
+        if (shizuku == ShizukuState.READY && withContext(Dispatchers.IO) { RootManager.adoptShizukuRoot() }) rootState = true
+    }
+
     if (route.needsRoot && rootState == null) return RootCheckScreen(onBack)
 
     // Після скасування екран має перечитати значення, які повернулися.

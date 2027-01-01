@@ -13,6 +13,8 @@ data class RootTool(val name: String, val version: String, val code: String, val
     data class Manager(val name: String, val packageName: String, val version: String)
 
     companion object {
+        internal const val SHIZUKU = "Shizuku"
+
         private enum class Kind(val title: String, val mark: String) {
             MAGISK("Magisk", "magisk"), KERNELSU("KernelSU", "kernelsu"), APATCH("APatch", "apatch"), SUPERSU("SuperSU", "supersu")
         }
@@ -38,7 +40,9 @@ data class RootTool(val name: String, val version: String, val code: String, val
 
         /** Викликати поза головним потоком. @return null, якщо root немає. */
         fun detect(context: Context): RootTool? {
-            val su = RootManager.shellQuote(RootManager.resolveSu() ?: return null)
+            val path = RootManager.resolveSu() ?: return null
+            if (path == RootManager.SHIZUKU) return RootTool(SHIZUKU, "", "", emptyList())
+            val su = RootManager.shellQuote(path)
             val answer = RootManager.execRoot("$su -v 2>/dev/null; echo '@'; $su -V 2>/dev/null", timeoutSec = 6).out
             return parse(answer.substringBefore('@').trim(), answer.substringAfter('@', "").trim()) { installed(context, it) }
         }

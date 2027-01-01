@@ -39,7 +39,7 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
-import com.craftforge.app.util.HyperOsFlag
+import com.craftforge.app.util.SystemFlag
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SystemProps
 import com.craftforge.app.util.kernelOptions
@@ -165,7 +165,7 @@ internal fun search(items: List<Found>, query: String): List<Found> {
 }
 
 private fun ownSettings(resources: Resources): List<Found> {
-    val flags = HyperOsFlag.availableOn(DeviceFacts.detectRom(SystemProps::get)).map { SettingEntry(TweaksRoute.HIDDEN_ROOT, it.title, it.description) }
+    val flags = SystemFlag.availableOn(DeviceFacts.detectRom(SystemProps::get)).map { SettingEntry(TweaksRoute.HIDDEN_ROOT, it.title, it.description) }
     return (SETTINGS + flags).map { Found(resources.getString(it.title), resources.getString(it.subtitle), it.route) }
 }
 

@@ -190,7 +190,7 @@ class DiagnosticsReportTest {
             assertFalse(report, "swappiness: denied" in report)
             assertTrue(commands.isNotEmpty())
         } finally {
-            ShizukuAccess.resetForTests(null)
+            ShizukuAccess.resetForTests(shell = null)
         }
     }
 }
