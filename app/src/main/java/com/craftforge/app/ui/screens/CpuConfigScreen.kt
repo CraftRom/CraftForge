@@ -25,6 +25,7 @@ import com.craftforge.app.util.CpuTweak
 import com.craftforge.app.util.FrequencyLimits
 import com.craftforge.app.util.KernelControlEngine
 import com.craftforge.app.util.KernelValidation
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.ThresholdPair
 import com.craftforge.app.util.TweakPrefs
@@ -42,7 +43,7 @@ private val UNKNOWN_FAMILIES = setOf("Generic", "Unknown")
 private fun khzLabel(khz: Long): String = FrequencyLimits.label(khz, KHZ_PER_MHZ)
 
 @Composable
-fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
+fun CpuConfigScreen(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val prefs = TweakPrefs.open(context)
@@ -195,86 +196,88 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         }
 
         isLoading = true
-        val snapshot = withContext(Dispatchers.IO) {
-            data class ClusterSnapshot(
-                val id: Int,
-                val governor: String,
-                val minDisplay: String,
-                val maxDisplay: String,
-                val governorList: List<String>,
-                val freqList: List<Long>,
-                val coreStates: List<Pair<Int, Boolean>>
-            )
+        NodeLoads.load {
+            val snapshot = withContext(Dispatchers.IO) {
+                data class ClusterSnapshot(
+                    val id: Int,
+                    val governor: String,
+                    val minDisplay: String,
+                    val maxDisplay: String,
+                    val governorList: List<String>,
+                    val freqList: List<Long>,
+                    val coreStates: List<Pair<Int, Boolean>>
+                )
 
-            data class ScreenSnapshot(
-                val runtimeProfile: KernelControlEngine.RuntimeProfile,
-                val clusters: List<CpuCluster>,
-                val clusterSnapshots: List<ClusterSnapshot>,
-                val ranks: Map<Int, Long>,
-                val tweaks: Map<CpuTweak, String>
-            )
+                data class ScreenSnapshot(
+                    val runtimeProfile: KernelControlEngine.RuntimeProfile,
+                    val clusters: List<CpuCluster>,
+                    val clusterSnapshots: List<ClusterSnapshot>,
+                    val ranks: Map<Int, Long>,
+                    val tweaks: Map<CpuTweak, String>
+                )
 
-            val detectedClusters = CpuTopology.detectCpuClusters()
-            val profile = KernelControlEngine.getRuntimeProfile()
+                val detectedClusters = CpuTopology.detectCpuClusters()
+                val profile = KernelControlEngine.getRuntimeProfile()
 
-            val clusterSnapshots = coroutineScope {
-                detectedClusters.map { c ->
-                    async {
-                        val runtime = KernelControlEngine.readClusterRuntimeSnapshot(c)
-                        ClusterSnapshot(
-                            id = c.id,
-                            governor = runtime.governor,
-                            minDisplay = khzLabel(runtime.minKHz),
-                            maxDisplay = khzLabel(runtime.maxKHz),
-                            governorList = runtime.availableGovernors,
-                            freqList = runtime.availableFreqsKHz,
-                            coreStates = runtime.coreStates
-                        )
-                    }
-                }.map { it.await() }
+                val clusterSnapshots = coroutineScope {
+                    detectedClusters.map { c ->
+                        async {
+                            val runtime = KernelControlEngine.readClusterRuntimeSnapshot(c)
+                            ClusterSnapshot(
+                                id = c.id,
+                                governor = runtime.governor,
+                                minDisplay = khzLabel(runtime.minKHz),
+                                maxDisplay = khzLabel(runtime.maxKHz),
+                                governorList = runtime.availableGovernors,
+                                freqList = runtime.availableFreqsKHz,
+                                coreStates = runtime.coreStates
+                            )
+                        }
+                    }.map { it.await() }
+                }
+
+                ScreenSnapshot(
+                    runtimeProfile = profile,
+                    clusters = detectedClusters,
+                    clusterSnapshots = clusterSnapshots,
+                    ranks = detectedClusters.map { it.id }.zip(CpuTopology.clusterSpeeds(detectedClusters)).toMap(),
+                    tweaks = readTweaks()
+                )
             }
 
-            ScreenSnapshot(
-                runtimeProfile = profile,
-                clusters = detectedClusters,
-                clusterSnapshots = clusterSnapshots,
-                ranks = detectedClusters.map { it.id }.zip(CpuTopology.clusterSpeeds(detectedClusters)).toMap(),
-                tweaks = readTweaks()
-            )
+            runtimeProfile = snapshot.runtimeProfile
+            clusters = snapshot.clusters
+            clusterRanks = snapshot.ranks
+            tweaks.clear()
+            tweaks.putAll(snapshot.tweaks)
+
+            clusterGov.clear(); clusterMin.clear(); clusterMax.clear(); clusterGovs.clear(); clusterFreqs.clear(); coreOnline.clear()
+            snapshot.clusterSnapshots.forEach { clusterState ->
+                clusterGov[clusterState.id] = clusterState.governor
+                clusterMin[clusterState.id] = clusterState.minDisplay
+                clusterMax[clusterState.id] = clusterState.maxDisplay
+                clusterGovs[clusterState.id] = clusterState.governorList
+                clusterFreqs[clusterState.id] = clusterState.freqList
+                clusterState.coreStates.forEach { (coreId, online) -> coreOnline[coreId] = online }
+            }
+
+            totalCoreCount = snapshot.clusters.sumOf { it.cores.size }
+            commonGovernorOptions = snapshot.clusterSnapshots
+                .map { it.governorList.toSet() }
+                .reduceOrNull { acc, set -> acc.intersect(set) }
+                ?.toList()
+                ?.sorted()
+                .orEmpty()
+            globalGovernorSelection = snapshot.clusterSnapshots
+                .map { it.governor }
+                .distinct()
+                .singleOrNull()
+                ?: mixedText
+
+            isLoading = false
+
+            Log.i("CpuConfigScreen", "Supported tweaks: ${tweaks.keys} | runtime=$runtimeProfile")
         }
-
-        runtimeProfile = snapshot.runtimeProfile
-        clusters = snapshot.clusters
-        clusterRanks = snapshot.ranks
-        tweaks.clear()
-        tweaks.putAll(snapshot.tweaks)
-
-        clusterGov.clear(); clusterMin.clear(); clusterMax.clear(); clusterGovs.clear(); clusterFreqs.clear(); coreOnline.clear()
-        snapshot.clusterSnapshots.forEach { clusterState ->
-            clusterGov[clusterState.id] = clusterState.governor
-            clusterMin[clusterState.id] = clusterState.minDisplay
-            clusterMax[clusterState.id] = clusterState.maxDisplay
-            clusterGovs[clusterState.id] = clusterState.governorList
-            clusterFreqs[clusterState.id] = clusterState.freqList
-            clusterState.coreStates.forEach { (coreId, online) -> coreOnline[coreId] = online }
-        }
-
-        totalCoreCount = snapshot.clusters.sumOf { it.cores.size }
-        commonGovernorOptions = snapshot.clusterSnapshots
-            .map { it.governorList.toSet() }
-            .reduceOrNull { acc, set -> acc.intersect(set) }
-            ?.toList()
-            ?.sorted()
-            .orEmpty()
-        globalGovernorSelection = snapshot.clusterSnapshots
-            .map { it.governor }
-            .distinct()
-            .singleOrNull()
-            ?: mixedText
-
-        isLoading = false
-
-        Log.i("CpuConfigScreen", "Supported tweaks: ${tweaks.keys} | runtime=$runtimeProfile")
     }
     // ----------------------------
     // UI
@@ -319,6 +322,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 styles = styles
             )
 
+            if (isRooted) ImprovementsCard(TweaksRoute.CPU_CONFIG, styles, onNavigate)
             ExtraControls("Cpu", styles)
             StyledBlockCard(styles = styles, title = stringResource(R.string.cpu_clusters_section)) {
                 SettingsBadgeRow(

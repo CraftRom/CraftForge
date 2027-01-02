@@ -141,7 +141,7 @@ internal val SETTINGS = listOf(
 ) + kernelOptions.filterNot { it.isRepair }.map { SettingEntry(screenOf(it.group), it.title, it.help) }
 
 /** Екран, на якому [ExtraControls] показує цю групу. */
-private fun screenOf(group: String) = when (group) {
+internal fun screenOf(group: String) = when (group) {
     "Cpu" -> TweaksRoute.CPU_CONFIG
     "Tasks" -> TweaksRoute.TASKS_CONFIG
     "Io" -> TweaksRoute.IO_CONFIG

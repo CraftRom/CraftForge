@@ -1617,6 +1617,12 @@
     <string name="io_dirty_expire_subtitle">Скільки змінені дані можуть лишатися в пам\'яті до запису. Зазвичай 30 с.</string>
     <string name="io_dirty_writeback_subtitle">Як часто система перевіряє, що час записати. Зазвичай 5 с.</string>
     <string name="io_seconds">%1$d с</string>
+    <plurals name="improvements_count">
+        <item quantity="one">Можна поліпшити %1$d параметр</item>
+        <item quantity="few">Можна поліпшити %1$d параметри</item>
+        <item quantity="many">Можна поліпшити %1$d параметрів</item>
+        <item quantity="other">Можна поліпшити %1$d параметра</item>
+    </plurals>
     <plurals name="advice_count">
         <item quantity="one">Варто змінити %1$d налаштування</item>
         <item quantity="few">Варто змінити %1$d налаштування</item>

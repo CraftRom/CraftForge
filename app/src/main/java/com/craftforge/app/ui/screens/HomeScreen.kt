@@ -44,6 +44,7 @@ import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.update.Updater
 import com.craftforge.app.util.AutoProfiles
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.Recommendations
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.RootProblem
@@ -78,7 +79,8 @@ fun HomeScreen(
     val status = rememberTweakStatus()
     // Після кожної зміни твіків поради рахуємо знову.
     val adviceCount by produceState<Int?>(null, status.root, status.tweakCount) {
-        value = if (status.root == true) runCatching { Recommendations.default.find(TweakPrefs.open(context)).size }.getOrNull() else null
+        if (status.root != true) value = null
+        else NodeLoads.load { value = runCatching { Recommendations.default.find(TweakPrefs.open(context)).size }.getOrNull() }
     }
     val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
     val update by remember { Updater.get(context) }.state.collectAsStateWithLifecycle()

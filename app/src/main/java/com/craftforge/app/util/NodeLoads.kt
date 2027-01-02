@@ -17,7 +17,9 @@ import kotlinx.coroutines.withContext
 internal object NodeLoads {
 
     /** @param isStale відповіді могли застаріти, тож у загальний кеш вузлів їм не можна. */
-    private class Scope(val known: Map<String, RootManager.CmdResult>, val isStale: Boolean, val epoch: Int) {
+    private class Scope(known: Map<String, RootManager.CmdResult>, val isStale: Boolean, val epoch: Int) {
+        /** Сюди ж іде прочитане по ходу: різні частини екрана питають про той самий накопичувач і кластери. */
+        val known = ConcurrentHashMap(known)
         val asked: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
 
@@ -33,8 +35,12 @@ internal object NodeLoads {
     fun answer(command: String, live: () -> RootManager.CmdResult): RootManager.CmdResult {
         val scope = current.get() ?: return live()
         scope.asked += command
-        scope.known[command]?.let { return it }
-        return live().also { keep(scope.epoch, command, it) }
+        // Після запису відповіді цього проходу вже не дійсні, навіть якщо сам він ще триває.
+        if (scope.epoch == epoch.get()) scope.known[command]?.let { return it }
+        return live().also {
+            if (it.code >= 0) scope.known[command] = it
+            keep(scope.epoch, command, it)
+        }
     }
 
     /** Від'ємний код означає, що відповіла не команда, а сама оболонка: її могли закрити чи не дочекатися. */
@@ -72,10 +78,16 @@ internal object NodeLoads {
         }
     }
 
-    /** Читає наперед, щоб [load] мав що показати. [commands] — те, що відомо заздалегідь, одним запитом. */
-    suspend fun preload(commands: Collection<String>, action: suspend () -> Unit) {
+    /**
+     * Читає наперед, щоб [load] мав що показати. [commands] — те, що відомо заздалегідь, одним запитом.
+     *
+     * @return про що питали насправді.
+     */
+    suspend fun preload(commands: Collection<String>, action: suspend () -> Unit): Set<String> {
         val at = epoch.get()
-        within(Scope(read(commands, at), isStale = false, at), action)
+        val scope = Scope(read(commands, at), isStale = false, at)
+        within(scope, action)
+        return scope.asked
     }
 
     private suspend fun read(commands: Collection<String>, at: Int): Map<String, RootManager.CmdResult> {

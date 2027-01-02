@@ -47,6 +47,7 @@ import com.craftforge.app.R
 import com.craftforge.app.service.LongTasks
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.Preloader
 import com.craftforge.app.ui.components.FadeSwitch
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.AppIcons
@@ -109,10 +110,11 @@ fun SystemAppsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () -> Unit
     val store = remember { SystemApps(app) }
     val scope = rememberCoroutineScope()
     val shizuku by ShizukuAccess.state.collectAsStateWithLifecycle()
-    var apps by remember { mutableStateOf<List<SystemApp>?>(null) }
+    var apps by remember { mutableStateOf(Preloader.apps) }
     var busy by remember { mutableStateOf<String?>(null) }
     suspend fun load() {
         apps = CrashLog.loadOrNull("SystemApps") { store.list() } ?: apps.orEmpty()
+        Preloader.apps = apps
     }
     LaunchedEffect(Unit) { load() }
 

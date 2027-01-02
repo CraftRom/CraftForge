@@ -43,6 +43,7 @@ import com.craftforge.app.util.DataDisk
 import com.craftforge.app.util.IO_SCHEDULER_KEYS
 import com.craftforge.app.util.KernelOperationNotifier
 import com.craftforge.app.util.KernelValidation
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SavedNodeTweaks
@@ -59,7 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
+fun IoConfigScreen(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val prefs = TweakPrefs.open(context)
@@ -199,110 +200,114 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(zram == null, zramCompPath) {
         val path = zramCompPath
         if (zram != null || path == null) return@LaunchedEffect
-        val size = withContext(Dispatchers.IO) { readZramSize(path) }
-        currentZramSize = size
-        zramSizes = withContext(Dispatchers.IO) { zramSizes(size) }
-        currentSecondary = withContext(Dispatchers.IO) { ZramManager.readSecondary(path.substringBeforeLast('/')) }
-        currentDedup = withContext(Dispatchers.IO) {
-            "${path.substringBeforeLast('/')}/use_dedup".takeIf { RootManager.nodeWritable(it, forceRefresh = true) }?.let { NodeValues.toBooleanOrNull(RootManager.readNode(it, forceRefresh = true)) }
+        NodeLoads.load {
+            val size = withContext(Dispatchers.IO) { readZramSize(path) }
+            currentZramSize = size
+            zramSizes = withContext(Dispatchers.IO) { zramSizes(size) }
+            currentSecondary = withContext(Dispatchers.IO) { ZramManager.readSecondary(path.substringBeforeLast('/')) }
+            currentDedup = withContext(Dispatchers.IO) {
+                "${path.substringBeforeLast('/')}/use_dedup".takeIf { RootManager.nodeWritable(it, forceRefresh = true) }?.let { NodeValues.toBooleanOrNull(RootManager.readNode(it, forceRefresh = true)) }
+            }
+            val raw = withContext(Dispatchers.IO) { RootManager.readNode(path, forceRefresh = true) } ?: return@load
+            availableZramComps = NodeValues.options(raw)
+            currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
+            // На час перебудови swappiness дорівнює нулю, і саме його міг прочитати щойно відкритий екран.
+            val swappiness = withContext(Dispatchers.IO) { RootManager.readNode("/proc/sys/vm/swappiness", forceRefresh = true) }
+            if (swappinessPath != null && swappiness != null) currentSwappiness = displayForRaw(swappiness, swappinessLevels)
         }
-        val raw = withContext(Dispatchers.IO) { RootManager.readNode(path, forceRefresh = true) } ?: return@LaunchedEffect
-        availableZramComps = NodeValues.options(raw)
-        currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
-        // На час перебудови swappiness дорівнює нулю, і саме його міг прочитати щойно відкритий екран.
-        val swappiness = withContext(Dispatchers.IO) { RootManager.readNode("/proc/sys/vm/swappiness", forceRefresh = true) }
-        if (swappinessPath != null && swappiness != null) currentSwappiness = displayForRaw(swappiness, swappinessLevels)
     }
 
     var isLoading by remember { mutableStateOf(isRooted) }
     LaunchedEffect(isRooted) {
         if (isRooted) {
             isLoading = true
-            withContext(Dispatchers.IO) {
-                fun probeNode(vararg paths: String): Pair<String, String>? {
-                    for (path in paths) {
-                        val value = RootManager.readNode(path)?.trim().orEmpty()
-                        if (value.isNotBlank() && RootManager.nodeWritable(path)) {
-                            return path to value
+            NodeLoads.load {
+                withContext(Dispatchers.IO) {
+                    fun probeNode(vararg paths: String): Pair<String, String>? {
+                        for (path in paths) {
+                            val value = RootManager.readNode(path)?.trim().orEmpty()
+                            if (value.isNotBlank() && RootManager.nodeWritable(path)) {
+                                return path to value
+                            }
                         }
+                        return null
                     }
-                    return null
+
+                    val disk = DataDisk.detect()
+                    blockDevice = disk?.let { "${it.type} (${it.name})" } ?: virtualUnknownText
+
+                    /** Перший вузол — на самому диску: його значення й показуємо. */
+                    fun probeQueue(leaf: String): Pair<List<String>, String>? {
+                        val paths = disk?.devicesFor(leaf).orEmpty().map { "/sys/block/$it/queue/$leaf" }
+                        val main = paths.firstOrNull()?.let { probeNode(it) } ?: return null
+                        return paths.filter { it == main.first || probeNode(it) != null } to main.second
+                    }
+
+                    val schedulerProbe = probeQueue("scheduler")
+                    schedulerPaths = schedulerProbe?.first.orEmpty()
+                    currentIo = schedulerProbe?.second?.let(NodeValues::selected) ?: unknownText
+                    availableIos = schedulerProbe?.second?.let(NodeValues::options).orEmpty()
+
+                    val readAheadProbe = probeQueue(DataDisk.READ_AHEAD)
+                    readAheadPaths = readAheadProbe?.first.orEmpty()
+                    currentReadAhead = readAheadProbe?.second?.let { resources.getString(R.string.io_kb_format, it) } ?: unknownText
+
+                    val ioStatsProbe = probeQueue("iostats")
+                    ioStatsPaths = ioStatsProbe?.first.orEmpty()
+                    isIoStatsEnabled = ioStatsProbe?.second == "1"
+
+                    val addRandomProbe = probeQueue("add_random")
+                    addRandomPaths = addRandomProbe?.first.orEmpty()
+                    isAddRandomEnabled = addRandomProbe?.second == "1"
+
+                    val nrReqProbe = probeQueue("nr_requests")
+                    nrRequestsPaths = nrReqProbe?.first.orEmpty()
+                    currentNrRequests = displayForRaw(nrReqProbe?.second, nrRequestsLevels)
+
+                    val zramCompProbe = ZramManager.sysPath()?.takeIf(ZramManager::canRebuild)?.let { probeNode("$it/comp_algorithm") }
+                    zramCompPath = zramCompProbe?.first
+                    hasZramLevel = zramCompPath?.let { RootManager.nodeExists(it.replace("comp_algorithm", "algorithm_params")) } == true
+                    if (zramCompProbe != null) {
+                        val raw = zramCompProbe.second
+                        currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
+                        availableZramComps = NodeValues.options(raw)
+                    }
+
+                    val swappinessProbe = probeNode("/proc/sys/vm/swappiness")
+                    swappinessPath = swappinessProbe?.first
+                    swappinessPaths = SavedNodeTweaks.nodesOf("saved_swappiness").filter { RootManager.nodeExists(it) }
+                    maxSwappiness = KernelValidation.maxSwappiness(System.getProperty("os.version"), swappinessProbe?.second?.toIntOrNull())
+                    currentSwappiness = displayForRaw(swappinessProbe?.second, swappinessLevels)
+
+                    val pcProbe = probeNode("/proc/sys/vm/page-cluster")
+                    pageClusterPath = pcProbe?.first
+                    currentPageCluster = displayForRaw(pcProbe?.second, pageClusterLevels)
+
+                    val vfsProbe = probeNode("/proc/sys/vm/vfs_cache_pressure")
+                    vfsPath = vfsProbe?.first
+                    currentVfs = displayForRaw(vfsProbe?.second, vfsLevels)
+
+                    val mglruProbe = probeNode("/sys/kernel/mm/lru_gen/enabled")
+                    mglruPath = mglruProbe?.first
+                    isMglruEnabled = NodeValues.toBooleanOrNull(mglruProbe?.second) == true
+
+                    val wmProbe = probeNode("/proc/sys/vm/watermark_scale_factor")
+                    watermarkPath = wmProbe?.first
+                    currentWatermark = displayForRaw(wmProbe?.second, watermarkLevels)
+
+                    val drProbe = probeNode("/proc/sys/vm/dirty_ratio")
+                    dirtyRatioPath = drProbe?.first
+                    currentDirtyRatio = displayForRaw(drProbe?.second, dirtyRatioLevels)
+
+                    val dbgProbe = probeNode("/proc/sys/vm/dirty_background_ratio")
+                    dirtyBgRatioPath = dbgProbe?.first
+                    currentDirtyBgRatio = displayForRaw(dbgProbe?.second, dirtyBgRatioLevels)
+                    currentDirtyTimes = dirtyTimes.mapNotNull { time ->
+                        probeNode(*SavedNodeTweaks.nodesOf(time.key).toTypedArray())?.let { time.key to it.second }
+                    }.toMap()
                 }
-
-                val disk = DataDisk.detect()
-                blockDevice = disk?.let { "${it.type} (${it.name})" } ?: virtualUnknownText
-
-                /** Перший вузол — на самому диску: його значення й показуємо. */
-                fun probeQueue(leaf: String): Pair<List<String>, String>? {
-                    val paths = disk?.devicesFor(leaf).orEmpty().map { "/sys/block/$it/queue/$leaf" }
-                    val main = paths.firstOrNull()?.let { probeNode(it) } ?: return null
-                    return paths.filter { it == main.first || probeNode(it) != null } to main.second
-                }
-
-                val schedulerProbe = probeQueue("scheduler")
-                schedulerPaths = schedulerProbe?.first.orEmpty()
-                currentIo = schedulerProbe?.second?.let(NodeValues::selected) ?: unknownText
-                availableIos = schedulerProbe?.second?.let(NodeValues::options).orEmpty()
-
-                val readAheadProbe = probeQueue(DataDisk.READ_AHEAD)
-                readAheadPaths = readAheadProbe?.first.orEmpty()
-                currentReadAhead = readAheadProbe?.second?.let { resources.getString(R.string.io_kb_format, it) } ?: unknownText
-
-                val ioStatsProbe = probeQueue("iostats")
-                ioStatsPaths = ioStatsProbe?.first.orEmpty()
-                isIoStatsEnabled = ioStatsProbe?.second == "1"
-
-                val addRandomProbe = probeQueue("add_random")
-                addRandomPaths = addRandomProbe?.first.orEmpty()
-                isAddRandomEnabled = addRandomProbe?.second == "1"
-
-                val nrReqProbe = probeQueue("nr_requests")
-                nrRequestsPaths = nrReqProbe?.first.orEmpty()
-                currentNrRequests = displayForRaw(nrReqProbe?.second, nrRequestsLevels)
-
-                val zramCompProbe = ZramManager.sysPath()?.takeIf(ZramManager::canRebuild)?.let { probeNode("$it/comp_algorithm") }
-                zramCompPath = zramCompProbe?.first
-                hasZramLevel = zramCompPath?.let { RootManager.nodeExists(it.replace("comp_algorithm", "algorithm_params")) } == true
-                if (zramCompProbe != null) {
-                    val raw = zramCompProbe.second
-                    currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
-                    availableZramComps = NodeValues.options(raw)
-                }
-
-                val swappinessProbe = probeNode("/proc/sys/vm/swappiness")
-                swappinessPath = swappinessProbe?.first
-                swappinessPaths = SavedNodeTweaks.nodesOf("saved_swappiness").filter { RootManager.nodeExists(it) }
-                maxSwappiness = KernelValidation.maxSwappiness(System.getProperty("os.version"), swappinessProbe?.second?.toIntOrNull())
-                currentSwappiness = displayForRaw(swappinessProbe?.second, swappinessLevels)
-
-                val pcProbe = probeNode("/proc/sys/vm/page-cluster")
-                pageClusterPath = pcProbe?.first
-                currentPageCluster = displayForRaw(pcProbe?.second, pageClusterLevels)
-
-                val vfsProbe = probeNode("/proc/sys/vm/vfs_cache_pressure")
-                vfsPath = vfsProbe?.first
-                currentVfs = displayForRaw(vfsProbe?.second, vfsLevels)
-
-                val mglruProbe = probeNode("/sys/kernel/mm/lru_gen/enabled")
-                mglruPath = mglruProbe?.first
-                isMglruEnabled = NodeValues.toBooleanOrNull(mglruProbe?.second) == true
-
-                val wmProbe = probeNode("/proc/sys/vm/watermark_scale_factor")
-                watermarkPath = wmProbe?.first
-                currentWatermark = displayForRaw(wmProbe?.second, watermarkLevels)
-
-                val drProbe = probeNode("/proc/sys/vm/dirty_ratio")
-                dirtyRatioPath = drProbe?.first
-                currentDirtyRatio = displayForRaw(drProbe?.second, dirtyRatioLevels)
-
-                val dbgProbe = probeNode("/proc/sys/vm/dirty_background_ratio")
-                dirtyBgRatioPath = dbgProbe?.first
-                currentDirtyBgRatio = displayForRaw(dbgProbe?.second, dirtyBgRatioLevels)
-                currentDirtyTimes = dirtyTimes.mapNotNull { time ->
-                    probeNode(*SavedNodeTweaks.nodesOf(time.key).toTypedArray())?.let { time.key to it.second }
-                }.toMap()
+                isLoading = false
             }
-            isLoading = false
         } else {
             currentIo = lockedText
             currentReadAhead = lockedText
@@ -400,6 +405,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 LoadingCards(styles)
                 return@Column
             }
+            if (isRooted) ImprovementsCard(TweaksRoute.IO_CONFIG, styles, onNavigate)
             val showStorageSection = schedulerPaths.isNotEmpty() || readAheadPaths.isNotEmpty() || nrRequestsPaths.isNotEmpty() || addRandomPaths.isNotEmpty() || ioStatsPaths.isNotEmpty() || !isRooted
             if (showStorageSection) {
                 StyledBlockCard(styles = styles, title = stringResource(R.string.io_section_storage)) {

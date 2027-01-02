@@ -41,7 +41,7 @@ class ConfigScreensTest {
 
     @Test
     fun `cpu screen can be scrolled to reach every section`() {
-        compose.setContent { DeviceTheme { CpuConfigScreen(isRooted = true, onBack = {}) } }
+        compose.setContent { DeviceTheme { CpuConfigScreen(isRooted = true, onNavigate = {}, onBack = {}) } }
         compose.waitUntil(20_000) {
             compose.onAllNodesWithText("Kernel runtime profile").fetchSemanticsNodes().isNotEmpty()
         }

@@ -25,6 +25,8 @@ class NodeLoadsTest {
     fun setUp() {
         NodeLoads.forget()
         RootManager.resetForTests(listOf(createFakeSu(tmp.root)), readsDirectly = false)
+        // Знайдений su сам скидає все прочитане до нього.
+        RootManager.hasRoot()
     }
 
     @After
@@ -70,6 +72,22 @@ class NodeLoadsTest {
         val shown = mutableListOf<String?>()
         load(shown, node)
         assertEquals(listOf("5"), shown)
+    }
+
+    @Test
+    fun `one pass asks the same only once, unless something was written`() {
+        val node = node("a", "1")
+        val shown = mutableListOf<String?>()
+        runBlocking {
+            NodeLoads.preload(emptyList()) {
+                shown += read(node)
+                node.writeText("2")
+                shown += read(node)
+                RootManager.writeNode(node.path, "3")
+                shown += read(node)
+            }
+        }
+        assertEquals(listOf("1", "1", "3"), shown)
     }
 
     @Test

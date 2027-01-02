@@ -40,6 +40,7 @@ import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.service.TweaksService
 import com.craftforge.app.util.Advice
 import com.craftforge.app.util.BootGuard
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.Recommendation
 import com.craftforge.app.util.Recommendations
 import com.craftforge.app.util.RootManager
@@ -77,7 +78,7 @@ fun RecommendationsScreen(isRooted: Boolean, onAccess: () -> Unit, onBack: () ->
     val runsOnBoot by rememberFromPrefs(prefs) { prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false) }
     val savedCount by rememberFromPrefs(prefs) { TweakPrefs.savedCount(prefs) }
 
-    LaunchedEffect(isRooted, changes) { if (isRooted) items = Recommendations.default.find(prefs) }
+    LaunchedEffect(isRooted, changes) { if (isRooted) NodeLoads.load { items = Recommendations.default.find(prefs) } }
 
     fun apply(chosen: List<Recommendation>) {
         val app = context.applicationContext
