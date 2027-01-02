@@ -69,6 +69,18 @@ class DiagnosticsReportTest {
         assertFalse(report, "run_on_boot" in report)
     }
 
+    /** Без них не зрозуміти, чому схема запропонувала саме таке. */
+    @Test
+    fun `report explains what the schemes were calculated from`() {
+        node("proc/meminfo", "MemTotal: 2896112 kB")
+        node("dev/memcg/apps/memory.swappiness", "60")
+        node("sys/module/process_reclaim/parameters/pressure_max", "70")
+        val report = DiagnosticsReport(root.path).build(app)
+        assertTrue(report, "schemes: DeviceTraits(ramKb=2896112" in report)
+        assertTrue(report, "/dev/memcg/apps/memory.swappiness = 60" in report)
+        assertTrue(report, "pressure_max = 70" in report)
+    }
+
     @Test
     fun `report does not touch thresholds that lock the ones of task groups`() {
         node("proc/sys/walt/sched_upmigrate", "95\n")
