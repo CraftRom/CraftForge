@@ -89,7 +89,7 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 
 | Area | Supported controls |
 | --- | --- |
-| CPU and task groups | Governors, frequency limits, scheduler timing, cpusets and utilization clamps. Manual core changes protect CPU 0 and leave at least two cores online. Thermal flags are read-only. |
+| CPU and task groups | Governors, frequency limits, scheduler timing, touch boost, core parking, cpusets and utilization clamps. Manual core changes protect CPU 0 and leave at least two cores online. Thermal flags are read-only. |
 | GPU | Driver-specific limits for Adreno KGSL, Tensor, Exynos and devfreq devices. MediaTek GED supports the upper limit only. |
 | Memory | Swappiness, page clustering, cache pressure, reclaim reserves, MGLRU and dirty ratios. ZRAM shows compression and memory use. On kernels with multiple compressors, data already in ZRAM can be recompressed with a stronger algorithm on request. Rebuilds require one active ZRAM device and restorable settings. |
 | Storage | Scheduler, read-ahead, queue depth and supported queue flags after verifying the backing disk for user data. |
@@ -100,6 +100,7 @@ Live graphs in the app refresh about once a second while visible. Home screen wi
 
 ### Profiles and recovery
 
+- **Settings schemes** work out matched sets for memory, ZRAM and the processor from the amount of RAM, kernel, storage type and CPU layout. They show every change first and can be undone. See [how the values are chosen](docs/SCHEMES.md) (in Ukrainian).
 - **Stock** attempts to restore recorded values. **Economy** limits performance cores and the GPU where supported. Save, export or import your own profiles and select them from Quick Settings.
 - **Automatic Profiles** can respond to charging, battery level, battery temperature, time of day, screen state or the foreground app. Automatic switches skip ZRAM rebuilds.
 - **Profile comparison** measures two profiles in turn and brings your tweaks back. It compares speed, not battery drain.
