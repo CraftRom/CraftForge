@@ -308,7 +308,31 @@ object RootManager {
         clearNodeCaches()
     }
 
-    fun execRoot(cmd: String, timeoutSec: Long = 12): CmdResult {
+    fun execRoot(cmd: String, timeoutSec: Long = 12): CmdResult = NodeLoads.answer(cmd) { execLive(cmd, timeoutSec) }
+
+    /** Відповіді на кілька команд читання одним або кількома запитами. Тих, що не встигли відповісти, тут немає. */
+    internal fun execBatch(commands: List<String>): Map<String, CmdResult> {
+        val groups = mutableListOf<MutableList<String>>()
+        var size = 0
+        for (command in commands) {
+            if (groups.isEmpty() || size + command.length > NodeLoads.MAX_BATCH_CHARS) {
+                groups += mutableListOf<String>()
+                size = 0
+            }
+            groups.last() += command
+            size += command.length + BATCH_OVERHEAD
+        }
+        return groups.fold(emptyMap()) { found, group ->
+            val mark = NodeLoads.newMark()
+            val result = execLive(NodeLoads.batchScript(group, mark), BATCH_TIMEOUT_SEC)
+            if (result.ok) found + NodeLoads.parseBatch(group, mark, result.out) else found
+        }
+    }
+
+    private const val BATCH_OVERHEAD = 120
+    private const val BATCH_TIMEOUT_SEC = 12L
+
+    private fun execLive(cmd: String, timeoutSec: Long): CmdResult {
         val su = resolveSu()
             ?: return CmdResult(-1, "", "no_su", used = null)
 
@@ -328,7 +352,10 @@ object RootManager {
     /** Окремий процес для довгих операцій (swapoff, mkswap), щоб вони не блокували спільну сесію. */
     fun execRootIsolated(cmd: String, timeoutSec: Long): CmdResult {
         val su = resolveSu() ?: return CmdResult(-1, "", "no_su", used = null)
+        // Довгі операції змінюють ядро й самі: наприклад, перебудова ZRAM.
+        NodeLoads.forget()
         return runProcess(listOf(su, "-c", cmd), timeoutSec).also {
+            NodeLoads.forget()
             if (!it.ok) Log.w(TAG, "isolated code=${it.code} err=${it.err.take(512)}")
             if (it.isNotStarted) loseRoot("$su: ${describe(it)}")
         }
@@ -359,6 +386,7 @@ object RootManager {
         "for g in $CGROUPS /dev/cpuset/cgroup.procs /dev/cpuctl/cgroup.procs /dev/stune/cgroup.procs; do [ -e \"\$g\" ] && echo \$\$ > \"\$g\"; done 2>/dev/null; "
 
     fun clearNodeCaches() {
+        NodeLoads.forget()
         existsCache.clear()
         writableCache.clear()
         acceptsCache.clear()
@@ -384,10 +412,10 @@ object RootManager {
             return true
         }
 
-        val r = execRoot("[ -e ${shQuote(path)} ] && echo 1 || echo 0")
+        val r = execRoot(existsCommand(path))
         val ok = r.ok && r.out == "1"
         // Невдала перевірка (немає root, тайм-аут) не означає, що вузла не існує.
-        if (r.ok) cachePut(existsCache, path, ok)
+        if (r.ok && !NodeLoads.isStale) cachePut(existsCache, path, ok)
         return ok
     }
 
@@ -401,12 +429,10 @@ object RootManager {
 
         // Для root `[ -w ]` істинне завжди, а sysfs однаково відхилить запис, якщо в режимі файлу немає
         // жодного біта запису. Тому дивимося й на самі біти.
-        val quoted = shQuote(path)
-        val r = execRoot(
-            "[ -w $quoted ] && case \"\$(stat -L -c %A $quoted)\" in ??w*|?????w*|????????w*) echo 1;; *) echo 0;; esac || echo 0"
-        )
+        val r = execRoot(writableCommand(path))
         if (!r.ok) return null
         val ok = r.out == "1"
+        if (NodeLoads.isStale) return ok
         if (ok) cachePut(existsCache, path, true)
         cachePut(writableCache, path, ok)
         return ok
@@ -419,7 +445,8 @@ object RootManager {
     fun nodeAcceptsWrites(path: String): Boolean {
         if (acceptsCache[path] == true) return true
         val quoted = shQuote(path)
-        val ok = execRoot("v=\$(cat $quoted) && [ -n \"\$v\" ] && printf %s \"\$v\" > $quoted").ok
+        // Це запис, хоч і того самого значення: повторювати його з пам'яті чи в пакеті не можна.
+        val ok = execLive("v=\$(cat $quoted) && [ -n \"\$v\" ] && printf %s \"\$v\" > $quoted", 12).ok
         if (ok) cachePut(acceptsCache, path, true)
         return ok
     }
@@ -438,12 +465,24 @@ object RootManager {
         val value = (runCatching {
             val file = File(path)
             if (readsDirectly && file.canRead()) file.readText().trim().ifEmpty { null } else null
-        }.getOrNull() ?: execRoot("cat ${shQuote(path)}").let { r -> if (r.ok) r.out.ifEmpty { null } else null })
+        }.getOrNull() ?: execRoot(readCommand(path)).let { r -> if (r.ok) r.out.ifEmpty { null } else null })
             ?.let { NodeValues.withoutJournal(path, it) }
 
-        cachePut(readCache, path, CachedRead(value, System.nanoTime()))
+        if (!NodeLoads.isStale) cachePut(readCache, path, CachedRead(value, System.nanoTime()))
         return value
     }
+
+    private fun existsCommand(path: String) = "[ -e ${shQuote(path)} ] && echo 1 || echo 0"
+
+    private fun writableCommand(path: String): String {
+        val quoted = shQuote(path)
+        return "[ -w $quoted ] && case \"\$(stat -L -c %A $quoted)\" in ??w*|?????w*|????????w*) echo 1;; *) echo 0;; esac || echo 0"
+    }
+
+    private fun readCommand(path: String) = "cat ${shQuote(path)}"
+
+    /** Усе, що екрани питають про вузол: чи він є, чи приймає запис і що в ньому. */
+    internal fun nodeCommands(path: String) = listOf(existsCommand(path), writableCommand(path), readCommand(path))
 
     /** Свіжі значення багатьох вузлів одним викликом root; відсутніх у відповіді немає. */
     fun readNodes(paths: List<String>): Map<String, String> {
@@ -503,7 +542,9 @@ object RootManager {
             onChange?.invoke(path, before, null)
         }
 
+        NodeLoads.forget()
         val write = execRoot(writeCommand(path, target), timeoutSec)
+        NodeLoads.forget()
         readCache.remove(path)
         if (!verify) return write
 
