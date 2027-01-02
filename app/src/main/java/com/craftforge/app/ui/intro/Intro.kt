@@ -29,10 +29,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -167,8 +165,7 @@ internal fun IntroOverlay(state: IntroState, splashColor: Color = MaterialTheme.
         state.finish()
     }
 
-    val image = ImageVector.vectorResource(R.drawable.ic_launcher_foreground)
-    val parts = remember(image) { LogoParts.of(image) }
+    val parts = remember { LogoParts() }
     val logoColor = colorResource(R.color.splash_logo)
     val colors = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer(cacheSize = 1)

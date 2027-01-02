@@ -11,17 +11,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.ui.theme.AppColors
@@ -93,9 +97,7 @@ class IntroTest {
     @Test
     fun `the parts put together are the icon itself`() {
         compose.setContent {
-            val image = ImageVector.vectorResource(R.drawable.ic_launcher_foreground)
-            assertEquals(LogoParts.COUNT, LogoParts.contours(image).size)
-            val parts = LogoParts.of(image)
+            val parts = LogoParts()
             Box(Modifier.background(Color.Black)) {
                 Spacer(Modifier.testTag("logo").size(216.dp).drawBehind {
                     scale(size.width / LOGO_VIEWPORT, Offset.Zero) { parts.draw(this, LogoPose.at(0), Color.White, Color.Black) }
@@ -110,6 +112,48 @@ class IntroTest {
             if (abs((drawn.getPixel(x, y) and 0xff) - (icon.getPixel(x, y) and 0xff)) > 128) different++
         }
         assertTrue("$different", different < 20)
+    }
+
+    private val side = 432
+
+    private fun draw(parts: LogoParts, pose: LogoPose): IntArray {
+        val image = ImageBitmap(side, side)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, ComposeCanvas(image), Size(side.toFloat(), side.toFloat())) {
+            drawRect(Color.Black)
+            scale(side / LOGO_VIEWPORT, Offset.Zero) { parts.draw(this, pose, Color.White, Color.Black) }
+        }
+        return IntArray(side * side).also { image.asAndroidBitmap().getPixels(it, 0, side, 0, 0, side, side) }
+    }
+
+    /** Скільки окремих плям одного кольору; дрібні краї згладжування не рахуємо. */
+    private fun pieces(pixels: IntArray): Int {
+        val left = BooleanArray(pixels.size) { pixels[it] and 0xff > 64 }
+        var count = 0
+        for (start in left.indices) {
+            if (!left[start]) continue
+            val queue = ArrayDeque(listOf(start))
+            left[start] = false
+            var area = 0
+            while (queue.isNotEmpty()) {
+                val at = queue.removeLast()
+                area++
+                for (next in intArrayOf(at - 1, at + 1, at - side, at + side)) if (next in left.indices && left[next]) {
+                    left[next] = false
+                    queue += next
+                }
+            }
+            if (area > 20) count++
+        }
+        return count
+    }
+
+    /** Шолом, його чотири чверті з рогами, голова й п'ятак: злиплі частини виглядали б як ґандж. */
+    @Test
+    fun `parts never stick together or fall apart while moving`() {
+        val parts = LogoParts()
+        for (clip in listOf(LogoClip.Scene) + LogoClip.Loops) for (time in 0..clip.duration step 10) {
+            assertEquals("$time of ${clip.duration}", 7, pieces(draw(parts, clip.at(time))))
+        }
     }
 
     private fun show(state: IntroState, splashColor: Color? = null) {
