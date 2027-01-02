@@ -45,12 +45,14 @@ import com.craftforge.app.ui.theme.SettingsNavigationRow
 import com.craftforge.app.ui.theme.SettingsRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
+import com.craftforge.app.util.Advice
 import com.craftforge.app.util.AutoProfiles
 import com.craftforge.app.util.BootGuard
 import com.craftforge.app.util.DeviceTraits
 import com.craftforge.app.util.FeatureSupport
 import com.craftforge.app.util.FrequencyLimits
 import com.craftforge.app.util.InputBoost
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.SchemeChange
 import com.craftforge.app.util.SchemeGoal
@@ -87,12 +89,14 @@ fun SchemesScreen(isRooted: Boolean, onBack: () -> Unit) {
 
     LaunchedEffect(isRooted, changes) {
         if (!isRooted) return@LaunchedEffect
-        val found = withContext(Dispatchers.IO) { DeviceTraits.detect() }
-        isUnknown = found == null
-        traits = found ?: return@LaunchedEffect
-        // Усі варіанти одразу: перемикання між ними не має чекати на телефон.
-        plans = SchemeKind.entries.flatMap { kind -> SchemeGoal.entries.map { kind to it } }
-            .associateWith { (kind, goal) -> Schemes.default.plan(auto.base(prefs), found, kind, goal) }
+        NodeLoads.load {
+            val found = withContext(Dispatchers.IO) { DeviceTraits.detect() }
+            isUnknown = found == null
+            traits = found ?: return@load
+            // Усі варіанти одразу: перемикання між ними не має чекати на телефон.
+            plans = SchemeKind.entries.flatMap { kind -> SchemeGoal.entries.map { kind to it } }
+                .associateWith { (kind, goal) -> Schemes.default.plan(auto.base(prefs), found, kind, goal) }
+        }
     }
 
     /** @param isRevert зняти все, чим керує схема, замість застосувати її. */
@@ -235,6 +239,8 @@ private fun SchemeChangeRow(change: SchemeChange, traits: DeviceTraits, styles: 
     }
 }
 
+private val ADVICE_TITLES = Advice.entries.associate { it.key to it.title }
+
 private val TEXTS: Map<String, Pair<Int, Int>> = mapOf(
     TweakApplier.ZRAM_KEY to (R.string.io_zram_title to R.string.scheme_zram_help),
     TweakApplier.ZRAM_SIZE_KEY to (R.string.io_zram_size_title to R.string.io_zram_size_subtitle),
@@ -259,10 +265,13 @@ private val TEXTS: Map<String, Pair<Int, Int>> = mapOf(
 )
 
 /** Назва й пояснення ті самі, що й на екрані самого параметра. */
-private fun describe(key: String): Pair<Int, Int> =
+internal fun describe(key: String): Pair<Int, Int> =
     TEXTS[key]
         ?: CLUSTER_KEY.matchEntire(key)?.let { if (it.groupValues[2] == "gov") R.string.cpu_governor to R.string.cpu_governor_subtitle else R.string.common_max_frequency to R.string.cpu_max_freq_subtitle }
         ?: kernelOptions.first { it.key == key }.let { it.title to it.help }
+
+@StringRes
+internal fun titleOf(key: String): Int = if (key in ADVICE_TITLES) ADVICE_TITLES.getValue(key) else describe(key).first
 
 /** Чи має екран назву для цього ключа: для тесту, що жодного параметра не забуто. */
 internal fun isDescribed(key: String): Boolean = runCatching { describe(key) }.isSuccess

@@ -1675,6 +1675,10 @@
     <string name="io_dirty_writeback_title" translatable="false">Dirty Writeback</string>
     <string name="io_dirty_writeback_subtitle">How often the system checks what has to be written. Usually 5 s.</string>
     <string name="io_seconds">%1$d s</string>
+    <plurals name="improvements_count">
+        <item quantity="one">%1$d setting can be improved</item>
+        <item quantity="other">%1$d settings can be improved</item>
+    </plurals>
     <plurals name="advice_count">
         <item quantity="one">%1$d setting is worth changing</item>
         <item quantity="other">%1$d settings are worth changing</item>

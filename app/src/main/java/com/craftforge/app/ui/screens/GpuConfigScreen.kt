@@ -29,6 +29,7 @@ import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.FrequencyLimits
 import com.craftforge.app.util.GpuController
 import com.craftforge.app.util.GpuState
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.TweakPrefs
 
@@ -47,7 +48,7 @@ fun GpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
     LaunchedEffect(isRooted) {
         if (isRooted) {
-            uiState = GpuController.default.read()?.let { GpuUiState.Ready(it) } ?: GpuUiState.Unsupported
+            NodeLoads.load { uiState = GpuController.default.read()?.let { GpuUiState.Ready(it) } ?: GpuUiState.Unsupported }
         }
     }
 

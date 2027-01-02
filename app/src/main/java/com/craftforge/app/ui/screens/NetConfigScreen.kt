@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.craftforge.app.R
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.*
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
 import kotlinx.coroutines.Dispatchers
@@ -48,40 +49,42 @@ fun NetConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     LaunchedEffect(isRooted) {
         if (isRooted) {
             isLoading = true
-            withContext(Dispatchers.IO) {
-                fun probeReadableWritable(path: String): String? {
-                    val exists = RootManager.nodeExists(path)
-                    val writable = RootManager.nodeWritable(path)
-                    if (!exists || !writable) return null
-                    return RootManager.readNode(path)?.trim()?.takeIf { it.isNotBlank() }
+            NodeLoads.load {
+                withContext(Dispatchers.IO) {
+                    fun probeReadableWritable(path: String): String? {
+                        val exists = RootManager.nodeExists(path)
+                        val writable = RootManager.nodeWritable(path)
+                        if (!exists || !writable) return null
+                        return RootManager.readNode(path)?.trim()?.takeIf { it.isNotBlank() }
+                    }
+
+                    val tcpRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_congestion_control")
+                    tcpPath = tcpRaw?.let { "/proc/sys/net/ipv4/tcp_congestion_control" }
+                    currentTcp = tcpRaw ?: resources.getString(R.string.common_unknown)
+
+                    val tcpListRaw = RootManager.readNode("/proc/sys/net/ipv4/tcp_available_congestion_control")?.trim().orEmpty()
+                    availableTcps = tcpListRaw.split(" ").filter { it.isNotBlank() }
+
+                    val tfoRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_fastopen")
+                    tcpFastOpenPath = tfoRaw?.let { "/proc/sys/net/ipv4/tcp_fastopen" }
+                    isTcpFastOpenEnabled = NodeValues.isFastOpen(tfoRaw)
+
+                    val ecnRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_ecn")
+                    tcpEcnPath = ecnRaw?.let { "/proc/sys/net/ipv4/tcp_ecn" }
+                    isTcpEcnEnabled = ecnRaw == "1"
+
+                    val wsRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_window_scaling")
+                    windowScalingPath = wsRaw?.let { "/proc/sys/net/ipv4/tcp_window_scaling" }
+                    isWindowScalingEnabled = wsRaw == "1"
+
+                    val ipv6AllRaw = probeReadableWritable("/proc/sys/net/ipv6/conf/all/disable_ipv6")
+                    ipv6AllPath = ipv6AllRaw?.let { "/proc/sys/net/ipv6/conf/all/disable_ipv6" }
+                    val ipv6DefaultRaw = probeReadableWritable("/proc/sys/net/ipv6/conf/default/disable_ipv6")
+                    ipv6DefaultPath = ipv6DefaultRaw?.let { "/proc/sys/net/ipv6/conf/default/disable_ipv6" }
+                    isIpv6Disabled = ipv6AllRaw == "1" || ipv6DefaultRaw == "1"
                 }
-
-                val tcpRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_congestion_control")
-                tcpPath = tcpRaw?.let { "/proc/sys/net/ipv4/tcp_congestion_control" }
-                currentTcp = tcpRaw ?: resources.getString(R.string.common_unknown)
-
-                val tcpListRaw = RootManager.readNode("/proc/sys/net/ipv4/tcp_available_congestion_control")?.trim().orEmpty()
-                availableTcps = tcpListRaw.split(" ").filter { it.isNotBlank() }
-
-                val tfoRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_fastopen")
-                tcpFastOpenPath = tfoRaw?.let { "/proc/sys/net/ipv4/tcp_fastopen" }
-                isTcpFastOpenEnabled = NodeValues.isFastOpen(tfoRaw)
-
-                val ecnRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_ecn")
-                tcpEcnPath = ecnRaw?.let { "/proc/sys/net/ipv4/tcp_ecn" }
-                isTcpEcnEnabled = ecnRaw == "1"
-
-                val wsRaw = probeReadableWritable("/proc/sys/net/ipv4/tcp_window_scaling")
-                windowScalingPath = wsRaw?.let { "/proc/sys/net/ipv4/tcp_window_scaling" }
-                isWindowScalingEnabled = wsRaw == "1"
-
-                val ipv6AllRaw = probeReadableWritable("/proc/sys/net/ipv6/conf/all/disable_ipv6")
-                ipv6AllPath = ipv6AllRaw?.let { "/proc/sys/net/ipv6/conf/all/disable_ipv6" }
-                val ipv6DefaultRaw = probeReadableWritable("/proc/sys/net/ipv6/conf/default/disable_ipv6")
-                ipv6DefaultPath = ipv6DefaultRaw?.let { "/proc/sys/net/ipv6/conf/default/disable_ipv6" }
-                isIpv6Disabled = ipv6AllRaw == "1" || ipv6DefaultRaw == "1"
+                isLoading = false
             }
-            isLoading = false
         } else {
             currentTcp = resources.getString(R.string.common_locked)
         }

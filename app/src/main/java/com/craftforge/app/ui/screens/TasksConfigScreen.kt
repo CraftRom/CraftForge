@@ -24,6 +24,7 @@ import com.craftforge.app.ui.theme.SettingsDropdownRow
 import com.craftforge.app.ui.theme.StyledBlockCard
 import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.CpuTopology
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.NodeValues
 import com.craftforge.app.util.RootManager
 import com.craftforge.app.util.SavedNodeTweaks
@@ -51,7 +52,7 @@ internal fun shareOf(raw: String): String =
 
 /** Скільки потужності та які ядра дістаються видимому застосунку, а які — фону. */
 @Composable
-fun TasksConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
+fun TasksConfigScreen(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack: () -> Unit) {
     val styles = infoCardStyles()
     var paths by remember { mutableStateOf(emptyMap<String, String>()) }
     var scales by remember { mutableStateOf(emptyMap<String, Int>()) }
@@ -62,15 +63,17 @@ fun TasksConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
     LaunchedEffect(isRooted) {
         if (!isRooted) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            val clusters = CpuTopology.detectCpuClusters()
-            cores = coreSets(clusters.map { cluster -> cluster.cores.map { it.id } }, CpuTopology.clusterSpeeds(clusters))
-            values = TASK_TWEAKS.mapNotNull { tweak ->
-                val path = SavedNodeTweaks.nodesOf(tweak.key).firstOrNull { RootManager.nodeWritable(it) } ?: return@mapNotNull null
-                paths = paths + (tweak.key to path)
-                if (tweak.isShare) scales = scales + (tweak.key to com.craftforge.app.util.KernelValidation.scale(path))
-                if (RootManager.nodeWritable(path)) RootManager.readNode(path, forceRefresh = true)?.let { tweak.key to it } else null
-            }.toMap()
+        NodeLoads.load {
+            withContext(Dispatchers.IO) {
+                val clusters = CpuTopology.detectCpuClusters()
+                cores = coreSets(clusters.map { cluster -> cluster.cores.map { it.id } }, CpuTopology.clusterSpeeds(clusters))
+                values = TASK_TWEAKS.mapNotNull { tweak ->
+                    val path = SavedNodeTweaks.nodesOf(tweak.key).firstOrNull { RootManager.nodeWritable(it) } ?: return@mapNotNull null
+                    paths = paths + (tweak.key to path)
+                    if (tweak.isShare) scales = scales + (tweak.key to com.craftforge.app.util.KernelValidation.scale(path))
+                    if (RootManager.nodeWritable(path)) RootManager.readNode(path, forceRefresh = true)?.let { tweak.key to it } else null
+                }.toMap()
+            }
         }
     }
 
@@ -78,6 +81,7 @@ fun TasksConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             if (!isRooted) return@Column RootRequiredCard(styles)
             val found = values ?: return@Column LoadingCards(styles)
+            ImprovementsCard(TweaksRoute.TASKS_CONFIG, styles, onNavigate)
             if (isRooted) ExtraControls("Tasks", styles)
             TASK_TWEAKS.filter { it.key in found }.groupBy { it.isShare }.forEach { (isShare, tweaks) ->
                 StyledBlockCard(stringResource(if (isShare) R.string.tasks_power else R.string.tasks_cores), styles = styles) {

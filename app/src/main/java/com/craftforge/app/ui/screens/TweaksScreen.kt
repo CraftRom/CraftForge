@@ -82,10 +82,10 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.PROFILES -> ProfilesScreen(isRooted, onBack)
             TweaksRoute.SCHEMES -> SchemesScreen(isRooted, onBack)
             TweaksRoute.AUTO -> AutoProfilesScreen(isRooted, onBack)
-            TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted, onBack)
-            TweaksRoute.TASKS_CONFIG -> TasksConfigScreen(isRooted, onBack)
+            TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted, onNavigate, onBack)
+            TweaksRoute.TASKS_CONFIG -> TasksConfigScreen(isRooted, onNavigate, onBack)
             TweaksRoute.GPU_CONFIG -> GpuConfigScreen(isRooted, onBack)
-            TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted, onBack)
+            TweaksRoute.IO_CONFIG -> IoConfigScreen(isRooted, onNavigate, onBack)
             TweaksRoute.NET_CONFIG -> NetConfigScreen(isRooted, onBack)
             TweaksRoute.HIDDEN -> HiddenSettingsScreen(onBack)
             TweaksRoute.HIDDEN_ROOT -> HiddenRootSettingsScreen(isRooted, onAccess = { onNavigate(TweaksRoute.ACCESS) }, onBack)
@@ -164,6 +164,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
 
     val runInBg by TweaksService.running.collectAsStateWithLifecycle()
     val savedCount by rememberFromPrefs(prefs) { TweakPrefs.savedCount(prefs) }
+    val improvements = rememberImprovements(isRooted)
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var runOnBoot by remember { mutableStateOf(prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false)) }
 
@@ -223,14 +224,14 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                 StyledBlockCard(styles = styles, title = stringResource(R.string.tweaks_kernel_profiles)) {
                     SettingsNavigationRow(
                         title = stringResource(R.string.tweaks_cpu_config),
-                        subtitle = stringResource(R.string.tweaks_cpu_config_subtitle),
+                        subtitle = improvementCount(improvements, TweaksRoute.CPU_CONFIG) ?: stringResource(R.string.tweaks_cpu_config_subtitle),
                         icon = AppIcons.Cpu,
                         styles = styles
                     ) { onNavigate(TweaksRoute.CPU_CONFIG) }
                     SettingsDivider(styles)
                     SettingsNavigationRow(
                         title = stringResource(R.string.tasks_title),
-                        subtitle = stringResource(R.string.tasks_subtitle),
+                        subtitle = improvementCount(improvements, TweaksRoute.TASKS_CONFIG) ?: stringResource(R.string.tasks_subtitle),
                         icon = AppIcons.Tasks,
                         styles = styles
                     ) { onNavigate(TweaksRoute.TASKS_CONFIG) }
@@ -244,7 +245,7 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                     SettingsDivider(styles)
                     SettingsNavigationRow(
                         title = stringResource(R.string.tweaks_io_config),
-                        subtitle = stringResource(R.string.tweaks_io_config_subtitle),
+                        subtitle = improvementCount(improvements, TweaksRoute.IO_CONFIG) ?: stringResource(R.string.tweaks_io_config_subtitle),
                         icon = AppIcons.Storage,
                         styles = styles
                     ) { onNavigate(TweaksRoute.IO_CONFIG) }

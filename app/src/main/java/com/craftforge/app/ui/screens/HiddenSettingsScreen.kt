@@ -43,6 +43,7 @@ import com.craftforge.app.data.ResolvedHiddenSetting
 import com.craftforge.app.data.RomMatch
 import com.craftforge.app.shell.ShizukuAccess
 import com.craftforge.app.shell.ShizukuState
+import com.craftforge.app.ui.Preloader
 import com.craftforge.app.ui.components.LoadingCards
 import com.craftforge.app.ui.theme.InfoCardStyles
 import com.craftforge.app.ui.theme.RootRequiredCard
@@ -114,11 +115,12 @@ private fun HiddenSettingsList(
 ) {
     val context = LocalContext.current
     val resolver = remember(context) { HiddenSettingsResolver(context) }
-    var settings by remember { mutableStateOf<List<ResolvedHiddenSetting>?>(null) }
+    fun fitting(all: List<ResolvedHiddenSetting>) = all.filter { it.access == access && (!onlyShell || it.worksWithShell) }
+    var settings by remember { mutableStateOf(Preloader.hidden?.let(::fitting)) }
     val rom = remember { DeviceFacts.detectRom(SystemProps::get) }
 
     LaunchedEffect(resolver, access, onlyShell) {
-        settings = withContext(Dispatchers.IO) { resolver.resolve().filter { it.access == access && (!onlyShell || it.worksWithShell) } }
+        settings = fitting(withContext(Dispatchers.IO) { resolver.resolve().also { Preloader.hidden = it } })
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {

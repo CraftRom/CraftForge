@@ -30,13 +30,14 @@ import com.craftforge.app.ui.theme.infoCardStyles
 import com.craftforge.app.util.Feature
 import com.craftforge.app.util.FeatureGroup
 import com.craftforge.app.util.FeatureSupport
+import com.craftforge.app.util.NodeLoads
 import com.craftforge.app.util.Support
 
 @Composable
 fun SupportScreen(isRooted: Boolean, onBack: () -> Unit) {
     val styles = infoCardStyles()
     var groups by remember { mutableStateOf<List<FeatureGroup>?>(null) }
-    LaunchedEffect(isRooted) { if (isRooted) groups = FeatureSupport.default.check() }
+    LaunchedEffect(isRooted) { if (isRooted) NodeLoads.load { groups = FeatureSupport.default.check() } }
 
     ConfigScreenLayout(title = stringResource(R.string.support_title), styles = styles, onBack = onBack) {
         if (!isRooted) RootRequiredCard(styles) else FadeSwitch(groups, key = { it == null }) { found ->
