@@ -13,6 +13,7 @@ object NodeValues {
 
     private val WHITESPACE = Regex("\\s+")
     private val BRACKETED = Regex("\\[([^\\]]+)]")
+    private val CORE_PAIRS = Regex("\\d+:\\d+(?: \\d+:\\d+)*")
     private val TRUE_VALUES = setOf("1", "y", "yes", "on", "true", "enabled")
     private val FALSE_VALUES = setOf("0", "n", "no", "off", "false", "disabled")
 
@@ -73,6 +74,11 @@ object NodeValues {
         val target = normalize(written)
         val actual = normalize(readBack)
         if (target == actual) return true
+        // `cpu_boost` показує всі ядра, а записують лише потрібні; одне число стосується всіх.
+        if (CORE_PAIRS.matches(actual)) {
+            val pairs = actual.split(' ')
+            return if (CORE_PAIRS.matches(target)) pairs.containsAll(target.split(' ')) else pairs.all { it.substringAfter(':') == target }
+        }
         if (BRACKETED.containsMatchIn(actual)) return selected(actual) == target
         if (target.any(Char::isLetter) || actual.any(Char::isLetter)) {
             bytes(target)?.let { expected -> if (bytes(actual) == expected) return true }

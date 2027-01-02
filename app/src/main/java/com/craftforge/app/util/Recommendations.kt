@@ -25,7 +25,9 @@ enum class Advice(val key: String, @param:StringRes val title: Int, @param:Strin
     FOREGROUND_MIN("saved_uclamp_fg_min", R.string.tasks_fg_min, R.string.advice_foreground_min),
     SCHED_BOOST("saved_sched_boost", R.string.cpu_sched_boost, R.string.advice_sched_boost),
     BACKGROUND_CORES("saved_cpuset_bg", R.string.tasks_bg_cpus, R.string.advice_background),
-    SYSTEM_CORES("saved_cpuset_sysbg", R.string.tasks_sysbg_cpus, R.string.advice_background)
+    SYSTEM_CORES("saved_cpuset_sysbg", R.string.tasks_sysbg_cpus, R.string.advice_background),
+    RESTRICTED_CORES("saved_cpuset_restricted", R.string.tasks_restricted_cpus, R.string.advice_background),
+    SLEEP("saved_probe_lpm_sleep_disabled", R.string.advice_sleep_title, R.string.advice_sleep)
 }
 
 data class Recommendation(val advice: Advice, val current: String, val value: String)
@@ -45,7 +47,7 @@ class Recommendations internal constructor(
     private fun nodesOf(advice: Advice): List<String> =
         when (advice) {
             Advice.SCHED_BOOST -> CpuTweak.SCHED_BOOST.nodes.map { root + it }
-            Advice.MIN_FREE, Advice.ZRAM_LIMIT -> kernelOptions.first { it.key == advice.key }.paths(root)
+            Advice.MIN_FREE, Advice.ZRAM_LIMIT, Advice.SLEEP -> kernelOptions.first { it.key == advice.key }.paths(root)
             else -> SavedNodeTweaks.nodesOf(advice.key).map { root + it }
         }
 
@@ -95,7 +97,7 @@ class Recommendations internal constructor(
             Advice.ZRAM_LIMIT -> zramLimit(node, current.toLongOrNull() ?: return null)
             else -> better(advice, current, cores, advice == Advice.PAGE_CLUSTER && onlyZram())
         } ?: return null
-        if (advice == Advice.BACKGROUND_CORES || advice == Advice.SYSTEM_CORES) {
+        if (advice in CORE_ADVICE) {
             val online = RootManager.readNode("$root/sys/devices/system/cpu/online", forceRefresh = true)
             val active = NodeValues.parseCpuList(online ?: return null)
             if (NodeValues.parseCpuList(target).count { it in active } < 2) return null
@@ -117,7 +119,7 @@ class Recommendations internal constructor(
         val node = nodesOf(item.advice).firstOrNull { RootManager.nodeWritable(it, forceRefresh = true) }
             ?: return@withContext RootManager.CmdResult(-1, "", "node_missing")
         val cores = when (item.advice) {
-            Advice.BACKGROUND_CORES, Advice.SYSTEM_CORES -> coreOptions()
+            in CORE_ADVICE -> coreOptions()
             else -> emptyList()
         }
         if (check(prefs, item.advice, node, cores) != item) {
@@ -133,6 +135,7 @@ class Recommendations internal constructor(
     }
 
     companion object {
+        private val CORE_ADVICE = setOf(Advice.BACKGROUND_CORES, Advice.SYSTEM_CORES, Advice.RESTRICTED_CORES)
         const val STALE = "recommendation_changed"
         private val ZRAM_DEVICE = Regex("/dev/(block/)?zram[0-9]+")
         val default = Recommendations(root = "")
@@ -170,7 +173,8 @@ class Recommendations internal constructor(
                 // Залежать від обсягу пам'яті: [betterReserve] і [betterZramLimit].
                 Advice.MIN_FREE, Advice.ZRAM_LIMIT -> null
                 Advice.SCHED_BOOST -> above(0, "0")
-                Advice.BACKGROUND_CORES, Advice.SYSTEM_CORES -> {
+                Advice.SLEEP -> "0".takeIf { NodeValues.toBooleanOrNull(current) == true }
+                Advice.BACKGROUND_CORES, Advice.SYSTEM_CORES, Advice.RESTRICTED_CORES -> {
                     val used = NodeValues.parseCpuList(current).toSet()
                     val all = cores.lastOrNull()?.let(NodeValues::parseCpuList).orEmpty().toSet()
                     // Одного ядра для всього фону замало.

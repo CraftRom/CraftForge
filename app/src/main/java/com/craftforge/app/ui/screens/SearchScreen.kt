@@ -60,6 +60,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_sched_boost, R.string.cpu_sched_boost_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_migrate, R.string.cpu_migrate_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_early_migrate, R.string.cpu_early_migrate_subtitle),
+    SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_group_migrate, R.string.cpu_group_migrate_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_init_util, R.string.cpu_init_util_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_autogroup, R.string.cpu_autogroup_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_capacity_margin, R.string.cpu_capacity_margin_subtitle),
@@ -79,6 +80,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_fg_cpus, R.string.tasks_fg_cpus_subtitle),
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_bg_cpus, R.string.tasks_bg_cpus_subtitle),
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_sysbg_cpus, R.string.tasks_sysbg_cpus_subtitle),
+    SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_restricted_cpus, R.string.tasks_restricted_cpus_subtitle),
     SettingEntry(TweaksRoute.BATTERY, R.string.charge_limit, R.string.charge_limit_text),
     SettingEntry(TweaksRoute.APP_USAGE, R.string.usage_title, R.string.usage_subtitle),
     SettingEntry(TweaksRoute.APP_POWER, R.string.power_title, R.string.power_subtitle),
@@ -135,7 +137,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.DENSITY, R.string.density_title, R.string.density_subtitle),
     SettingEntry(TweaksRoute.GRANTS, R.string.grants_title, R.string.grants_subtitle),
     SettingEntry(TweaksRoute.APPS, R.string.apps_title, R.string.apps_subtitle),
-) + kernelOptions.map { SettingEntry(screenOf(it.group), it.title, it.help) }
+) + kernelOptions.filterNot { it.isRepair }.map { SettingEntry(screenOf(it.group), it.title, it.help) }
 
 /** Екран, на якому [ExtraControls] показує цю групу. */
 private fun screenOf(group: String) = when (group) {

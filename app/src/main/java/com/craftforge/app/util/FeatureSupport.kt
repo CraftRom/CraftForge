@@ -54,7 +54,7 @@ class FeatureSupport internal constructor(private val root: String) {
         )
     }
 
-    private fun extra(group: String) = kernelOptions.filter { it.group == group }.map { option ->
+    private fun extra(group: String) = kernelOptions.filter { it.group == group && !it.isRepair }.map { option ->
         val paths = option.paths(root)
         val path = paths.firstOrNull { RootManager.nodeExists(it) } ?: return@map feature(option.title, paths)
         val raw = RootManager.readNode(path)
@@ -122,6 +122,7 @@ class FeatureSupport internal constructor(private val root: String) {
             CpuTweak.SCHED_BOOST to R.string.cpu_sched_boost,
             CpuTweak.UP_MIGRATE to R.string.cpu_migrate,
             CpuTweak.EARLY_UP_MIGRATE to R.string.cpu_early_migrate,
+            CpuTweak.GROUP_UP_MIGRATE to R.string.cpu_group_migrate,
             CpuTweak.INIT_TASK_UTIL to R.string.cpu_init_util,
             CpuTweak.AUTOGROUP to R.string.cpu_autogroup,
             CpuTweak.CAPACITY_MARGIN to R.string.cpu_capacity_margin,
@@ -139,7 +140,8 @@ class FeatureSupport internal constructor(private val root: String) {
             "saved_uclamp_bg_max" to R.string.tasks_bg_max,
             "saved_cpuset_fg" to R.string.tasks_fg_cpus,
             "saved_cpuset_bg" to R.string.tasks_bg_cpus,
-            "saved_cpuset_sysbg" to R.string.tasks_sysbg_cpus
+            "saved_cpuset_sysbg" to R.string.tasks_sysbg_cpus,
+            "saved_cpuset_restricted" to R.string.tasks_restricted_cpus
         )
 
         internal val STUNE_TITLES = kernelOptions.filter { it.path.startsWith("/dev/stune/") }.map { it.title }.toSet()

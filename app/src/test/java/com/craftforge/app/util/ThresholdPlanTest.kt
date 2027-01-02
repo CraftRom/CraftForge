@@ -11,7 +11,7 @@ import org.junit.Test
 class ThresholdPlanTest {
 
     private fun isAccepted(pair: ThresholdPair, low: List<Int>, high: List<Int>) = when (pair) {
-        ThresholdPair.COMMON -> low.indices.all { low[it] <= high[it] }
+        ThresholdPair.COMMON, ThresholdPair.GROUP -> low.indices.all { low[it] <= high[it] }
         ThresholdPair.EARLY -> low.indices.all { low[it] >= 1024 && low[it] < high[it] }
     }
 

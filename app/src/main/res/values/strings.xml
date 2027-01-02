@@ -251,6 +251,11 @@
     <string name="cpu_migrate_subtitle">Load at which tasks move to big cores and back. Lower thresholds favour performance.</string>
     <string name="cpu_early_migrate">Early Up/Down Migrate</string>
     <string name="cpu_early_migrate_subtitle">Separate thresholds for related threads of an app. On newer kernels they matter only when they are lower than the common ones.</string>
+    <string name="cpu_group_migrate">Group Up/Down Migrate</string>
+    <string name="cpu_group_migrate_subtitle">When all threads of the open app move to the fast cores together. Values above 100 mean the load of more than one core.</string>
+    <string name="cpu_group_migrate_battery">140 120 (Battery)</string>
+    <string name="cpu_group_migrate_default">100 95 (Default)</string>
+    <string name="cpu_group_migrate_performance">100 85 (Performance)</string>
     <string name="cpu_init_util">Initial Task Util</string>
     <string name="cpu_init_util_subtitle">How heavy a new task is assumed to be. Higher ramps the CPU up sooner.</string>
     <string name="cpu_autogroup" translatable="false">Autogroup</string>
@@ -1425,6 +1430,8 @@
     <string name="tasks_bg_cpus_subtitle">The first options in the list are the most efficient cores.</string>
     <string name="tasks_sysbg_cpus">Cores for system background tasks</string>
     <string name="tasks_sysbg_cpus_subtitle">System services that work unnoticed.</string>
+    <string name="tasks_restricted_cpus">Cores for restricted apps</string>
+    <string name="tasks_restricted_cpus_subtitle">Apps that Android limits in the background.</string>
     <string name="boot_section">Diagnostics</string>
     <string name="boot_title">Restarts and kernel log</string>
     <string name="boot_subtitle">Why the phone restarted and what failed before that.</string>
@@ -1759,6 +1766,18 @@
     <string name="probe_wb_help">Fast write buffer of the storage. 1 speeds up large writes, 0 turns the buffer off.</string>
     <string name="probe_input_boost">Touch boost duration</string>
     <string name="probe_input_boost_help">Milliseconds the processor holds a higher frequency after a touch. 0 turns the boost off and saves battery.</string>
+    <string name="probe_input_boost_freq">Touch boost frequency</string>
+    <string name="probe_input_boost_freq_help">The frequency of the efficient cores during a touch boost. With 0 the boost does nothing, whatever its duration.</string>
+    <string name="probe_hispeed_load">Load for a quick speed-up</string>
+    <string name="probe_hispeed_load_help">At this load, in percent, the processor jumps to an intermediate frequency. Lower values respond sooner, higher ones save battery.</string>
+    <string name="probe_core_min">Fast cores always available</string>
+    <string name="probe_core_min_help">How many fast cores the kernel never parks. More cores open apps faster but use more battery.</string>
+    <string name="probe_rotate">Share fast cores between heavy tasks</string>
+    <string name="probe_rotate_help">1 moves heavy tasks around when there are more of them than fast cores, so none is stuck on a slow one.</string>
+    <string name="probe_schedstats">Scheduler statistics</string>
+    <string name="probe_schedstats_help">Needed only for debugging. 0 removes the extra bookkeeping.</string>
+    <string name="advice_sleep_title">Processor sleep</string>
+    <string name="advice_sleep">The kernel does not let the processor sleep deeply, so the battery drains even while the phone is idle.</string>
     <string name="probe_ego_ratio">Energy-optimal frequency</string>
     <string name="probe_ego_ratio_help">Works with the energy_aware governor. 1000 raises the frequency to the one that uses the least energy for the same work, 0 keeps only what the load needs. The effect on battery depends on the phone.</string>
     <string name="probe_esg_idle">Load of idle cores</string>

@@ -41,7 +41,8 @@ private val TASK_TWEAKS = listOf(
     TaskTweak("saved_uclamp_bg_max", R.string.tasks_bg_max, R.string.tasks_bg_max_subtitle, true),
     TaskTweak("saved_cpuset_fg", R.string.tasks_fg_cpus, R.string.tasks_fg_cpus_subtitle, false),
     TaskTweak("saved_cpuset_bg", R.string.tasks_bg_cpus, R.string.tasks_bg_cpus_subtitle, false),
-    TaskTweak("saved_cpuset_sysbg", R.string.tasks_sysbg_cpus, R.string.tasks_sysbg_cpus_subtitle, false)
+    TaskTweak("saved_cpuset_sysbg", R.string.tasks_sysbg_cpus, R.string.tasks_sysbg_cpus_subtitle, false),
+    TaskTweak("saved_cpuset_restricted", R.string.tasks_restricted_cpus, R.string.tasks_restricted_cpus_subtitle, false)
 )
 
 /** `20.00` -> `20`, `max` -> `100`. */
