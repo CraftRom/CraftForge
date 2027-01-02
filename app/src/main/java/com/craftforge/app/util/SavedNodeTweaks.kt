@@ -17,7 +17,8 @@ class SavedNodeTweaks internal constructor(private val root: String) {
 
     /** Вузли, за якими стежить служба. */
     fun targets(prefs: SharedPreferences): List<NodeTarget> = entries(prefs).flatMap { entry ->
-        entry.paths.mapNotNull { path ->
+        // Груп пам'яті на новіших системах немає: рахувати їх серед тих, за якими стежимо, не можна.
+        entry.paths.filterNot { "/dev/memcg/" in it && !RootManager.nodeExists(it) }.mapNotNull { path ->
             val value = if ("cpu.uclamp." in path) KernelValidation.target(path, entry.value) else entry.value
             value?.let { NodeTarget(TweakGroup.NODES, path, it) }
         }
@@ -78,7 +79,8 @@ class SavedNodeTweaks internal constructor(private val root: String) {
         )
 
         private val NODE_TWEAKS = listOf(
-            "saved_swappiness" to listOf("/proc/sys/vm/swappiness"),
+            // Групи пам'яті cgroup v1 мають власне значення: нові застосунки успадковують його від `apps`, а не від загального.
+            "saved_swappiness" to listOf("/proc/sys/vm/swappiness", "/dev/memcg/apps/memory.swappiness", "/dev/memcg/system/memory.swappiness"),
             "saved_page_cluster" to listOf("/proc/sys/vm/page-cluster"),
             "saved_vfs" to listOf("/proc/sys/vm/vfs_cache_pressure"),
             "saved_mglru" to listOf("/sys/kernel/mm/lru_gen/enabled"),

@@ -159,6 +159,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
     var maxSwappiness by remember { mutableIntStateOf(200) }
     var swappinessPath by remember { mutableStateOf<String?>(null) }
+    var swappinessPaths by remember { mutableStateOf(emptyList<String>()) }
     var currentSwappiness by remember { mutableStateOf(loadingText) }
     var pageClusterPath by remember { mutableStateOf<String?>(null) }
     var currentPageCluster by remember { mutableStateOf(loadingText) }
@@ -265,6 +266,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
 
                 val swappinessProbe = probeNode("/proc/sys/vm/swappiness")
                 swappinessPath = swappinessProbe?.first
+                swappinessPaths = SavedNodeTweaks.nodesOf("saved_swappiness").filter { RootManager.nodeExists(it) }
                 maxSwappiness = KernelValidation.maxSwappiness(System.getProperty("os.version"), swappinessProbe?.second?.toIntOrNull())
                 currentSwappiness = displayForRaw(swappinessProbe?.second, swappinessLevels)
 
@@ -554,7 +556,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { selected ->
                             currentSwappiness = selected
                             val value = selected.substringBefore(" ")
-                            writer.write(resources.getString(R.string.io_zram_swappiness_title), listOfNotNull(swappinessPath), value, "saved_swappiness") { currentSwappiness = displayForRaw(it, swappinessLevels) }
+                            writer.write(resources.getString(R.string.io_zram_swappiness_title), swappinessPaths, value, "saved_swappiness") { currentSwappiness = displayForRaw(it, swappinessLevels) }
                         }
                     }
 
