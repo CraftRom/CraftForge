@@ -18,7 +18,7 @@ internal fun ExtraControls(group: String, styles: InfoCardStyles, refresh: Int =
     var rows by remember { mutableStateOf(emptyList<Control>()) }
     LaunchedEffect(group, generation, refresh) {
         rows = withContext(Dispatchers.IO) {
-            kernelOptions.filter { it.group == group }.mapNotNull { option ->
+            kernelOptions.filter { it.group == group && !it.isRepair }.mapNotNull { option ->
                 val paths = option.paths("")
                 val path = paths.firstOrNull() ?: return@mapNotNull null
                 val raw = RootManager.readNode(path, true) ?: return@mapNotNull null

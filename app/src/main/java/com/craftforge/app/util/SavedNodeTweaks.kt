@@ -95,6 +95,7 @@ class SavedNodeTweaks internal constructor(private val root: String) {
             "saved_cpuset_fg" to listOf("/dev/cpuset/foreground/cpus", "/dev/cpuset/foreground/cpuset.cpus"),
             "saved_cpuset_bg" to listOf("/dev/cpuset/background/cpus", "/dev/cpuset/background/cpuset.cpus"),
             "saved_cpuset_sysbg" to listOf("/dev/cpuset/system-background/cpus", "/dev/cpuset/system-background/cpuset.cpus"),
+            "saved_cpuset_restricted" to listOf("/dev/cpuset/restricted/cpus", "/dev/cpuset/restricted/cpuset.cpus"),
             "saved_tcp" to listOf("/proc/sys/net/ipv4/tcp_congestion_control"),
             "saved_tcp_fastopen" to listOf("/proc/sys/net/ipv4/tcp_fastopen"),
             "saved_tcp_ecn" to listOf("/proc/sys/net/ipv4/tcp_ecn"),

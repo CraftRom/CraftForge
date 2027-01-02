@@ -342,7 +342,7 @@ object KernelControlEngine {
         if (tweak == CpuTweak.THERMAL) {
             return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "thermal_protected")
         }
-        if (tweak in setOf(CpuTweak.DOWN_RATE_LIMIT, CpuTweak.UP_RATE_LIMIT, CpuTweak.SHARED_RATE_LIMIT) && value.toIntOrNull() !in 0..1000000)
+        if (tweak in setOf(CpuTweak.DOWN_RATE_LIMIT, CpuTweak.UP_RATE_LIMIT, CpuTweak.SHARED_RATE_LIMIT) && value.split(' ').let { parts -> parts.size > 2 || parts.any { it.toIntOrNull() !in 0..1000000 } })
             return@withContext WriteResult(false, tweak.name, null, value, null, null, null, "EINVAL")
         val nodes = nodesOf(tweak)
         // Тюнінг зникає разом зі своїм governor-ом, а той міг змінитися лише на час.
@@ -363,9 +363,10 @@ object KernelControlEngine {
             }
         }
         val columns = if (tweak.isThreshold) activeThresholds() else 0
+        val policies by lazy { cpuPolicies() }
         val results = undoIfFailed(
             nodes.map { node ->
-                val target = if (tweak.isThreshold) NodeValues.broadcast(value, read(node)) else value
+                val target = if (tweak.isThreshold) NodeValues.broadcast(value, read(node)) else if (tweak == CpuTweak.DOWN_RATE_LIMIT) valueFor(node, value) { policies } else value
                 writeRaw(node, target, tweak.name) { tweak.isThreshold && NodeValues.leadingColumnsMatch(target, it, columns) }
             }
         )
@@ -474,7 +475,8 @@ object KernelControlEngine {
         val columns = activeThresholds()
         val tweaks = supportedTweaks().flatMap { tweak ->
             val value = tweak.saved(prefs) ?: return@flatMap emptyList()
-            nodesOf(tweak).map { target(it, value, columns.takeIf { tweak.isThreshold }) }
+            val policies by lazy { cpuPolicies() }
+            nodesOf(tweak).map { target(it, if (tweak == CpuTweak.DOWN_RATE_LIMIT) valueFor(it, value) { policies } else value, columns.takeIf { tweak.isThreshold }) }
         }
         (clusters + tweaks).filterNotNull()
     }

@@ -19,25 +19,29 @@ internal data class KernelOption(
     /** Для назв, з яких ключ вийшов би неоднозначним: `enable`, `enabled`. */
     private val keyName: String? = null,
     /** Сусідній вузол із частотами в кГц, які підтримує саме це залізо: сталого переліку для них немає. */
-    val table: String? = null
+    val table: String? = null,
+    /** Значення, які можна порахувати лише на самому пристрої. */
+    val choicesOf: ((path: String) -> List<String>)? = null,
+    /** Не вибір, а лише виправлення: його пропонують поради. */
+    val isRepair: Boolean = false
 ) {
     val allPaths = listOf(path) + otherPaths
 
-    /** `*` у [path] — номер ядра, з якого починається кластер. */
-    private val clusterNode = if ('*' in path) Regex(".*" + path.split('*').joinToString("\\d+", transform = Regex::escape)) else null
+    /** `*` у шляху — номер ядра, з якого починається кластер. */
+    private val clusterNodes = allPaths.filter { '*' in it }.map { Regex(".*" + it.split('*').joinToString("\\d+", transform = Regex::escape)) }
 
-    fun covers(node: String) = clusterNode?.matches(node) ?: (allPaths.any(node::endsWith) || (path.startsWith("zram/") && node.endsWith("/$leaf")))
+    fun covers(node: String) = clusterNodes.any { it.matches(node) } || (allPaths.any(node::endsWith) || (path.startsWith("zram/") && node.endsWith("/$leaf")))
 
     val leaf = path.substringAfterLast('/')
     val key = "saved_probe_" + (keyName ?: if (group == "Tasks") path.removePrefix("/dev/cpuctl/").removePrefix("/dev/stune/").replace('/', '_') else leaf).replace('.', '_')
     val values = choices.map { it.toString() } + words
-    val readOnly get() = values.isEmpty() && table == null
+    val readOnly get() = values.isEmpty() && table == null && choicesOf == null
 
     fun canWrite(path: String, forceRefresh: Boolean = false) =
         RootManager.nodeWritable(path, forceRefresh) && (!probeWrite || RootManager.nodeAcceptsWrites(path))
 
     /** Одне слово на вибір — це не вибір: наприклад, у ядрі є лише один governor простою. */
-    fun choicesFor(path: String) = (if (table == null) values else NodeValues.options(RootManager.readNode(path.substringBeforeLast('/') + "/$table").orEmpty()))
+    fun choicesFor(path: String) = (choicesOf?.invoke(path) ?: if (table == null) values else NodeValues.options(RootManager.readNode(path.substringBeforeLast('/') + "/$table").orEmpty()))
         .filter { KernelValidation.target(path, it) != null }
         .let { if (words.isNotEmpty() && it.size < 2) emptyList() else it }
 
@@ -50,14 +54,17 @@ internal data class KernelOption(
     }
 
     /** Напис для вибору: частоти показуємо в МГц, решту — як у вузлі. */
-    fun label(value: String): String =
+    fun label(value: String): String = if (leaf == "input_boost_freq") InputBoost.frequencyOf(value)?.let { FrequencyLimits.label(it, KHZ_PER_MHZ) } ?: value else
         if (table == null) value else value.toLongOrNull()?.let { FrequencyLimits.label(it, KHZ_PER_MHZ) } ?: value
 
     fun paths(root: String): List<String> = when {
         path.startsWith("queue/") -> DataDisk.detect(root)?.devicesFor(leaf).orEmpty().map { "$root/sys/block/$it/$path" }
         path == CORE_CTL -> RootManager.execRoot("ls -d ${RootManager.shellQuote("$root/sys/devices/system/cpu")}/cpu[0-9]*/$path").out
             .lines().filter { it.endsWith("/$path") }
-        clusterNode != null -> RootManager.execRoot("ls -d ${RootManager.shellQuote(root)}$path").out.lines().filter(::covers)
+        path == CORE_CTL_MIN -> parkedCluster(root)?.let { "$root/sys/devices/system/cpu/cpu${it.cores.first()}/$path" }?.takeIf { RootManager.nodeExists(it) }.let(::listOfNotNull)
+        clusterNodes.isNotEmpty() -> allPaths.firstNotNullOfOrNull { pattern ->
+            RootManager.execRoot("ls -d ${RootManager.shellQuote(root)}$pattern").out.lines().filter(::covers).ifEmpty { null }
+        }.orEmpty()
         path == WRITE_BOOSTER -> listOfNotNull(DataDisk.detect(root)?.ufsHost(root)?.let { "$it/$path" })
         path.startsWith("zram/") -> listOfNotNull(ZramManager.sysPath(root)?.let { "$it/$leaf" })
         else -> allPaths.map { root + it }.let { all -> listOf(all.firstOrNull { RootManager.nodeExists(it) } ?: all.first()) }
@@ -78,6 +85,11 @@ internal const val IO_SCHEDULER_NODES = "queue/iosched/"
 
 /** Лежить у першому ядрі кожного кластера, яким керує core_ctl. */
 internal const val CORE_CTL = "core_ctl/enable"
+internal const val CORE_CTL_MIN = "core_ctl/min_cpus"
+
+/** Кластер, ядра якого варто паркувати чи тримати ввімкненими: найшвидший із кількох ядер. Одиноке прайм-ядро виробник вимикає сам. */
+internal fun parkedCluster(root: String): CpuPolicy? = cpuPolicies(root).drop(1).lastOrNull { it.cores.size > 1 }
+
 internal const val BUS_DCVS = "/sys/devices/system/cpu/bus_dcvs"
 internal const val WRITE_BOOSTER = "wb_on"
 internal const val IDLE_GOVERNOR = "/sys/devices/system/cpu/cpuidle/current_governor"
@@ -155,6 +167,22 @@ internal val kernelOptions = listOf(
         listOf(0L, 40L, 80L, 120L, 200L), otherPaths = listOf(
             "/sys/devices/system/cpu/cpu_boost/input_boost_ms", "/proc/sys/walt/input_boost/input_boost_ms"
         )),
+    KernelOption("Cpu", "/sys/module/cpu_boost/parameters/input_boost_freq", R.string.probe_input_boost_freq, R.string.probe_input_boost_freq_help,
+        listOf(), otherPaths = listOf("/sys/devices/system/cpu/cpu_boost/input_boost_freq", "/proc/sys/walt/input_boost/input_boost_freq"), choicesOf = InputBoost::choices),
+    // Snapdragon: від цього навантаження governor одразу піднімає частоту до проміжної.
+    KernelOption("Cpu", "/sys/devices/system/cpu/cpufreq/policy*/schedutil/hispeed_load", R.string.probe_hispeed_load, R.string.probe_hispeed_load_help,
+        listOf(80L, 85L, 90L, 95L), otherPaths = listOf(
+            "/sys/devices/system/cpu/cpufreq/policy*/walt/hispeed_load", "/sys/devices/system/cpu/cpufreq/schedutil/hispeed_load"
+        )),
+    KernelOption("Cpu", CORE_CTL_MIN, R.string.probe_core_min, R.string.probe_core_min_help, listOf(), keyName = "core_ctl_min_cpus",
+        choicesOf = { path -> parkedCluster(path.substringBefore("/sys/"))?.let { big -> (0..big.cores.size).map { "$it" } }.orEmpty() }),
+    KernelOption("Cpu", "/proc/sys/kernel/sched_walt_rotate_big_tasks", R.string.probe_rotate, R.string.probe_rotate_help,
+        listOf(0L, 1L), otherPaths = listOf("/proc/sys/walt/sched_walt_rotate_big_tasks")),
+    KernelOption("Cpu", "/proc/sys/kernel/sched_schedstats", R.string.probe_schedstats, R.string.probe_schedstats_help,
+        listOf(0L, 1L)),
+    // Деякі прошивки після налагодження лишають процесору заборону на сон.
+    KernelOption("Cpu", "/sys/module/lpm_levels/parameters/sleep_disabled", R.string.advice_sleep_title, R.string.advice_sleep,
+        listOf(0L), otherPaths = listOf("/sys/module/qcom_lpm/parameters/sleep_disabled"), keyName = "lpm_sleep_disabled", isRepair = true),
     // Exynos: governor шукає частоту з найменшими витратами, не нижчу за потрібну, а частка в тисячних каже, наскільки до неї піднятися.
     KernelOption("Cpu", "/sys/kernel/ems/ego/coregroup*/ratio", R.string.probe_ego_ratio, R.string.probe_ego_ratio_help,
         listOf(0L, 250L, 500L, 750L, 1000L), keyName = "ego_ratio"),

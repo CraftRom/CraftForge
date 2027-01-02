@@ -42,7 +42,7 @@ internal object KernelValidation {
         ranges[leaf]?.let { if (n == null || n !in it) return null }
         val option = kernelOptions.firstOrNull { it.covers(path) }
         fun tokens(file: String) = NodeValues.options(read(file).orEmpty())
-        if (option != null && value !in (option.table?.let { tokens("$dir/$it") } ?: option.values)) return null
+        if (option != null && value !in (option.choicesOf?.invoke(path) ?: option.table?.let { tokens("$dir/$it") } ?: option.values)) return null
         when (leaf) {
             "scheduler", "power_policy" -> if (value !in tokens(path)) return null
             "tcp_congestion_control" -> if (value !in tokens("$dir/tcp_available_congestion_control")) return null
@@ -94,7 +94,7 @@ internal object KernelValidation {
                 return raw.toString()
             }
             "cpus", "cpuset.cpus" -> {
-                if (dir.substringAfterLast('/') !in listOf("foreground", "background", "system-background")) return null
+                if (dir.substringAfterLast('/') !in listOf("foreground", "background", "system-background", "restricted")) return null
                 val cpu = dir.substringBeforeLast("/dev/cpuset/") + "/sys/devices/system/cpu"
                 val ids = NodeValues.parseCpuList(value)
                 val present = read("$cpu/present")?.let(NodeValues::parseCpuList)

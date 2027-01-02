@@ -164,7 +164,7 @@ class FeatureSupportTest {
     @Test
     fun `every tweak of the app is listed`() {
         // Пороги міграції в застосунку — один рядок.
-        assertEquals(CpuTweak.entries.toSet() - CpuTweak.DOWN_MIGRATE - CpuTweak.EARLY_DOWN_MIGRATE, FeatureSupport.CPU_TITLES.keys)
+        assertEquals(CpuTweak.entries.toSet() - CpuTweak.DOWN_MIGRATE - CpuTweak.EARLY_DOWN_MIGRATE - CpuTweak.GROUP_DOWN_MIGRATE, FeatureSupport.CPU_TITLES.keys)
         val listed = FeatureSupport.TASK_TITLES.keys + FeatureSupport.STORAGE_TITLES.keys + FeatureSupport.NETWORK_TITLES.keys
         assertEquals(SavedNodeTweaks.nodeKeys, listed)
         assertTrue(listed.all { SavedNodeTweaks.nodesOf(it).isNotEmpty() })

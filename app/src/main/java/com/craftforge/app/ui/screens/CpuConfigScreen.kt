@@ -34,7 +34,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 
-private val CPU_TIMING_RATES = listOf("500", "1000", "2000", "4000", "8000", "10000", "20000")
+private val CPU_TIMING_RATES = listOf("0", "500", "1000", "2000", "4000", "5000", "8000", "10000", "20000")
 
 private const val KHZ_PER_MHZ = 1_000L
 private val UNKNOWN_FAMILIES = setOf("Generic", "Unknown")
@@ -75,6 +75,11 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         stringResource(R.string.cpu_early_migrate_sooner),
         stringResource(R.string.cpu_migrate_performance),
         stringResource(R.string.cpu_migrate_gaming)
+    )
+    val groupMigrateLevels = listOf(
+        stringResource(R.string.cpu_group_migrate_battery),
+        stringResource(R.string.cpu_group_migrate_default),
+        stringResource(R.string.cpu_group_migrate_performance)
     )
     val initUtilLevels = listOf(
         stringResource(R.string.cpu_init_util_0),
@@ -490,8 +495,9 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                 }
                 for (pair in ThresholdPair.entries) if (pair.low in tweaks && pair.high in tweaks) add {
                     val isEarly = pair == ThresholdPair.EARLY
-                    val levels = if (isEarly) earlyMigrateLevels else migrateLevels
-                    val title = stringResource(if (isEarly) R.string.cpu_early_migrate else R.string.cpu_migrate)
+                    val isGroup = pair == ThresholdPair.GROUP
+                    val levels = if (isGroup) groupMigrateLevels else if (isEarly) earlyMigrateLevels else migrateLevels
+                    val title = stringResource(if (isGroup) R.string.cpu_group_migrate else if (isEarly) R.string.cpu_early_migrate else R.string.cpu_migrate)
                     // Спершу поріг переходу вгору, потім униз.
                     val current = (if (isEarly) listOf(pair.low, pair.high) else listOf(pair.high, pair.low)).joinToString(" ") {
                         val raw = tweaks[it].orEmpty()
@@ -499,7 +505,7 @@ fun CpuConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                     }
                     SettingsDropdownRow(
                         title = title,
-                        subtitle = stringResource(if (isEarly) R.string.cpu_early_migrate_subtitle else R.string.cpu_migrate_subtitle),
+                        subtitle = stringResource(if (isGroup) R.string.cpu_group_migrate_subtitle else if (isEarly) R.string.cpu_early_migrate_subtitle else R.string.cpu_migrate_subtitle),
                         currentValue = labelFor(current, levels),
                         availableValues = levels,
                         isRooted = true,

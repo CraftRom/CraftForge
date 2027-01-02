@@ -32,7 +32,7 @@ class SearchTest {
 
     @Test
     fun `every kernel setting can be found`() {
-        val titles = kernelOptions.map { it.title } + FeatureSupport.CPU_TITLES.values + FeatureSupport.TASK_TITLES.values +
+        val titles = kernelOptions.filterNot { it.isRepair }.map { it.title } + FeatureSupport.CPU_TITLES.values + FeatureSupport.TASK_TITLES.values +
             FeatureSupport.STORAGE_TITLES.values + FeatureSupport.NETWORK_TITLES.values
         val resources = RuntimeEnvironment.getApplication().resources
         assertEquals(emptyList<String>(), (titles - SETTINGS.map { it.title }.toSet()).map(resources::getString))

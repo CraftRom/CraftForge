@@ -42,6 +42,15 @@ enum class CpuTweak(
         prefKeys = listOf("saved_early_down_migrate"),
         nodes = listOf("/proc/sys/walt/sched_early_downmigrate")
     ),
+    /** WALT: коли на швидкі ядра переходить уся група потоків активного застосунку. Понад 100 означає кілька ядер разом. */
+    GROUP_UP_MIGRATE(
+        prefKeys = listOf("saved_group_up_migrate"),
+        nodes = listOf("/proc/sys/kernel/sched_group_upmigrate", "/proc/sys/walt/sched_group_upmigrate")
+    ),
+    GROUP_DOWN_MIGRATE(
+        prefKeys = listOf("saved_group_down_migrate"),
+        nodes = listOf("/proc/sys/kernel/sched_group_downmigrate", "/proc/sys/walt/sched_group_downmigrate")
+    ),
     /** `/proc/sys/walt/sched_init_task_load` сюди не належить: він приймає пару «PID значення» для однієї задачі. */
     INIT_TASK_UTIL(
         prefKeys = listOf("saved_init_task_util_raw", "saved_init_task_util"),
@@ -151,7 +160,8 @@ enum class CpuTweak(
  */
 internal enum class ThresholdPair(val low: CpuTweak, val high: CpuTweak, val gap: Int) {
     COMMON(low = CpuTweak.DOWN_MIGRATE, high = CpuTweak.UP_MIGRATE, gap = 0),
-    EARLY(low = CpuTweak.EARLY_UP_MIGRATE, high = CpuTweak.EARLY_DOWN_MIGRATE, gap = 1);
+    EARLY(low = CpuTweak.EARLY_UP_MIGRATE, high = CpuTweak.EARLY_DOWN_MIGRATE, gap = 1),
+    GROUP(low = CpuTweak.GROUP_DOWN_MIGRATE, high = CpuTweak.GROUP_UP_MIGRATE, gap = 0);
 
     companion object {
         private const val FULL = 1024
