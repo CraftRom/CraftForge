@@ -19,11 +19,11 @@ internal object Mmd {
 
     fun readIsSettingUp(): Boolean = isSettingUp(::prop)
 
-    /** На частині прошивок налаштування виконує окрема служба, зокрема й у бекпортах. */
     /** Від Android 17 розмір і алгоритм ZRAM задає сама система. */
     fun isManaging(prop: (String) -> String = ::prop): Boolean =
         prop(ENABLED) in setOf("true", "1") && prop(FLAG) !in setOf("false", "0")
 
+    /** На частині прошивок налаштування виконує окрема служба, зокрема й у бекпортах. */
     fun setupRunning() = prop(SETUP) == "running"
 
     /** Саму службу init запускає лише після налаштування ZRAM. */
