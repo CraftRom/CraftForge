@@ -3,10 +3,11 @@ package com.craftforge.app.util
 /**
  * Кластер очима cpufreq.
  *
+ * @param id номер policy: під ним застосунок зберігає межі частоти.
  * @param speed потужність для порівняння; найменша — в ощадного кластера.
  * @param frequencies у кГц за зростанням; порожньо, якщо ядро таблиці не показує.
  */
-data class CpuPolicy(val cores: List<Int>, val speed: Long, val frequencies: List<Long>)
+data class CpuPolicy(val id: Int, val cores: List<Int>, val speed: Long, val frequencies: List<Long>)
 
 /** Кластери від найощаднішого. Викликати поза головним потоком. */
 internal fun cpuPolicies(root: String = ""): List<CpuPolicy> {
@@ -17,12 +18,13 @@ internal fun cpuPolicies(root: String = ""): List<CpuPolicy> {
         val cores = NodeValues.parseCpuList(read("$folder/related_cpus").orEmpty()).ifEmpty { return@mapNotNull null }
         val frequencies = NodeValues.options(read("$folder/scaling_available_frequencies").orEmpty()).mapNotNull { it.toLongOrNull() }.filter { it > 0 }.distinct().sorted()
         val highest = read("$folder/cpuinfo_max_freq")?.toLongOrNull() ?: frequencies.lastOrNull() ?: 0L
-        Triple(cores, read("$cpu/cpu${cores.first()}/cpu_capacity")?.toLongOrNull() to highest, frequencies)
+        val id = folder.substringAfterLast("policy").toInt()
+        CpuPolicy(id, cores, highest, frequencies) to read("$cpu/cpu${cores.first()}/cpu_capacity")?.toLongOrNull()
     }
     // Однакова потужність означає, що ядро її не знає: тоді порівнюємо за найвищою частотою.
-    val capacities = found.map { it.second.first }
+    val capacities = found.map { it.second }
     val isKnown = capacities.all { it != null && it > 0 } && capacities.distinct().size > 1
-    return found.map { (cores, speed, frequencies) -> CpuPolicy(cores, (if (isKnown) speed.first else null) ?: speed.second, frequencies) }
+    return found.map { (policy, capacity) -> if (isKnown && capacity != null) policy.copy(speed = capacity) else policy }
         .sortedWith(compareBy({ it.speed }, { it.cores.first() }))
 }
 

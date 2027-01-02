@@ -75,16 +75,6 @@ class Recommendations internal constructor(
         find(prefs, coreOptions())
     }
 
-    private fun onlyZram(): Boolean {
-        val swaps = RootManager.readNode("$root/proc/swaps", forceRefresh = true) ?: return false
-        val rows = swaps.lineSequence().drop(1).filter { it.isNotBlank() }.toList()
-        return rows.isNotEmpty() && rows.all { row ->
-            val fields = NodeValues.options(row)
-            fields.size >= 5 && fields[1] == "partition" && fields[0].matches(ZRAM_DEVICE) &&
-                (fields[2].toLongOrNull() ?: 0) > 0
-        }
-    }
-
     private fun check(prefs: SharedPreferences, advice: Advice, node: String, cores: List<String>): Recommendation? {
         val actual = RootManager.readNode(node, forceRefresh = true)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val current = when (advice) {
@@ -95,7 +85,7 @@ class Recommendations internal constructor(
         val target = when (advice) {
             Advice.MIN_FREE -> betterReserve(current.toLongOrNull() ?: return null, totalKb() ?: return null)
             Advice.ZRAM_LIMIT -> zramLimit(node, current.toLongOrNull() ?: return null)
-            else -> better(advice, current, cores, advice == Advice.PAGE_CLUSTER && onlyZram())
+            else -> better(advice, current, cores, advice == Advice.PAGE_CLUSTER && DeviceTraits.onlyZram(root))
         } ?: return null
         if (advice in CORE_ADVICE) {
             val online = RootManager.readNode("$root/sys/devices/system/cpu/online", forceRefresh = true)
@@ -137,7 +127,6 @@ class Recommendations internal constructor(
     companion object {
         private val CORE_ADVICE = setOf(Advice.BACKGROUND_CORES, Advice.SYSTEM_CORES, Advice.RESTRICTED_CORES)
         const val STALE = "recommendation_changed"
-        private val ZRAM_DEVICE = Regex("/dev/(block/)?zram[0-9]+")
         val default = Recommendations(root = "")
 
         /**

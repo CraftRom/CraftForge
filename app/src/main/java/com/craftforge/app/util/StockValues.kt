@@ -71,6 +71,9 @@ class StockValues internal constructor(
         return Restored(done.size, pending.size + zramFailed.size)
     }
 
+    /** Значення, яке було до змін; null, якщо вузла не чіпали. */
+    fun original(path: String): String? = snapshot().firstOrNull { it.first == path }?.second
+
     /** Початкові налаштування ZRAM; null там, де нічого не змінювали. */
     fun zram(): ZramChoice = choice(snapshot().filter { (path, _) -> ZRAM_NODE.matches(path) })
 
