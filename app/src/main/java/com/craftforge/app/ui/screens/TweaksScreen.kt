@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
 
 /** @param isSystem екран належить розділу «Система», а не «Твіки». */
 enum class TweaksRoute(val needsRoot: Boolean = true, val isSystem: Boolean = false) {
-    MAIN(needsRoot = false), PROFILES, RECOMMENDED, AUTO, CPU_CONFIG, TASKS_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
+    MAIN(needsRoot = false), PROFILES, SCHEMES, RECOMMENDED, AUTO, CPU_CONFIG, TASKS_CONFIG, GPU_CONFIG, IO_CONFIG, NET_CONFIG, SUPPORT,
     MEASURE(needsRoot = false),
     SYSTEM(needsRoot = false, isSystem = true), ACCESS(isSystem = true), HIDDEN(needsRoot = false, isSystem = true),
     HIDDEN_ROOT(isSystem = true), APPS(needsRoot = false, isSystem = true), APP_USAGE(needsRoot = false, isSystem = true), BATTERY(needsRoot = false, isSystem = true),
@@ -80,6 +80,7 @@ fun TweakPage(route: TweaksRoute, onNavigate: (TweaksRoute) -> Unit, onBack: () 
             TweaksRoute.MAIN -> MainTweaksMenu(isRooted, onNavigate, onBack)
             TweaksRoute.SYSTEM -> SystemMenu(onNavigate, onBack)
             TweaksRoute.PROFILES -> ProfilesScreen(isRooted, onBack)
+            TweaksRoute.SCHEMES -> SchemesScreen(isRooted, onBack)
             TweaksRoute.AUTO -> AutoProfilesScreen(isRooted, onBack)
             TweaksRoute.CPU_CONFIG -> CpuConfigScreen(isRooted, onBack)
             TweaksRoute.TASKS_CONFIG -> TasksConfigScreen(isRooted, onBack)
@@ -194,6 +195,13 @@ fun MainTweaksMenu(isRooted: Boolean, onNavigate: (TweaksRoute) -> Unit, onBack:
                         icon = AppIcons.Profiles,
                         styles = styles
                     ) { onNavigate(TweaksRoute.PROFILES) }
+                    SettingsDivider(styles)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.schemes_title),
+                        subtitle = stringResource(R.string.schemes_subtitle),
+                        icon = AppIcons.Memory,
+                        styles = styles
+                    ) { onNavigate(TweaksRoute.SCHEMES) }
                     SettingsDivider(styles)
                     SettingsNavigationRow(
                         title = stringResource(R.string.advice_title),
