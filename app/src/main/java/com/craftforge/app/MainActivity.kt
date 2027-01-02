@@ -64,7 +64,10 @@ class MainActivity : ComponentActivity() {
     private var scene: IntroState? = null
 
     /** Без дозволу застосунок працює так само, лише без сповіщень, тож відмову не коментуємо. */
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { checkRoot() }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        checkRoot()
+        launch.preload(this, withRoot = true)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,6 +87,8 @@ class MainActivity : ComponentActivity() {
         // Вікно root-менеджера не має з'являтися під запитом системи: там його легко не помітити.
         if (savedInstanceState == null) launch.isPermissionDue = true
         val missing = if (launch.isPermissionDue) missingPermission() else null
+        val reading = launch.preload(this, withRoot = missing == null)
+        intro?.waitFor(reading)
         if (missing == null) checkRoot() else lifecycleScope.launch {
             // Запит системи закрив би сцену, а під час першого запуску вона найважливіша.
             intro?.awaitEnd()

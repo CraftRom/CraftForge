@@ -28,6 +28,7 @@ import com.craftforge.app.ui.theme.AppColors
 import com.craftforge.app.ui.theme.DeviceTheme
 import com.craftforge.app.ui.theme.logoBounds
 import kotlin.math.abs
+import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -64,6 +65,22 @@ class IntroTest {
         assertTrue("looks left", poses.minOf { it[0] } == -1f)
         assertTrue("and right", poses.maxOf { it[0] } == 1f)
         assertTrue("and blinks", poses.any { it[2] == 1f })
+    }
+
+    /** Інакше перехід до очікування чи з нього було б видно. */
+    @Test
+    fun `waiting starts and ends in the pose of the scene`() {
+        val pose = LogoPose.at(LOOP_AT)
+        assertEquals(LogoPose(1f, 0f, 0f, 1f, 1f, 0f), pose)
+        LogoClip.Loops.forEachIndexed { index, clip ->
+            assertEquals("$index", pose, clip.at(0))
+            assertEquals("$index", pose, clip.at(clip.duration))
+            val parts = (0..clip.duration step 8).map { clip.at(it).run { listOf(eyesX, eyesY, head, helmet, squash) } }
+            val step = parts.zipWithNext { a, b -> a.indices.maxOf { abs(a[it] - b[it]) } }
+            assertTrue("$index: ${step.max()}", step.max() < 0.18f)
+            // Рух починається й завмирає плавно, а не рвучко.
+            assertTrue("$index", step.first() < 0.01f && step.last() < 0.01f)
+        }
     }
 
     @Test
@@ -113,6 +130,39 @@ class IntroTest {
         compose.mainClock.advanceTimeBy(600)
         assertTrue(state.isOver)
         compose.onNodeWithTag(INTRO_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the scene waits for the work and goes on without a skipped part`() {
+        val work = Job()
+        val state = IntroState().apply { waitFor(work); start() }
+        show(state)
+        compose.mainClock.advanceTimeBy(INTRO_MS + 1_000L)
+        assertFalse("still reading", state.isOver)
+        work.complete()
+        // Рух, що триває, дограє до кінця, і лише тоді з'являється назва.
+        compose.mainClock.advanceTimeBy(LogoClip.Loops.maxOf { it.duration } + INTRO_MS - LOOP_AT + 700L)
+        assertTrue(state.isOver)
+    }
+
+    @Test
+    fun `endless work does not hold the app`() {
+        val state = IntroState().apply { waitFor(Job()); start() }
+        show(state)
+        compose.mainClock.advanceTimeBy(INTRO_MS + LOOP_MAX_MS - 500L)
+        assertFalse(state.isOver)
+        compose.mainClock.advanceTimeBy(3_000)
+        assertTrue(state.isOver)
+    }
+
+    @Test
+    fun `a touch skips the waiting too`() {
+        val state = IntroState().apply { waitFor(Job()); start() }
+        show(state)
+        compose.mainClock.advanceTimeBy(INTRO_MS + 400L)
+        compose.onNodeWithTag(INTRO_TAG).performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(600)
+        assertTrue(state.isOver)
     }
 
     @Test

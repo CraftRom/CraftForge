@@ -1,5 +1,6 @@
 package com.craftforge.app.ui.intro
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -42,8 +43,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.craftforge.app.R
+import com.craftforge.app.ui.Preloader
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,6 +60,9 @@ private const val EXIT_SCALE = 1.06f
 /** Прошивка може й не показати власної заставки, тож без її сигналу починаємо самі. */
 private const val SPLASH_WAIT_MS = 1_000L
 
+/** Далі чекати не варто: решту дочитаємо вже за відкритим екраном. Стільки ж може висіти запит root-менеджера. */
+internal const val LOOP_MAX_MS = 6_000
+
 /** Розмір логотипа в заставці Android, коли прошивка не сказала свого. */
 private val LOGO_SIZE = 288.dp
 
@@ -67,6 +74,11 @@ internal class IntroState {
     var isOver by mutableStateOf(false)
         private set
     private val started = CompletableDeferred<Unit>()
+
+    /** Робота, заради якої сцена затримується. */
+    private var work: Job? = null
+    val isWorking: Boolean get() = work?.isActive == true
+    fun waitFor(job: Job) { work = job }
 
     fun place(logo: Rect?) { this.logo = logo }
     fun start() { started.complete(Unit) }
@@ -86,6 +98,20 @@ internal class Launch : ViewModel() {
     /** Запит дозволу чекає кінця сцени, а поворот екрана за цей час не має його скасувати. */
     var isPermissionDue = false
 
+    private var reading: Job? = null
+    private var isKernelRead = false
+
+    /** Читає сторінки наперед. Поворот екрана роботи не перериває й не повторює. */
+    fun preload(context: Context, withRoot: Boolean): Job {
+        val app = context.applicationContext
+        val earlier = reading
+        if (earlier != null && (isKernelRead || !withRoot)) return earlier
+        isKernelRead = withRoot
+        return viewModelScope.launch {
+            if (earlier == null) Preloader.run(app, withRoot) else Preloader.kernel(app)
+        }.also { reading = it }
+    }
+
     /** @return сцена, а коли досить самої заставки, у якій сідає шолом, — null. */
     fun intro(intent: Intent): IntroState? = if (isHandled) null else {
         isHandled = true
@@ -101,19 +127,38 @@ internal fun Intent.isAppLaunch(): Boolean =
  * Продовження системної заставки: та анімує лише значок, і не довше за секунду. Екран програми тим часом
  * готується під нею, а дотик пропускає решту сцени. Час читає тільки малювання, тож перекомпонування немає.
  *
+ * Поки триває [IntroState.isWorking], логотип озирається далі, а назва з'являється щойно він знову завмре.
+ *
  * @param splashColor фон заставки; від нього сцена плавно переходить до фону програми.
  */
 @Composable
 internal fun IntroOverlay(state: IntroState, splashColor: Color = MaterialTheme.colorScheme.background) {
     if (state.isOver) return
     val time = remember { Animatable(0f) }
+    var clip by remember { mutableStateOf(LogoClip.Scene) }
     val exit = remember { Animatable(0f) }
     var isSkipped by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
         // Перший кадр на повільному телефоні готується довго, а заставка зникає лише після нього.
         withFrameNanos { }
         state.awaitStart()
-        val scene = launch { time.animateTo(INTRO_MS.toFloat(), tween(INTRO_MS, easing = LinearEasing)) }
+        suspend fun play(next: LogoClip, from: Int, to: Int) {
+            clip = next
+            time.snapTo(from.toFloat())
+            time.animateTo(to.toFloat(), tween(to - from, easing = LinearEasing))
+        }
+        val scene = launch {
+            play(LogoClip.Scene, 0, LOOP_AT)
+            var waited = 0
+            var index = 0
+            // Перевіряємо лише між рухами: обірваний посередині було б видно.
+            while (state.isWorking && waited < LOOP_MAX_MS) {
+                val next = LogoClip.Loops[index++ % LogoClip.Loops.size]
+                play(next, 0, next.duration)
+                waited += next.duration
+            }
+            play(LogoClip.Scene, LOOP_AT, INTRO_MS)
+        }
         launch { snapshotFlow { isSkipped }.collect { if (it) scene.cancel() } }.also { skip ->
             scene.join()
             skip.cancel()
@@ -148,7 +193,9 @@ internal fun IntroOverlay(state: IntroState, splashColor: Color = MaterialTheme.
                 val textAt = Offset(place.center.x - text.size.width / 2f, place.center.y + 25f * unit + 28.dp.toPx())
                 val caret = Size(2.dp.toPx(), text.size.height * 0.72f)
                 onDrawBehind {
-                    val now = time.value.toInt()
+                    val moment = time.value.toInt()
+                    // Для тла й назви очікування часу не додає.
+                    val now = if (clip === LogoClip.Scene) moment else LOOP_AT
                     val background = lerp(splashColor, colors.background, (now / TINT_MS).coerceAtMost(1f))
                     drawRect(background)
                     withTransform({
@@ -156,7 +203,7 @@ internal fun IntroOverlay(state: IntroState, splashColor: Color = MaterialTheme.
                         scale(scale, scale, place.center)
                         translate(place.left, place.top)
                         scale(unit, unit, Offset.Zero)
-                    }) { parts.draw(this, LogoPose.at(now), logoColor, background) }
+                    }) { parts.draw(this, clip.at(moment), logoColor, background) }
 
                     val letters = LogoPose.lettersAt(now)
                     val end = textAt.x + text.getHorizontalPosition(letters, usePrimaryDirection = true)
