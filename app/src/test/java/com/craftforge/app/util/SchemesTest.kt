@@ -254,7 +254,7 @@ class SchemesTest {
     }
 
     private fun changes(traits: DeviceTraits, kind: SchemeKind, goal: SchemeGoal) =
-        schemes.planNow(prefs, traits, kind, goal).changes.map { "${it.key.removePrefix("saved_").removePrefix("probe_")}: ${it.current} > ${it.target}" }
+        schemes.planNow(TweakPrefs.saved(prefs), traits, kind, goal).changes.map { "${it.key.removePrefix("saved_").removePrefix("probe_")}: ${it.current} > ${it.target}" }
 
     @Test
     fun `balanced scheme changes only what differs on a real phone`() {
@@ -267,7 +267,7 @@ class SchemesTest {
             listOf("hispeed_load: 80 > 85", "sched_schedstats: 1 > 0", "sched_walt_rotate_big_tasks: 0 > 1", "cpuset_restricted: 0-7 > 4-7"),
             changes(traits, SchemeKind.CPU, BALANCED)
         )
-        val plan = schemes.planNow(prefs, traits, SchemeKind.MEMORY, BALANCED)
+        val plan = schemes.planNow(TweakPrefs.saved(prefs), traits, SchemeKind.MEMORY, BALANCED)
         assertFalse(plan.needsZramRebuild)
         assertEquals("zstd", plan.tweaks["saved_zram_comp"])
         // Розмір уже такий, як треба, і його ніхто не вибирав: зберігати нічого.
@@ -285,7 +285,7 @@ class SchemesTest {
             ),
             changes(traits, SchemeKind.CPU, SMOOTH)
         )
-        assertTrue(schemes.planNow(prefs, traits, SchemeKind.MEMORY, SMOOTH).needsZramRebuild)
+        assertTrue(schemes.planNow(TweakPrefs.saved(prefs), traits, SchemeKind.MEMORY, SMOOTH).needsZramRebuild)
     }
 
     @Test
@@ -299,7 +299,7 @@ class SchemesTest {
     fun `chosen value returns to the factory one where the scheme has none`() {
         val traits = olive()
         prefs.edit { putString("cluster_0_max_khz", "1305600").putString("saved_schedutil_up_rate", "500") }
-        val plan = schemes.planNow(prefs, traits, SchemeKind.CPU, BALANCED)
+        val plan = schemes.planNow(TweakPrefs.saved(prefs), traits, SchemeKind.CPU, BALANCED)
         assertEquals(setOf("cluster_0_max_khz", "saved_schedutil_up_rate"), plan.changes.filter { it.target == null }.map { it.key }.toSet())
         assertTrue(plan.tweaks.keys.none { it == "cluster_0_max_khz" || it == "saved_schedutil_up_rate" })
         assertTrue("cluster_0_max_khz" in plan.keys)

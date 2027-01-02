@@ -71,6 +71,7 @@ internal val SETTINGS = listOf(
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_touchboost, R.string.cpu_touchboost_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.cpu_thermal, R.string.cpu_thermal_subtitle),
     SettingEntry(TweaksRoute.CPU_CONFIG, R.string.support_core_switch, R.string.cpu_core_subtitle),
+    SettingEntry(TweaksRoute.SCHEMES, R.string.schemes_title, R.string.schemes_subtitle),
     SettingEntry(TweaksRoute.RECOMMENDED, R.string.advice_title, R.string.advice_subtitle),
     SettingEntry(TweaksRoute.ACCESS, R.string.perm_title, R.string.perm_subtitle),
     SettingEntry(TweaksRoute.TASKS_CONFIG, R.string.tasks_title, R.string.tasks_subtitle),

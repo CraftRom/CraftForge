@@ -1,6 +1,5 @@
 package com.craftforge.app.util
 
-import android.content.SharedPreferences
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,12 +30,12 @@ data class SchemePlan(val changes: List<SchemeChange>, val tweaks: Map<String, S
  */
 class Schemes internal constructor(private val root: String) {
 
-    suspend fun plan(prefs: SharedPreferences, traits: DeviceTraits, kind: SchemeKind, goal: SchemeGoal): SchemePlan =
-        withContext(Dispatchers.IO) { planNow(prefs, traits, kind, goal) }
+    /** @param saved твіки, які вибрав користувач. */
+    suspend fun plan(saved: Map<String, String>, traits: DeviceTraits, kind: SchemeKind, goal: SchemeGoal): SchemePlan =
+        withContext(Dispatchers.IO) { planNow(saved, traits, kind, goal) }
 
-    internal fun planNow(prefs: SharedPreferences, traits: DeviceTraits, kind: SchemeKind, goal: SchemeGoal): SchemePlan {
+    internal fun planNow(saved: Map<String, String>, traits: DeviceTraits, kind: SchemeKind, goal: SchemeGoal): SchemePlan {
         val wanted = if (kind == SchemeKind.MEMORY) memory(traits, goal) else cpu(traits, goal)
-        val saved = TweakPrefs.saved(prefs)
         val changes = mutableListOf<SchemeChange>()
         val kept = mutableMapOf<String, String>()
         for ((key, target) in wanted) {
