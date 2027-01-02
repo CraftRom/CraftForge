@@ -46,6 +46,22 @@ class SavedNodeTweaksTest {
         assertEquals("100", pressure.readText())
     }
 
+    /** На cgroup v1 саме звідти його беруть застосунки. */
+    @Test
+    fun `swappiness reaches the memory groups of apps`() {
+        val common = node("proc/sys/vm/swappiness", "60")
+        prefs.edit { putString("saved_swappiness", "100") }
+        assertTrue(SavedNodeTweaks(tmp.root.path).apply(prefs).single().ok)
+        assertEquals("100", common.readText())
+        assertEquals(listOf(common.path), SavedNodeTweaks(tmp.root.path).targets(prefs).map { it.path })
+
+        RootManager.clearNodeCaches()
+        val apps = node("dev/memcg/apps/memory.swappiness", "60")
+        val system = node("dev/memcg/system/memory.swappiness", "60")
+        assertTrue(SavedNodeTweaks(tmp.root.path).apply(prefs).single().ok)
+        assertEquals(listOf("100", "100"), listOf(apps, system).map { it.readText() })
+    }
+
     @Test
     fun `losing root while applying does not reject the choice`() {
         val gone = File(tmp.root, "root-gone")

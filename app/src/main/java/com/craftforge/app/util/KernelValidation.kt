@@ -2,7 +2,7 @@ package com.craftforge.app.util
 
 internal object KernelValidation {
     private val ranges = mapOf(
-        "swappiness" to 0..200, "page-cluster" to 0..5, "vfs_cache_pressure" to 0..500,
+        "swappiness" to 0..200, "memory.swappiness" to 0..200, "page-cluster" to 0..5, "vfs_cache_pressure" to 0..500,
         "watermark_scale_factor" to 1..200, "dirty_ratio" to 1..50, "dirty_background_ratio" to 1..30,
         "dirty_expire_centisecs" to 100..30000, "dirty_writeback_centisecs" to 10..6000,
         "read_ahead_kb" to 0..8192, "nr_requests" to 4..4096, "add_random" to 0..1, "iostats" to 0..1,
