@@ -79,6 +79,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
         section("Detected") {
             val disk = DataDisk.detect(root)
             appendLine("data disk: ${disk?.let { "${it.name}, layers ${it.layers}" } ?: if (isRooted) "-" else "needs root"}")
+            // З цього рахуються схеми: за звітом видно, чи правильно застосунок зрозумів телефон.
+            appendLine("schemes: ${DeviceTraits.detect(root) ?: "-"}")
             appendLine("gpu driver: ${GpuController(root).detect()?.let { "${it.driver}, ${it.path}".removeRootPrefix() } ?: "-"}")
         }
 
@@ -261,6 +263,8 @@ class DiagnosticsReport internal constructor(private val root: String) {
                     it.path.startsWith("queue/") -> listOf("/sys/block/sd*/${it.path}", "/sys/block/mmcblk*/${it.path}")
                     it.path.startsWith("zram/") -> listOf("/sys/block/zram*/${it.leaf}")
                     it.path == CORE_CTL -> listOf("$CPU/cpu[0-9]*/core_ctl/*")
+                    // Уже є в переліку всього каталогу.
+                    it.path == CORE_CTL_MIN -> emptyList()
                     it.path == WRITE_BOOSTER -> listOf("/sys/class/scsi_host/host*/device/../wb_on")
                     it.path == IDLE_GOVERNOR -> listOf("$CPU/cpuidle/*")
                     else -> it.allPaths
@@ -278,6 +282,7 @@ class DiagnosticsReport internal constructor(private val root: String) {
                 "/sys/block/zram*/comp_algorithm", "/sys/block/zram*/disksize", "/sys/block/zram*/mm_stat", "/sys/block/zram*/mem_used_total",
                 "/sys/block/zram*/recomp_algorithm", "/sys/block/zram*/algorithm_params",
                 "/sys/block/zram*/writeback_limit*", "/sys/block/zram*/backing_dev", "/proc/swaps", "/proc/meminfo", "/sys/kernel/mm/lru_gen/enabled",
+                "/sys/block/zram*/use_dedup", "/dev/memcg/memory.swappiness", "/dev/memcg/*/memory.swappiness", "/sys/module/process_reclaim/parameters/*",
                 "/proc/sys/vm/swappiness", "/proc/sys/vm/page-cluster", "/proc/sys/vm/vfs_cache_pressure",
                 "/proc/sys/vm/watermark_scale_factor", "/proc/sys/vm/dirty_*"
             ),
