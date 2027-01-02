@@ -1694,6 +1694,14 @@
     <string name="probe_mem_limit_help">Bytes, 0 removes the cap. A low cap can cause swap writes to fail.</string>
     <string name="probe_mm_stat">ZRAM compression</string>
     <string name="probe_mm_stat_help">Original divided by compressed bytes, then RAM used in MiB.</string>
+    <string name="probe_reap">Free the memory of closed apps at once</string>
+    <string name="probe_reap_help">1 returns the memory of an app the system has just closed without waiting for the app to finish exiting. Older Snapdragon kernels only.</string>
+    <string name="probe_ppr">Push background apps out of memory</string>
+    <string name="probe_ppr_help">1 moves the memory of background apps to ZRAM when memory runs low, so more apps stay open. Returning to them takes a little longer.</string>
+    <string name="probe_stat_interval">Memory statistics interval</string>
+    <string name="probe_stat_interval_help">Seconds between updates of the memory counters. Longer intervals wake the processor less often.</string>
+    <string name="zram_dedup">ZRAM without duplicates</string>
+    <string name="zram_dedup_help">Identical pages are stored once. It saves memory and takes a little processor time. Changing this rebuilds ZRAM.</string>
     <string name="probe_sched_migration_cost_ns">Task migration cost</string>
     <string name="probe_sched_migration_cost_ns_help">Cache hot interval in ns. Higher values discourage migration between cores.</string>
     <string name="probe_cpu_uclamp_max">Foreground CPU ceiling</string>

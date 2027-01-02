@@ -1638,6 +1638,14 @@
     <string name="probe_mem_limit_help">Байти, 0 знімає ліміт. Низьке обмеження може спричиняти помилки запису до swap.</string>
     <string name="probe_mm_stat">Стиснення ZRAM</string>
     <string name="probe_mm_stat_help">Відношення початкового обсягу до стисненого та використана RAM у МіБ.</string>
+    <string name="probe_reap">Одразу звільняти пам\'ять закритих застосунків</string>
+    <string name="probe_reap_help">1 повертає пам\'ять застосунку, який щойно закрила система, не чекаючи, доки він завершиться сам. Лише на старших ядрах Snapdragon.</string>
+    <string name="probe_ppr">Витісняти фонові застосунки з пам\'яті</string>
+    <string name="probe_ppr_help">1 переносить пам\'ять фонових застосунків у ZRAM, коли її бракує, тож більше застосунків лишаються відкритими. Повернення до них трохи довше.</string>
+    <string name="probe_stat_interval">Інтервал статистики пам\'яті</string>
+    <string name="probe_stat_interval_help">Скільки секунд між оновленнями лічильників пам\'яті. Довший інтервал рідше будить процесор.</string>
+    <string name="zram_dedup">ZRAM без повторів</string>
+    <string name="zram_dedup_help">Однакові сторінки зберігаються один раз. Це заощаджує пам\'ять і займає трохи часу процесора. Зміна перебудовує ZRAM.</string>
     <string name="probe_sched_migration_cost_ns">Вартість міграції завдань</string>
     <string name="probe_sched_migration_cost_ns_help">Час збереження даних у кеші в нс. Вищі значення стримують міграцію між ядрами.</string>
     <string name="probe_cpu_uclamp_max">Верхня межа CPU переднього плану</string>

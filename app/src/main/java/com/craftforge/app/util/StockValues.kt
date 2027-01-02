@@ -63,7 +63,7 @@ class StockValues internal constructor(
         // Алгоритм і розмір одного пристрою — однією перебудовою.
         val zramFailed = if (skipZram) emptyList() else memory.groupBy { it.first.substringBeforeLast('/') }.filterNot { (sys, values) ->
             val stock = choice(values)
-            zram.rebuild(stock.algorithm, stock.sizeBytes, expectedPath = "$sys/comp_algorithm", recompression = stock.secondary).ok
+            zram.rebuild(stock.algorithm, stock.sizeBytes, expectedPath = "$sys/comp_algorithm", recompression = stock.secondary, dedup = stock.dedup).ok
         }.values.flatten()
         val left = (pending + zramFailed + if (skipZram) memory else emptyList()).map { it.first }.toSet()
         val done = all.map { it.first }.filterNot(left::contains)
@@ -77,11 +77,12 @@ class StockValues internal constructor(
     private fun choice(values: List<Pair<String, String>>) = ZramChoice(
         values.firstOrNull { it.first.endsWith("/comp_algorithm") }?.second,
         values.firstOrNull { it.first.endsWith("/disksize") }?.second?.toLongOrNull(),
-        values.firstOrNull { it.first.endsWith("/recomp_algorithm") }?.second
+        values.firstOrNull { it.first.endsWith("/recomp_algorithm") }?.second,
+        values.firstOrNull { it.first.endsWith("/use_dedup") }?.second?.let { it == "1" }
     )
 
     companion object {
-        private val ZRAM_NODE = Regex("/sys/block/zram\\d+/(comp_algorithm|disksize|recomp_algorithm)")
+        private val ZRAM_NODE = Regex("/sys/block/zram\\d+/(comp_algorithm|disksize|recomp_algorithm|use_dedup)")
         private const val KEY_BOOT = "boot_id"
         private const val KEY_NODES = "nodes"
 

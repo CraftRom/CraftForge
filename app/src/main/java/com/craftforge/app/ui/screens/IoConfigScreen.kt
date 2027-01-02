@@ -152,6 +152,8 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     var zramSizes by remember { mutableStateOf(emptyList<Long>()) }
     /** null — ядро не вміє стискати повторно, порожній — другого алгоритму не задано. */
     var currentSecondary by remember { mutableStateOf<String?>(null) }
+    var currentDedup by remember { mutableStateOf<Boolean?>(null) }
+    var askedDedup by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val isRecompressing by TweakApplier.isRecompressing.collectAsStateWithLifecycle()
     var askedSecondary by rememberSaveable { mutableStateOf<String?>(null) }
     var askedAlgorithm by rememberSaveable { mutableStateOf<String?>(null) }
@@ -201,6 +203,9 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         currentZramSize = size
         zramSizes = withContext(Dispatchers.IO) { zramSizes(size) }
         currentSecondary = withContext(Dispatchers.IO) { ZramManager.readSecondary(path.substringBeforeLast('/')) }
+        currentDedup = withContext(Dispatchers.IO) {
+            "${path.substringBeforeLast('/')}/use_dedup".takeIf { RootManager.nodeWritable(it, forceRefresh = true) }?.let { NodeValues.toBooleanOrNull(RootManager.readNode(it, forceRefresh = true)) }
+        }
         val raw = withContext(Dispatchers.IO) { RootManager.readNode(path, forceRefresh = true) } ?: return@LaunchedEffect
         availableZramComps = NodeValues.options(raw)
         currentZramComp = ZramManager.parseCurrentAlgorithm(raw)
@@ -317,7 +322,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         tweakScope.launch(Dispatchers.IO) {
             val result = runCatching {
                 LongTasks.run(context.applicationContext) {
-                    TweakApplier.setZram(prefs, choice.algorithm, choice.sizeBytes, choice.secondary) { stage, percent ->
+                    TweakApplier.setZram(prefs, choice.algorithm, choice.sizeBytes, choice.secondary, choice.dedup) { stage, percent ->
                         KernelOperationNotifier.showProgress(context, zramStageText(stage), percent)
                     }
                 }
@@ -356,7 +361,7 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
         }
     }
 
-    fun zramText(choice: ZramChoice) = choice.algorithm ?: choice.secondary ?: resources.getString(R.string.io_zram_size_format, gibibytes(choice.sizeBytes ?: 0))
+    fun zramText(choice: ZramChoice) = choice.algorithm ?: choice.secondary ?: choice.dedup?.let { resources.getString(R.string.zram_dedup) } ?: resources.getString(R.string.io_zram_size_format, gibibytes(choice.sizeBytes ?: 0))
 
     fun scheduleZram(choice: ZramChoice, isCancelled: Boolean = false) {
         tweakScope.launch(Dispatchers.IO) {
@@ -370,12 +375,13 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
     /** Теперішнє значення скасовує те, що чекало на перезавантаження, а другого з двох не чіпає. */
     fun keepZram(choice: ZramChoice) = if (scheduledZram != null) scheduleZram(choice, isCancelled = true) else applyZram(choice)
 
-    if (askedAlgorithm != null || askedSize != null || askedSecondary != null) {
-        val choice = ZramChoice(askedAlgorithm, askedSize, askedSecondary)
+    if (askedAlgorithm != null || askedSize != null || askedSecondary != null || askedDedup != null) {
+        val choice = ZramChoice(askedAlgorithm, askedSize, askedSecondary, askedDedup)
         fun close() {
             askedAlgorithm = null
             askedSize = null
             askedSecondary = null
+            askedDedup = null
         }
         ZramTimeDialog(
             zramText(choice), runsOnBoot = prefs.getBoolean(BootGuard.KEY_RUN_ON_BOOT, false), onDismiss = ::close,
@@ -522,6 +528,11 @@ fun IoConfigScreen(isRooted: Boolean, onBack: () -> Unit) {
                         ) { selected ->
                             val choice = ZramChoice(sizeBytes = sizes[selected])
                             if (choice.sizeBytes == currentZramSize) keepZram(choice) else askedSize = choice.sizeBytes
+                        }
+
+                        currentDedup?.let { isOn ->
+                            SettingsDivider(styles)
+                            SettingsSwitchRow(stringResource(R.string.zram_dedup), stringResource(R.string.zram_dedup_help), isOn, styles, enabled = zram == null) { askedDedup = it }
                         }
 
                         currentSecondary?.let { secondary ->

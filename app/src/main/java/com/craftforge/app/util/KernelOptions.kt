@@ -92,6 +92,14 @@ internal val kernelOptions = listOf(
     // Від 5.0.
     KernelOption("Io", "/proc/sys/vm/watermark_boost_factor", R.string.probe_watermark_boost, R.string.probe_watermark_boost_help,
         listOf(0L, 5000L, 15000L)),
+    // Snapdragon 4.9–4.19: пам'ять завершеного застосунку повертається одразу, а не коли до нього дійде черга.
+    KernelOption("Io", "/proc/sys/vm/reap_mem_on_sigkill", R.string.probe_reap, R.string.probe_reap_help,
+        listOf(0L, 1L)),
+    // Snapdragon 4.9–4.19: під тиском пам'яті витісняє сторінки фонових застосунків у ZRAM.
+    KernelOption("Io", "/sys/module/process_reclaim/parameters/enable_process_reclaim", R.string.probe_ppr, R.string.probe_ppr_help,
+        listOf(0L, 1L)),
+    KernelOption("Io", "/proc/sys/vm/stat_interval", R.string.probe_stat_interval, R.string.probe_stat_interval_help,
+        listOf(1L, 5L, 10L)),
     // Від 5.9.
     KernelOption("Io", "/proc/sys/vm/compaction_proactiveness", R.string.probe_compaction, R.string.probe_compaction_help,
         listOf(0L, 10L, 20L, 40L)),

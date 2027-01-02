@@ -308,6 +308,34 @@ class ZramManagerTest {
         kernel.assertIntact("lz4")
     }
 
+    /** Snapdragon 4.19 приймає цей вибір, лише поки пристрій порожній. */
+    @Test
+    fun `duplicates are merged only after a rebuild`() = runBlocking {
+        val kernel = FakeKernel()
+        var dedup = "0"
+        val order = mutableListOf<String>()
+        val backend = object : ZramBackend by kernel {
+            override fun exists(path: String) = kernel.exists(path) || path.endsWith("/use_dedup")
+            override fun read(path: String) = if (path.endsWith("/use_dedup")) dedup else kernel.read(path)
+            override fun write(path: String, value: String): RootManager.CmdResult {
+                order += path.substringAfterLast('/')
+                if (!path.endsWith("/use_dedup")) return kernel.write(path, value)
+                dedup = value
+                return RootManager.CmdResult(0, "", "")
+            }
+        }
+        val previous = mutableListOf<String>()
+        val manager = ZramManager(backend) { path, value -> previous += "$path=$value" }
+        assertEquals("noop_same_value", manager.apply(ZramChoice(dedup = false)).err)
+        assertTrue(order.isEmpty())
+        assertTrue(manager.apply(ZramChoice(dedup = true)).ok)
+        assertEquals("1", dedup)
+        assertTrue(order.indexOf("use_dedup") in order.indexOf("reset") + 1 until order.indexOf("disksize"))
+        assertEquals(listOf("/sys/block/zram0/use_dedup=0"), previous)
+        assertEquals(ZramManager.REASON_DEDUP_UNSUPPORTED, ZramManager(kernel).apply(ZramChoice(dedup = true)).err)
+        kernel.assertIntact("lz4")
+    }
+
     @Test
     fun `kernel without recompression keeps its device untouched`() = runBlocking {
         val kernel = FakeKernel()
