@@ -124,11 +124,14 @@ private object RootZramBackend : ZramBackend {
  * Що змінити в ZRAM; null — лишити, як є.
  *
  * @param secondary алгоритм повторного стиснення. Сам нічого не стискає: ядро лише дозволяє [ZramManager.recompress].
+ * @param dedup зберігати однакові сторінки один раз; так уміють лише ядра Snapdragon 4.x.
  */
-data class ZramChoice(val algorithm: String? = null, val sizeBytes: Long? = null, val secondary: String? = null) {
-    val isEmpty get() = algorithm == null && sizeBytes == null && secondary == null
+data class ZramChoice(val algorithm: String? = null, val sizeBytes: Long? = null, val secondary: String? = null, val dedup: Boolean? = null) {
+    val isEmpty get() = algorithm == null && sizeBytes == null && secondary == null && dedup == null
 
-    override fun toString() = listOfNotNull(algorithm, sizeBytes?.let { "$it bytes" }, secondary?.let { "recompression $it" }).joinToString()
+    override fun toString() = listOfNotNull(
+        algorithm, sizeBytes?.let { "$it bytes" }, secondary?.let { "recompression $it" }, dedup?.let { "dedup ${if (it) 1 else 0}" }
+    ).joinToString()
 }
 
 /** @param savedKb на скільки поменшала пам'ять, яку займає ZRAM. */
@@ -150,7 +153,7 @@ class ZramManager internal constructor(
     ): RootManager.CmdResult = rebuild(algorithm, onProgress = onProgress)
 
     suspend fun apply(choice: ZramChoice, onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }): RootManager.CmdResult =
-        rebuild(choice.algorithm, choice.sizeBytes, null, choice.secondary, onProgress)
+        rebuild(choice.algorithm, choice.sizeBytes, null, choice.secondary, choice.dedup, onProgress)
 
     /**
      * Перестискає вже витіснені сторінки сильнішим алгоритмом. Swap при цьому працює далі, а сторінка, яка
@@ -184,18 +187,18 @@ class ZramManager internal constructor(
 
     /** @param algorithm null — лишити теперішній. */
     internal suspend fun rebuild(
-        algorithm: String?, requestedBytes: Long? = null, expectedPath: String? = null, recompression: String? = null,
+        algorithm: String?, requestedBytes: Long? = null, expectedPath: String? = null, recompression: String? = null, dedup: Boolean? = null,
         onProgress: suspend (ZramApplyStage, Int) -> Unit = { _, _ -> }
     ): RootManager.CmdResult = withContext(Dispatchers.IO + NonCancellable) {
         try {
-            rebuildLocked(algorithm, requestedBytes, expectedPath, recompression, onProgress)
+            rebuildLocked(algorithm, requestedBytes, expectedPath, recompression, dedup, onProgress)
         } catch (e: Exception) {
             failure(e.message ?: "zram_exception")
-        }.also { if (!it.ok) runCatching { onLog(describe(ZramChoice(algorithm, requestedBytes, recompression), it.err)) } }
+        }.also { if (!it.ok) runCatching { onLog(describe(ZramChoice(algorithm, requestedBytes, recompression, dedup), it.err)) } }
     }
 
     private suspend fun rebuildLocked(
-        algorithm: String?, requestedBytes: Long?, expectedPath: String?, recompression: String?,
+        algorithm: String?, requestedBytes: Long?, expectedPath: String?, recompression: String?, dedup: Boolean?,
         onProgress: suspend (ZramApplyStage, Int) -> Unit
     ): RootManager.CmdResult =
         operationLock.withLock {
@@ -219,7 +222,10 @@ class ZramManager internal constructor(
             if (!isSecondarySet && secondary != null &&
                 (recompression !in NodeValues.options(raw) || !backend.exists("$sys/recomp_algorithm"))
             ) return@withLock failure(REASON_RECOMPRESSION_UNSUPPORTED)
-            if (target == before && size == bytes && isSecondarySet) {
+            // Перемкнути можна лише порожній пристрій, тож і тут потрібна перебудова. reset цього вибору не стирає.
+            fun currentDedup() = NodeValues.toBooleanOrNull(if (backend.exists("$sys/use_dedup")) backend.read("$sys/use_dedup") else null)
+            val oldDedup = if (dedup == null) null else currentDedup() ?: return@withLock failure(REASON_DEDUP_UNSUPPORTED)
+            if (target == before && size == bytes && isSecondarySet && dedup == oldDedup) {
                 return@withLock RootManager.CmdResult(0, before, "noop_same_value", used = "$sys/comp_algorithm")
             }
             if (bytes != size) {
@@ -301,6 +307,9 @@ class ZramManager internal constructor(
                             parseRecompression(backend.readRecompression(sys))?.get(priority) == name
                         }) return degraded
                 }
+                val wantedDedup = if (rollback) oldDedup else dedup
+                if (wantedDedup != null && currentDedup() != wantedDedup &&
+                    !restore("use_dedup", if (wantedDedup) "1" else "0") { currentDedup() == wantedDedup }) return degraded
                 if (device != null && !restore("backing_dev", device) { backend.read("$sys/backing_dev")?.trim() == device }) return degraded
                 if (mem != null && mem > 0 && !restore("mem_limit", "$mem") { limit() == mem }) return degraded
                 if (!rollback) progress(ZramApplyStage.RESTORING_SIZE, 88)
@@ -385,6 +394,7 @@ class ZramManager internal constructor(
                 resetAllowed = true
                 if (target != before) onChanged("$sys/comp_algorithm", before)
                 if (bytes != size) onChanged("$sys/disksize", "$size")
+                if (oldDedup != null && dedup != oldDedup) onChanged("$sys/use_dedup", if (oldDedup) "1" else "0")
                 if (wantedSecondary != secondary) secondary[order]?.let { onChanged("$sys/recomp_algorithm", it) }
                 val error = configure(target, bytes, false)
                 if (error != null) return@withLock recover(error)
@@ -461,6 +471,7 @@ class ZramManager internal constructor(
 
         /** Ядро не вміє стискати повторно або вміє, але не цим алгоритмом. */
         internal const val REASON_RECOMPRESSION_UNSUPPORTED = "recompression_not_supported"
+        internal const val REASON_DEDUP_UNSUPPORTED = "dedup_not_supported"
         internal const val REASON_NO_RECOMPRESSION = "recompression_not_configured"
 
         internal const val COMP_PATH = "/sys/block/zram0/comp_algorithm"
